@@ -224,7 +224,7 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
     <Dialog open={open} onClose={close} title="Export" size="md" footer={footer}>
       {phase.kind === 'running' ? (
         <div className="grid gap-3" aria-live="polite">
-          <p>
+          <p className="tabular-nums">
             Rendering frame {count(phase.done)} of {count(phase.total)} at {out.width} × {out.height}
           </p>
           <Progress label="Export progress" value={phase.total ? phase.done / phase.total : undefined} />
@@ -263,7 +263,7 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
             </div>
           ) : (
             <p>
-              The frame at the playhead, <span className="font-mono tabular-nums">{formatTimecode(frame, FPS)}</span>. Move the playhead to choose another.
+              The frame at the playhead, <span className="tabular-nums">{formatTimecode(frame, FPS)}</span>. Move the playhead to choose another.
             </p>
           )}
           {isVideo(format) && (

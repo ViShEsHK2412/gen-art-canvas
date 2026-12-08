@@ -1,3 +1,4 @@
+import { InlineField } from '@/design-system/components/inline-field';
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
 import { IconButton } from '@/design-system/components/button';
 import { EmptyState } from '@/design-system/components/feedback';
@@ -127,22 +128,7 @@ export function LayerList({ layers, selectedId, statuses, onSelect, onRename, on
                   onDragEnd={() => setDrag(null)}
                   name={
                     isRenaming ? (
-                      <input
-                        className="w-full min-w-0 border border-line-selected bg-control-rest px-1 text-ui text-fg-primary outline-none"
-                        aria-label="Layer name"
-                        autoFocus
-                        maxLength={120}
-                        value={renaming.text}
-                        onChange={e => setRenaming({ id: layer.id, text: e.target.value })}
-                        onFocus={e => e.currentTarget.select()}
-                        onBlur={commitRename}
-                        onClick={e => e.stopPropagation()}
-                        onKeyDown={e => {
-                          e.stopPropagation();
-                          if (e.key === 'Enter') commitRename();
-                          if (e.key === 'Escape') cancelRename();
-                        }}
-                      />
+                      <InlineField label="Layer name" value={renaming.text} onChange={text => setRenaming({ id: layer.id, text })} onCommit={commitRename} onCancel={cancelRename} />
                     ) : (
                       layer.name
                     )

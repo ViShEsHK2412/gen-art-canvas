@@ -4,26 +4,26 @@
   color-scheme: dark;
 
   /* primitive.gray */
-  --gray-0: #070707; /* oklch(0.130 0 0) */
-  --gray-1: #0e0e0e; /* oklch(0.165 0 0) */
-  --gray-2: #151515; /* oklch(0.195 0 0) */
-  --gray-3: #1c1c1c; /* oklch(0.225 0 0) */
-  --gray-4: #232323; /* oklch(0.255 0 0) */
-  --gray-5: #2b2b2b; /* oklch(0.290 0 0) */
-  --gray-6: #383838; /* oklch(0.340 0 0) */
-  --gray-7: #555555; /* oklch(0.450 0 0) */
-  --gray-8: #717171; /* oklch(0.550 0 0) */
-  --gray-9: #929292; /* oklch(0.660 0 0) */
-  --gray-10: #b1b1b1; /* oklch(0.760 0 0) */
-  --gray-11: #d1d1d1; /* oklch(0.860 0 0) */
-  --gray-12: #f5f5f5; /* oklch(0.970 0 0) */
-  --gray-13: #ffffff; /* oklch(1.000 0 0) */
+  --gray-0: oklch(0.13 0 0); /* #070707 */
+  --gray-1: oklch(0.165 0 0); /* #0e0e0e */
+  --gray-2: oklch(0.195 0 0); /* #151515 */
+  --gray-3: oklch(0.225 0 0); /* #1c1c1c */
+  --gray-4: oklch(0.255 0 0); /* #232323 */
+  --gray-5: oklch(0.29 0 0); /* #2b2b2b */
+  --gray-6: oklch(0.34 0 0); /* #383838 */
+  --gray-7: oklch(0.45 0 0); /* #555555 */
+  --gray-8: oklch(0.57 0 0); /* #777777 */
+  --gray-9: oklch(0.68 0 0); /* #989898 */
+  --gray-10: oklch(0.78 0 0); /* #b7b7b7 */
+  --gray-11: oklch(0.87 0 0); /* #d4d4d4 */
+  --gray-12: oklch(0.97 0 0); /* #f5f5f5 */
+  --gray-13: oklch(1 0 0); /* #ffffff */
 
   /* primitive.alpha */
-  --alpha-black-50: rgba(0, 0, 0, 0.5);
-  --alpha-black-60: rgba(0, 0, 0, 0.6);
-  --alpha-white-08: rgba(255, 255, 255, 0.08);
-  --alpha-white-10: rgba(255, 255, 255, 0.1);
+  --alpha-black-50: oklch(0 0 0 / 0.5);
+  --alpha-black-60: oklch(0 0 0 / 0.6);
+  --alpha-white-08: oklch(1 0 0 / 0.08);
+  --alpha-white-10: oklch(1 0 0 / 0.1);
 
   /* color.canvas */
   --color-canvas-ground: var(--gray-0);
@@ -52,8 +52,8 @@
 
   /* color.fg */
   --color-fg-primary: var(--gray-12);
-  --color-fg-secondary: var(--gray-10);
-  --color-fg-tertiary: var(--gray-9);
+  --color-fg-secondary: var(--gray-11);
+  --color-fg-tertiary: var(--gray-10);
   --color-fg-disabled: var(--gray-7);
   --color-fg-inverse: var(--gray-1);
 
@@ -137,8 +137,8 @@
   --border-width-thick: 2px;
 
   /* shadow */
-  --shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --shadow-modal: 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-floating: 0 0 0 1px oklch(1 0 0 / 0.1), 0 8px 24px oklch(0 0 0 / 0.5);
+  --shadow-modal: 0 0 0 1px oklch(1 0 0 / 0.1), 0 16px 48px oklch(0 0 0 / 0.6);
 
   /* z */
   --z-canvas-overlay: 10;
