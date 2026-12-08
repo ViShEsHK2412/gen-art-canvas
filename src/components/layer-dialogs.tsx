@@ -4,13 +4,22 @@ import { Button } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Message } from '@/design-system/components/feedback';
 import { TextArea } from '@/design-system/components/fields';
-import { List, ListRow } from '@/design-system/components/list';
+import { List, ListGroup, ListRow } from '@/design-system/components/list';
 import { Select } from '@/design-system/components/select';
 import { TabPanel, Tabs } from '@/design-system/components/tabs';
 import { analyzeSketch } from '@/lib/params';
+import { GEO_PRESETS } from '@/lib/geo-presets';
 import { BLANK, pastedPreset, PRESETS, RUNTIME_LABEL, type P5Major, type Preset } from '@/lib/presets';
 
-const CHOICES: readonly Preset[] = [...PRESETS, BLANK.p5, BLANK.canvas, BLANK.pixi];
+const GEO_IDS = new Set(GEO_PRESETS.map(p => p.id));
+/** The preset list, grouped: drawing with geo, sketches with add-on libraries, the rest, blanks. */
+const GROUPS: ReadonlyArray<{ label: string; items: readonly Preset[] }> = [
+  { label: 'Sketches', items: PRESETS.filter(p => !GEO_IDS.has(p.id) && !p.libraries?.length) },
+  { label: 'Geometry', items: GEO_PRESETS },
+  { label: 'With libraries', items: PRESETS.filter(p => !GEO_IDS.has(p.id) && !!p.libraries?.length) },
+  { label: 'Blank', items: [BLANK.p5, BLANK.canvas, BLANK.pixi] },
+];
+const CHOICES: readonly Preset[] = GROUPS.flatMap(g => g.items);
 type Mode = 'presets' | 'paste';
 type PasteLibrary = 'p5-1' | 'p5-2' | 'q5';
 
@@ -84,24 +93,28 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
         <TabPanel label="Presets" className="grid gap-4">
           <p>Presets work without code: add one and shape it with sliders. Blank sketches start from a few lines of p5, Canvas 2D or PixiJS.</p>
           <div className="border border-line-subtle">
-            <List label="Starting points">
-              {CHOICES.map(p => (
-                <ListRow
-                  key={p.id}
-                  selected={p.id === choice.id}
-                  icon={p.id.startsWith('blank') ? 'code' : 'sketch'}
-                  title={p.description}
-                  name={p.name}
-                  meta={[p.runtime === 'canvas' ? 'canvas' : RUNTIME_LABEL[p.runtime], ...(p.libraries ?? []).map(id => libraryById(id)?.name)].filter(Boolean).join(' · ')}
-                  onClick={() => setChoice(p)}
-                  onDoubleClick={() => add(p)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      add(choice);
-                    }
-                  }}
-                />
+            <List label="Starting points" scroll>
+              {GROUPS.map(g => (
+                <ListGroup key={g.label} label={g.label}>
+                  {g.items.map(p => (
+                    <ListRow
+                      key={p.id}
+                      selected={p.id === choice.id}
+                      icon={p.id.startsWith('blank') ? 'code' : 'sketch'}
+                      title={p.description}
+                      name={p.name}
+                      meta={[p.runtime === 'canvas' ? 'canvas' : RUNTIME_LABEL[p.runtime], ...(p.libraries ?? []).map(id => libraryById(id)?.name)].filter(Boolean).join(' · ')}
+                      onClick={() => setChoice(p)}
+                      onDoubleClick={() => add(p)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          add(choice);
+                        }
+                      }}
+                    />
+                  ))}
+                </ListGroup>
               ))}
             </List>
           </div>

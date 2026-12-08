@@ -4,12 +4,13 @@ import { ExportDialog, type ExportPhase } from '@/features/export/export-dialog'
 import type { ExportFormat } from '@/features/export/encode';
 import { emptyDocument, type DocumentState } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
-import type { RenderFrames } from '@/lib/render-types';
+import type { RenderFrames, RenderSvg } from '@/lib/render-types';
 import { layer } from './fixtures';
 import { WorkbenchPage, type DataSet, type WorkbenchState } from './workbench';
 
 /** The workbench never renders: a render that waits forever keeps "running" states on screen. */
 const idle: RenderFrames = () => new Promise(() => {});
+const idleSvg: RenderSvg = () => new Promise(() => {});
 
 function Open(props: { doc: DocumentState; artboard: { width: number; height: number }; name: string; phase?: ExportPhase; format?: ExportFormat; scale?: number }) {
   const [open, setOpen] = useState(true);
@@ -18,7 +19,7 @@ function Open(props: { doc: DocumentState; artboard: { width: number; height: nu
       <button type="button" className="button" onClick={() => setOpen(true)}>
         Open again
       </button>
-      <ExportDialog open={open} onClose={() => setOpen(false)} doc={props.doc} render={idle} artboard={props.artboard} frame={754} projectName={props.name} initial={{ phase: props.phase, format: props.format, scale: props.scale }} />
+      <ExportDialog open={open} onClose={() => setOpen(false)} doc={props.doc} render={idle} renderSvg={idleSvg} artboard={props.artboard} frame={754} projectName={props.name} initial={{ phase: props.phase, format: props.format, scale: props.scale }} />
     </div>
   );
 }
@@ -39,6 +40,46 @@ function states(data: DataSet): WorkbenchState[] {
     { id: 'gif', label: 'GIF settings', group: 'Settings', render: o({ format: 'gif', scale: 0.5 }) },
     { id: 'png', label: 'One PNG frame', group: 'Settings', render: o({ format: 'png' }) },
     { id: 'png-sequence', label: 'PNG sequence', group: 'Settings', render: o({ format: 'png-sequence' }) },
+    { id: 'svg', label: 'SVG', group: 'SVG', render: o({ format: 'svg' }) },
+    {
+      id: 'svg-pixi',
+      label: 'SVG with a PixiJS layer',
+      group: 'SVG',
+      render: o({ format: 'svg', doc: { ...doc, layers: [...layers, ...PRESETS.filter(p => p.runtime === 'pixi').map(p => ({ ...layer(p), name: worst ? 'Particle swarm with a very long name for the opening sequence, take three' : 'Swarm' }))] } }),
+    },
+    { id: 'svg-recording', label: 'SVG, recording', group: 'SVG', render: o({ format: 'svg', phase: { kind: 'running', done: 0, total: 1, eta: 'Running the sketches to this frame and recording their shapes' } }) },
+    {
+      id: 'svg-done',
+      label: 'SVG, saved with notes',
+      group: 'SVG',
+      render: o({
+        format: 'svg',
+        phase: {
+          kind: 'done',
+          result: {
+            name: worst ? 'generative-study-for-the-spring-exhibit-final-final-v12-approved.svg' : 'flow-study.svg',
+            bytes: worst ? 412_812_345 : 1_481_205,
+            frames: 1,
+            shapes: worst ? 1_234_567 : 8097,
+            notes: worst
+              ? [
+                  'Grain (a very long layer name that keeps going and going for the opening sequence): images and other canvases, gradients and patterns (drawn grey), clipping (shapes drawn unclipped) could not be saved as vectors',
+                  'Pencil study: left out, it draws with WebGL',
+                  'Flow field: stopped at 400,000 shapes, so later shapes are missing',
+                  `Typography: ${'pixel edits, '.repeat(20)}could not be saved as vectors`,
+                ]
+              : ['Grain: images and other canvases could not be saved as vectors'],
+          },
+        },
+      }),
+    },
+    { id: 'svg-clean', label: 'SVG, saved', group: 'SVG', render: o({ format: 'svg', phase: { kind: 'done', result: { name: 'flow-study.svg', bytes: 120_311, frames: 1, shapes: 2878, notes: [] } } }) },
+    {
+      id: 'svg-error',
+      label: 'SVG, nothing recordable',
+      group: 'SVG',
+      render: o({ format: 'svg', phase: { kind: 'error', message: worst ? `Nothing could be saved as shapes. ${'Pencil study (a very long layer name): left out, it draws with WebGL. '.repeat(6)}` : 'Nothing could be saved as shapes. Pencil study: left out, it draws with WebGL.' } }),
+    },
     { id: 'html', label: 'Web page', group: 'Web page', render: o({ format: 'html' }) },
     { id: 'html-packing', label: 'Web page, packing', group: 'Web page', render: o({ format: 'html', phase: { kind: 'running', done: 0, total: 1, eta: 'Packing the sketches and their libraries' } }) },
     { id: 'html-done', label: 'Web page, saved', group: 'Web page', render: o({ format: 'html', phase: { kind: 'done', result: { name: worst ? 'generative-study-for-the-spring-exhibit.html' : 'flow-study.html', bytes: worst ? 48_812_345 : 1_481_205, frames: 0 } } }) },

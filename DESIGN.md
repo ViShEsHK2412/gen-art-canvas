@@ -637,6 +637,10 @@ A dialog (560px) with a 44px search field and a list of menu items with shortcut
 
 **Playback speed.** Frames are never skipped: a layer slower than 16 ms a frame slows playback for every layer, and the status bar says so in one line led by the layer's name ("Noise grid needs 34 ms a frame, so playback runs at 0.5×"), with the fix the app offers (q5 for p5 code) and the reassurance that exports get every frame. It appears only below 55 fps, truncates with the full text in its tooltip, and on narrow windows the artboard size and layer count give it room. A paused change shows at once; while the exact frame is replayed behind it, a Refining badge sits beside the zoom badge.
 
+**SVG export.** Export, SVG records the frame at the playhead as shapes. It has no size setting (vectors scale), only Background. PixiJS layers block it with an error Message naming them (at most three names, then "and N more") and the Export button disabled. While it runs, an indeterminate progress bar; when done, the Message gives the shape count and size, then a list of what could not be saved as vectors, one line per layer.
+
+**Long pickers.** A List of more than about twelve rows scrolls inside its frame (`scroll`), with ListGroup labels in caption text; arrow keys, Home and End move across groups as one list.
+
 **Web page export.** Export, Web page writes one HTML file that plays the timeline offline: each layer in its own frame with its libraries inlined unmodified, the same seeds and clock, and CSS blend modes. It is live, not frame-exact, and the dialog says so and points to video for an exact file. It has no size, range or frame-rate settings.
 
 **Resizable layout.** Every panel seam is a Splitter (§6.26): drag 1:1, drag past half the minimum to collapse, double-click to reset, arrows to resize, Enter to collapse or restore. Toolbar toggles show and hide each panel. Sizes persist between sessions; on a small window the panels give way so the viewport keeps at least 320 × 200, and an unusably narrow inspector collapses instead of being crushed.

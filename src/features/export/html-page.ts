@@ -1,3 +1,4 @@
+import { GEO_SCRIPT } from '@/geo/source';
 import { paramsAt } from '@/lib/animation';
 import type { BlendMode, DocumentState, Layer } from '@/lib/document';
 import { guestUrl } from '@/lib/guests';
@@ -126,7 +127,12 @@ async function layerDocument(layer: Layer, tracks: PageDocument['tracks'], durat
   // Animated values, one entry per frame, only when this layer has keys.
   const own = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0);
   const animation = own.length ? Array.from({ length: duration }, (_, f) => paramsAt(layer.params, layer.values, own, f)) : null;
-  const scripts = [PRELUDE(layer.seed, animation?.[0] ?? layer.values), ...libs, layer.runnable, BOOT[layer.runtime], animation ? `window.__frames = ${JSON.stringify(animation)};` : ''];
+  // geo, the geometry toolkit, defined as in the sketch worker: a global with noise seeded per layer.
+  const geo = `window.geo = (function () {
+${GEO_SCRIPT}
+return createGeo;
+})()(${layer.seed | 0});`;
+  const scripts = [PRELUDE(layer.seed, animation?.[0] ?? layer.values), geo, ...libs, layer.runnable, BOOT[layer.runtime], animation ? `window.__frames = ${JSON.stringify(animation)};` : ''];
   return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}canvas,main{display:block;width:100%!important;height:100%!important;object-fit:contain}</style></head><body>${scripts
     .filter(Boolean)
     .map(js => `<script>${scriptSafe(js)}</script>`)

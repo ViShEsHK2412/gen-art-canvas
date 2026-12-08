@@ -47,6 +47,7 @@
     "@codemirror/view": "6.44.2",
     "@lezer/highlight": "1.2.5",
     "acorn": "8.19.0",
+    "clipper-lib": "6.4.2",
     "gifenc": "^1.0.3",
     "mediabunny": "^1.66.5",
     "p5": "2.4.0",

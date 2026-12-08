@@ -1,3 +1,4 @@
+import { GEO_PRESETS } from './geo-presets';
 import { detectLibraries, libraryById, libraryFits } from './libraries';
 /** Starting points for a new layer. Presets are the no-code path: add one, then shape it with sliders. */
 export type Runtime = 'p5' | 'canvas' | 'pixi';
@@ -557,6 +558,7 @@ export function draw({ ctx, t, width, height, params }) {
 }
 `,
   },
+  ...GEO_PRESETS,
 ];
 
 /**

@@ -6,11 +6,13 @@ import { Icon } from './icon';
 export interface ListProps {
   label: string;
   className?: string;
+  /** Scroll inside a capped height (about twelve rows) instead of growing. */
+  scroll?: boolean;
   children: ReactNode;
 }
 
 /** A single-select listbox: Up and Down move focus between rows, the selected row is the tab stop. */
-export function List({ label, className, children }: ListProps) {
+export function List({ label, className, scroll, children }: ListProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End')) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
@@ -24,7 +26,19 @@ export function List({ label, className, children }: ListProps) {
     row.click();
   };
   return (
-    <div role="listbox" aria-label={label} className={cn('tree', className)} onKeyDown={onKeyDown}>
+    <div role="listbox" aria-label={label} className={cn('tree', className)} data-scroll={scroll || undefined} onKeyDown={onKeyDown}>
+      {children}
+    </div>
+  );
+}
+
+/** A labelled run of rows inside a List. Arrow keys move across groups as one list. */
+export function ListGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="tree__group">
+      <div className="tree__group-label" aria-hidden="true">
+        {label}
+      </div>
       {children}
     </div>
   );

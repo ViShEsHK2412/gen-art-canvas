@@ -2,7 +2,7 @@
 
 A JavaScript-first 2D generative art environment: a vector editor, a node graph, first-class code (p5, canvas, WebGL, WebGPU, any 2D library) and a timeline, all editing one shared document.
 
-Status: Phase 4 (libraries and runtimes) done; Phase 5 (geometry and procedural drawing) next. Stack p5, q5, Canvas 2D or PixiJS sketches as layers with blend modes; `export const params` becomes live sliders; key any parameter and scrub a timeline (exact, deterministic seeking); undo/redo everything; projects autosave and save to a folder; export MP4, WebM, GIF, a PNG or a PNG sequence, rendered frame by frame so the file matches the preview exactly, at up to 4× the sketch's resolution, or a standalone web page that plays the project offline. Each sketch layer can switch on add-on libraries (Matter.js, Planck.js, d3-delaunay, chroma.js, Culori, p5.brush); pasted code that calls one gets it automatically.
+Status: Phase 5 (geometry and procedural drawing) done; the node graph is in progress. Stack p5, q5, Canvas 2D or PixiJS sketches as layers with blend modes; `export const params` becomes live sliders; key any parameter and scrub a timeline (exact, deterministic seeking); undo/redo everything; projects autosave and save to a folder; export MP4, WebM, GIF, a PNG or a PNG sequence, rendered frame by frame so the file matches the preview exactly, at up to 4× the sketch's resolution; an SVG of any frame (paths and text as shapes, for print and plotters); or a standalone web page that plays the project offline. Each sketch layer can switch on add-on libraries (Matter.js, Planck.js, d3-delaunay, Clipper, chroma.js, Culori, p5.brush); pasted code that calls one gets it automatically. Eleven geometry presets (stipple, flow lines, Voronoi cells, offset rings, L-systems, subdivision, contours, dashed rings, sketchy shapes, boids, Game of Life) work with sliders alone.
 
 ## How sketches run
 
@@ -12,6 +12,24 @@ Each layer runs in its own worker on a fixed 60 fps clock with seeded randomness
 - **GPU drawing.** 2D canvases draw on the GPU and are resolved after every frame, which keeps frames identical however playback is batched. On Chrome with Skia Graphite this is 10–25× faster than software for line-heavy sketches. A probe at startup falls back to software where the GPU path is slower, and sketches that read pixels back (`loadPixels`, `get`, `getImageData`) always use software.
 - **Slow sketches.** A frame is never skipped, so a layer that needs more than 16 ms a frame slows playback; the status bar names it and its cost. Exports still get every frame. A frame that takes over 5 s means an endless loop: the layer stops and can be restarted.
 - **Paused changes** show at once and are made exact in the background (the viewport shows Refining meanwhile).
+- **SVG.** Exporting SVG runs each layer again with its 2D drawing recorded: paths (including p5 2.x's Path2D shapes), fills, strokes, dashes, opacity, blend modes and text become SVG elements, placed and blended as on the artboard. A clear or opaque fill over the whole canvas starts the drawing again, so a sketch that never clears exports everything it drew. Images, pixel edits, clipping and gradients cannot be vectors; the dialog lists any it met. PixiJS and WebGL layers have no shapes to record.
+
+## geo, the geometry toolkit
+
+Every sketch (p5, Canvas 2D or PixiJS, and exported web pages) has a global `geo`. Points are `[x, y]`, paths are arrays of points, and everything returns plain data that you draw with `geo.draw(ctx, shapes, { stroke, fill, width })`, `geo.trace(ctx, shapes)` (adds to the current path) or your own code. Source: [`src/geo/geo.js`](src/geo/geo.js), types in [`geo.d.ts`](src/geo/geo.d.ts).
+
+| Group | Functions |
+|---|---|
+| Make | `circle`, `polygon`, `rect`, `grid` |
+| Measure | `dist`, `length`, `area`, `centroid`, `bounds` |
+| Transform | `map`, `translate`, `scale`, `rotate` |
+| Reshape | `simplify` (Ramer-Douglas-Peucker), `smooth` (Chaikin), `resample`, `dash`, `inset` (convex), `rough` (hand-drawn), `hatch` |
+| Booleans and offsets (turn on Clipper) | `union`, `difference`, `intersection`, `xor`, `offset` (any shape, holes included), `outline` (a stroke as a shape) |
+| Distribute | `poisson` (Bridson), `subdivide`, `delaunay`, `voronoi`, `relax` (Lloyd); the last three need d3-delaunay |
+| Fields and growth | `flowLines` (evenly spaced streamlines), `contours` (marching squares), `lsystem` and `turtle`, `noise` (3D simplex) |
+| Randomness | `rand`, `withSeed(n, fn)` |
+
+Randomness comes from the layer's seed. `noise` has its own generator, so calling it never shifts `Math.random`. Work done inside `geo.withSeed(n, fn)` depends only on `n`: cache expensive results by their params and they stay identical when you change a slider while paused, seek or export.
 
 | Folder | What is in it |
 |---|---|
@@ -54,4 +72,4 @@ Dark only, monochrome, Inter only, no corner radius. See [DESIGN.md](DESIGN.md).
 
 Vishesh Kathuria.
 
-Third-party assets: Inter (SIL Open Font License 1.1, `design-system/fonts/LICENSE-Inter-OFL.txt`), Lucide icons (ISC, `design-system/icons/LICENSE-Lucide-ISC.txt`). Guest libraries keep their own licences: p5 (LGPL-2.1), q5 (LGPL-3.0), PixiJS (MIT), Matter.js, Planck.js, Culori and p5.brush (MIT), d3-delaunay (ISC), chroma.js (BSD-3-Clause and Apache-2.0).
+Third-party assets: Inter (SIL Open Font License 1.1, `design-system/fonts/LICENSE-Inter-OFL.txt`), Lucide icons (ISC, `design-system/icons/LICENSE-Lucide-ISC.txt`). Guest libraries keep their own licences: p5 (LGPL-2.1), q5 (LGPL-3.0), PixiJS (MIT), Clipper (Boost Software License 1.0, in the file's header), Matter.js, Planck.js, Culori and p5.brush (MIT), d3-delaunay (ISC), chroma.js (BSD-3-Clause and Apache-2.0).

@@ -34,3 +34,25 @@ export interface RenderOptions {
 
 /** Renders document frames offline, separate from the preview (provided by the sketch host). */
 export type RenderFrames = (opts: RenderOptions) => Promise<void>;
+
+export interface SvgRenderOptions {
+  doc: RenderDocument;
+  /** Artboard size, in sketch units. */
+  width: number;
+  height: number;
+  background: Background;
+  /** The document frame to record. */
+  frame: number;
+  signal: AbortSignal;
+}
+
+export interface SvgRender {
+  svg: string;
+  /** Shapes in the file. */
+  shapes: number;
+  /** What could not be drawn as vectors, per layer, such as "Grain: images and other canvases". */
+  notes: string[];
+}
+
+/** Records one frame as SVG (provided by the sketch host). */
+export type RenderSvg = (opts: SvgRenderOptions) => Promise<SvgRender>;

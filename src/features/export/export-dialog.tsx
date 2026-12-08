@@ -6,7 +6,7 @@ import { NumberField } from '@/design-system/components/number-field';
 import { Select } from '@/design-system/components/select';
 import { formatTimecode } from '@/components/timecode';
 import type { Background } from '@/lib/compose';
-import { RenderCancelled, RenderError, renderLayers, type RenderDocument, type RenderFrames } from '@/lib/render-types';
+import { RenderCancelled, RenderError, renderLayers, type RenderDocument, type RenderFrames, type RenderSvg } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 import { slug } from '@/lib/text';
 import { FORMATS, RATES, checkSupport, formatInfo, isAnimated, isVideo, runExport, save, type Destination, type ExportFormat, type ExportResult, type VideoQuality } from './encode';
@@ -25,6 +25,8 @@ export interface ExportDialogProps {
   doc: RenderDocument & { duration: number; loop: boolean };
   /** The offline renderer (from the sketch host), passed in so this feature stays independent of it. */
   render: RenderFrames;
+  /** Records a frame as SVG (from the sketch host). Without it, SVG is not offered. */
+  renderSvg?: RenderSvg;
   artboard: { width: number; height: number };
   /** The playhead: what a PNG captures. */
   frame: number;
@@ -94,7 +96,7 @@ async function chooseDestination(format: ExportFormat, name: string): Promise<De
 }
 
 /** Export the artboard as a video, a GIF, one PNG or a PNG sequence, rendered frame by frame. */
-export function ExportDialog({ open, onClose, doc, render, artboard, frame, projectName, onBusy, initial }: ExportDialogProps) {
+export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, frame, projectName, onBusy, initial }: ExportDialogProps) {
   const [format, setFormat] = useState<ExportFormat>(initial?.format ?? 'mp4');
   const [scale, setScale] = useState<Scale>((initial?.scale as Scale | undefined) ?? 1);
   const [start, setStart] = useState(0);
@@ -123,7 +125,9 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
   const from = Math.min(Math.round(startS * FPS), doc.duration - 1);
   const to = Math.min(doc.duration - 1, Math.max(from, Math.round(endS * FPS) - 1));
   const frameCount = animated ? Math.floor((to - from) / Math.round(FPS / rate)) + 1 : 1;
-  const transparent = background === 'transparent' && (format === 'png' || format === 'png-sequence');
+  const transparent = background === 'transparent' && (format === 'png' || format === 'png-sequence' || format === 'svg');
+  // PixiJS draws with WebGL: nothing to record as shapes.
+  const webgl = format === 'svg' ? layers.filter(l => l.runtime === 'pixi') : [];
   const folders = typeof (window as unknown as PickerWindow).showDirectoryPicker === 'function';
 
   const scaleOptions = useMemo(
@@ -185,6 +189,24 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
       }
       return;
     }
+    if (format === 'svg' && renderSvg) {
+      const ctrl = new AbortController();
+      abort.current = ctrl;
+      setPhase({ kind: 'running', done: 0, total: 1, eta: 'Running the sketches to this frame and recording their shapes' });
+      onBusy?.(true);
+      try {
+        const r = await renderSvg({ doc, width: artboard.width, height: artboard.height, background: transparent ? 'transparent' : 'black', frame, signal: ctrl.signal });
+        const blob = new Blob([r.svg], { type: 'image/svg+xml' });
+        setPhase({ kind: 'done', result: { name: await save(dest, blob), bytes: blob.size, frames: 1, shapes: r.shapes, notes: r.notes } });
+      } catch (err) {
+        if (err instanceof RenderCancelled) setPhase({ kind: 'form', note: 'Export cancelled. Nothing was saved.' });
+        else setPhase({ kind: 'error', message: err instanceof RenderError ? err.message : `The SVG could not be made: ${err instanceof Error ? err.message : String(err)}` });
+      } finally {
+        abort.current = null;
+        onBusy?.(false);
+      }
+      return;
+    }
     const ctrl = new AbortController();
     abort.current = ctrl;
     const startedAt = performance.now();
@@ -226,7 +248,7 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
     ) : (
       <>
         <Button onClick={close}>Cancel</Button>
-        <Button variant="primary" icon="export" disabled={!layers.length || !!support} onClick={() => void start_()}>
+        <Button variant="primary" icon="export" disabled={!layers.length || !!support || webgl.length > 0} onClick={() => void start_()}>
           Export {format === 'html' ? 'page' : format === 'png' ? 'PNG' : format === 'png-sequence' ? `${count(frameCount)} PNGs` : formatInfo(format).ext.toUpperCase()}
         </Button>
       </>
@@ -236,16 +258,23 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
     <Dialog open={open} onClose={close} title="Export" size="md" footer={footer}>
       {phase.kind === 'running' ? (
         <div className="grid gap-3" aria-live="polite">
-          <p className="tabular-nums">
-            Rendering frame {count(phase.done)} of {count(phase.total)} at {out.width} × {out.height}
-          </p>
-          <Progress label="Export progress" value={phase.total ? phase.done / phase.total : undefined} />
+          <p className="tabular-nums">{format === 'svg' ? `Recording frame ${formatTimecode(frame, FPS)} as shapes` : `Rendering frame ${count(phase.done)} of ${count(phase.total)} at ${out.width} × ${out.height}`}</p>
+          <Progress label="Export progress" value={format === 'svg' ? undefined : phase.total ? phase.done / phase.total : undefined} />
           <p className="text-caption text-fg-tertiary">{phase.eta}. The preview is paused while the export runs. Closing this cancels it.</p>
         </div>
       ) : phase.kind === 'done' ? (
         <Message tone="info" title={`Saved ${phase.result.name}`} announce="status">
-          {format === 'html' ? 'A web page' : phase.result.frames === 1 ? '1 frame' : `${count(phase.result.frames)} frames`}, {formatBytes(phase.result.bytes)}.
+          {format === 'html' ? 'A web page' : format === 'svg' ? `An SVG with ${count(phase.result.shapes ?? 0)} shapes` : phase.result.frames === 1 ? '1 frame' : `${count(phase.result.frames)} frames`}, {formatBytes(phase.result.bytes)}.
           {format === 'html' && ' Open it in a browser: it plays offline. Click or press Space to pause.'}
+          {!!phase.result.notes?.length && (
+            <ul className="mt-2 grid list-disc gap-1 ps-4">
+              {phase.result.notes.map(n => (
+                <li key={n} className="wrap-anywhere">
+                  {n}
+                </li>
+              ))}
+            </ul>
+          )}
         </Message>
       ) : (
         <div className="grid gap-4">
@@ -261,8 +290,8 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
           )}
           {phase.kind === 'form' && phase.note && <p className="text-caption text-fg-secondary">{phase.note}</p>}
           <div className="grid grid-cols-2 gap-4">
-            <Select label="Format" options={FORMATS.map(f => ({ value: f.value, label: f.label, disabled: f.value === 'png-sequence' && !folders }))} value={format} onChange={changeFormat} />
-            {format !== 'html' && <Select label="Size" options={scaleOptions} value={String(scaleNow) as `${Scale}`} onChange={v => setScale(Number(v) as Scale)} />}
+            <Select label="Format" options={FORMATS.filter(f => f.value !== 'svg' || renderSvg).map(f => ({ value: f.value, label: f.label, disabled: f.value === 'png-sequence' && !folders }))} value={format} onChange={changeFormat} />
+            {format !== 'html' && format !== 'svg' && <Select label="Size" options={scaleOptions} value={String(scaleNow) as `${Scale}`} onChange={v => setScale(Number(v) as Scale)} />}
           </div>
           {format === 'html' ? (
             <p>
@@ -296,7 +325,14 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
               onChange={setQuality}
             />
           )}
-          {(format === 'png' || format === 'png-sequence') && (
+          {webgl.length > 0 && (
+            <Message tone="error" title="PixiJS layers cannot be saved as SVG">
+              <span className="wrap-anywhere">
+                {webgl.length > 3 ? `${webgl.slice(0, 3).map(l => l.name).join(', ')} and ${webgl.length - 3} more` : webgl.map(l => l.name).join(', ')} {webgl.length === 1 ? 'draws' : 'draw'} with WebGL, so there are no shapes to record. Hide {webgl.length === 1 ? 'it' : 'them'} to export the other layers, or export a PNG.
+              </span>
+            </Message>
+          )}
+          {(format === 'png' || format === 'png-sequence' || format === 'svg') && (
             <Select
               label="Background"
               options={[
@@ -317,7 +353,13 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
               {support}
             </Message>
           )}
-          {format !== 'html' && (
+          {format === 'svg' && (
+            <p className="text-caption text-fg-tertiary">
+              {artboard.width} × {artboard.height}
+              {layers.length ? `, ${layers.length} ${layers.length === 1 ? 'layer' : 'layers'}` : ''}. Paths and text are saved as shapes that stay sharp at any size, for print, plotters and editing in Illustrator, Figma or Inkscape. Images, pixel effects and gradients are not; the dialog lists any it meets.
+            </p>
+          )}
+          {format !== 'html' && format !== 'svg' && (
             <p className="text-caption text-fg-tertiary">
               {animated ? `${count(frameCount)} frames at ${rate} fps, ${formatSeconds(frameCount / rate)}` : '1 frame'}, {out.width} × {out.height}
             {layers.length ? `, ${layers.length} ${layers.length === 1 ? 'layer' : 'layers'}` : ''}. Rendered frame by frame, so it matches the preview exactly
