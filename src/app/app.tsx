@@ -1,19 +1,26 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
+import { Dialog } from '@/design-system/components/dialog';
 import { Badge } from '@/design-system/components/feedback';
+import { Panel, PanelHeader } from '@/design-system/components/panel';
 import { Select } from '@/design-system/components/select';
 import { Splitter } from '@/design-system/components/splitter';
+import { Tabs } from '@/design-system/components/tabs';
 import { Toolbar, ToolbarSeparator, ToolbarSpacer } from '@/design-system/components/toolbar';
 import { CodePanel } from '@/components/code-panel';
 import { Inspector } from '@/components/inspector';
 import { AddLayerDialog, DeleteLayerDialog } from '@/components/layer-dialogs';
 import { LayerList } from '@/components/layer-list';
+import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { SketchStatusLabel } from '@/components/sketch-status';
 import { Timecode } from '@/components/timecode';
-import { createDocumentStore, layerFromPreset, randomSeed, useDocument } from '@/lib/document';
+import { Timeline } from '@/components/timeline';
+import { createDocumentStore, emptyDocument, layerFromPreset, randomSeed, useDocument, useHistory, type DocumentState, type DocumentStore } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
 import { FPS, P5_VERSION, useHostPool } from '@/features/sketch-host/host-pool';
+import { ProjectError } from '@/features/project-io/project-file';
+import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
 import { SketchViewport, type ViewLayer } from '@/features/viewport/sketch-viewport';
 import { LIMITS, useLayout } from './use-layout';
 
@@ -26,29 +33,132 @@ const ARTBOARD_PRESETS = [
   { value: '3840x2160', label: 'Artboard: 3840 × 2160' },
   { value: '800x800', label: 'Artboard: 800 × 800' },
 ] as const;
+const AUTOSAVE_MS = 800;
+const UNTITLED = 'Untitled project';
 
-function initialDocument() {
+function starterDocument(): DocumentState {
   const first = layerFromPreset(PRESETS[0]!, [], 4127);
-  return createDocumentStore({ layers: [first], selectedId: first.id, artboard: 'auto' });
+  return { ...emptyDocument(), layers: [first], selectedId: first.id };
 }
 
-/** Phase 1 shell: layers, viewport, inspector and code in resizable panels, editing one document. */
+/** Loads the last autosave (or the starter project) before the editor mounts, so nothing flashes. */
 export function App() {
-  const [store] = useState(initialDocument);
+  const [boot, setBoot] = useState<{ doc: DocumentState; name: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void readAutosave().then(saved => live && setBoot(saved ?? { doc: starterDocument(), name: UNTITLED }));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!boot) return <div className="h-dvh bg-surface-base" aria-busy="true" />;
+  return <Editor initial={boot.doc} initialName={boot.name} />;
+}
+
+type BottomTab = 'code' | 'timeline';
+interface Confirm {
+  title: string;
+  body: string;
+  action: string;
+  run: () => void;
+}
+
+function Editor({ initial, initialName }: { initial: DocumentState; initialName: string }) {
+  const [store] = useState<DocumentStore>(() => createDocumentStore(initial));
   const doc = useDocument(store);
+  const history = useHistory(store);
   const { dispatch } = store;
-  const { pool, snapshot } = useHostPool(doc.layers);
+  const { pool, snapshot } = useHostPool(doc);
   const transport = useSyncExternalStore(pool.transport.subscribe, pool.transport.getState);
   const layout = useLayout();
   const [adding, setAdding] = useState(false);
-  // Each opening gets a fresh dialog; a paste onto the app opens it filled in.
   const [dialog, setDialog] = useState<{ key: number; code?: string }>({ key: 0 });
-  const openAdd = (code?: string) => {
-    setDialog(d => ({ key: d.key + 1, code }));
-    setAdding(true);
-  };
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [bottomTab, setBottomTab] = useState<BottomTab>('code');
 
+  // ---- project: name, folder, saved state, autosave ------------------------------------------
+  const [name, setName] = useState(initialName);
+  const folder = useRef<FileSystemDirectoryHandle | null>(null);
+  const [folderName, setFolderName] = useState<string | null>(null);
+  const [savedRevision, setSavedRevision] = useState(history.revision);
+  const [note, setNote] = useState<ProjectNote | null>(null);
+  const dirty = history.revision !== savedRevision;
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      writeAutosave(store.getState(), name).catch(() => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }));
+    }, AUTOSAVE_MS);
+    return () => clearTimeout(t);
+  }, [history.revision, name, store]);
+
+  const report = (e: unknown, action: string) => {
+    if (e instanceof DOMException && e.name === 'AbortError') return; // the user closed the picker
+    setNote({ tone: 'error', text: e instanceof ProjectError ? e.message : `${action} failed: ${e instanceof Error ? e.message : String(e)}` });
+  };
+  const time = () => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(new Date());
+
+  const save = async (choose: boolean) => {
+    try {
+      if (!canUseFolders()) {
+        downloadProject(store.getState(), name);
+        setSavedRevision(store.getHistory().revision);
+        setNote({ tone: 'info', text: 'Downloaded the project as one file. Open it again with Open project.' });
+        return;
+      }
+      if (choose || !folder.current) {
+        folder.current = await pickFolder();
+        setFolderName(folder.current.name);
+      }
+      const projectName = name === UNTITLED ? folder.current.name : name;
+      setName(projectName);
+      await saveToFolder(folder.current, store.getState(), projectName);
+      setSavedRevision(store.getHistory().revision);
+      setNote({ tone: 'info', text: `Saved to the folder "${folder.current.name}" at ${time()}.` });
+    } catch (e) {
+      report(e, 'Saving');
+    }
+  };
+
+  const fileInput = useRef<HTMLInputElement>(null);
+  const loaded = (r: { doc: DocumentState; name: string; problems: string[] }, where: string) => {
+    pool.transport.seek(0);
+    dispatch({ type: 'load', state: r.doc });
+    setName(r.name);
+    setSavedRevision(store.getHistory().revision);
+    setNote(r.problems.length ? { tone: 'error', text: `Opened "${r.name}" with problems. ${r.problems.join(' ')}` } : { tone: 'info', text: `Opened "${r.name}" from ${where}.` });
+  };
+  const openNow = async () => {
+    try {
+      if (!canUseFolders()) return fileInput.current?.click();
+      const dir = await pickFolder();
+      const r = await openFolder(dir);
+      folder.current = dir;
+      setFolderName(dir.name);
+      loaded(r, `the folder "${dir.name}"`);
+    } catch (e) {
+      report(e, 'Opening');
+    }
+  };
+  const open = async () => {
+    if (!dirty) return openNow();
+    setConfirm({ title: `Open another project?`, body: `"${name}" has changes that are not saved to a folder. Opening replaces it here, and its autosave.`, action: 'Open project', run: () => void openNow() });
+  };
+  const newProjectNow = () => {
+    pool.transport.seek(0);
+    folder.current = null;
+    setFolderName(null);
+    dispatch({ type: 'load', state: starterDocument() });
+    setName(UNTITLED);
+    setSavedRevision(store.getHistory().revision);
+    setNote(null);
+  };
+  const newProject = () => {
+    if (!dirty) return newProjectNow();
+    setConfirm({ title: 'Start a new project?', body: `"${name}" has changes that are not saved to a folder. A new project replaces it here, and its autosave.`, action: 'New project', run: newProjectNow });
+  };
+
+  // ---- derived view state ---------------------------------------------------------------------
   const statuses = useMemo(() => {
     const out: Record<string, SketchStatus> = {};
     for (const l of doc.layers) out[l.id] = sketchStatus(snapshot.statuses[l.id] ?? null, transport);
@@ -56,10 +166,10 @@ export function App() {
   }, [doc.layers, snapshot, transport]);
 
   const selected = doc.layers.find(l => l.id === doc.selectedId) ?? null;
+  const selectedTracks = useMemo(() => doc.tracks.filter(t => t.layerId === selected?.id), [doc.tracks, selected?.id]);
   const anyReady = doc.layers.some(l => snapshot.statuses[l.id]?.kind === 'ready');
   const overall: SketchStatus = transport.playing ? { kind: 'running', fps: transport.fps } : anyReady ? { kind: 'paused' } : selected ? (statuses[selected.id] ?? { kind: 'empty' }) : { kind: 'empty' };
 
-  // 'auto' follows the bottom layer's own canvas, so a 400 × 400 sketch is not stretched onto 1080.
   const bottomHost = doc.layers[0] ? snapshot.hosts.get(doc.layers[0].id) : undefined;
   const artboard = doc.artboard === 'auto' ? (bottomHost && bottomHost.size.width > 0 ? bottomHost.size : FALLBACK_ARTBOARD) : doc.artboard;
   const sizeKey = doc.artboard === 'auto' ? 'auto' : `${doc.artboard.width}x${doc.artboard.height}`;
@@ -71,24 +181,49 @@ export function App() {
   );
 
   const toggle = useCallback(() => (transport.playing ? pool.transport.pause() : pool.transport.play()), [pool, transport.playing]);
-  const rewind = useCallback(() => pool.restartAll(store.getState().layers), [pool, store]);
+  const openAdd = (code?: string) => {
+    setDialog(d => ({ key: d.key + 1, code }));
+    setAdding(true);
+  };
   const askDelete = (id: string) => {
     const l = store.getState().layers.find(x => x.id === id);
     if (l && !l.locked) setDeleting(id);
   };
 
-  // Space plays and pauses, unless focus is in a control that uses Space itself.
+  // ---- keyboard: Space, undo/redo, save/open ---------------------------------------------------
+  const actions = useRef({ toggle, save, open });
   useEffect(() => {
+    actions.current = { toggle, save, open };
+  });
+  useEffect(() => {
+    const typing = (t: Element | null) => !!t?.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || e.defaultPrevented) return;
+      if (e.defaultPrevented) return;
       const t = e.target instanceof Element ? e.target : null;
-      if (t?.closest('input, textarea, select, button, dialog, [role="slider"], [role="option"], [role="separator"], [contenteditable="true"], .cm-editor')) return;
-      e.preventDefault();
-      toggle();
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      const a = actions.current;
+      if (mod && k === 's') {
+        e.preventDefault();
+        void a.save(e.shiftKey);
+      } else if (mod && k === 'o') {
+        e.preventDefault();
+        void a.open();
+      } else if (mod && !typing(t) && k === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) store.redo();
+        else store.undo();
+      } else if (mod && !typing(t) && k === 'y') {
+        e.preventDefault();
+        store.redo();
+      } else if (e.code === 'Space' && !e.repeat && !t?.closest('input, textarea, select, button, dialog, [role="slider"], [role="option"], [role="separator"], [contenteditable="true"], .cm-editor')) {
+        e.preventDefault();
+        a.toggle();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggle]);
+  }, [store]);
 
   // Ctrl+V outside a text field: treat the clipboard text as a sketch to add.
   useEffect(() => {
@@ -98,7 +233,8 @@ export function App() {
       const text = e.clipboardData?.getData('text/plain') ?? '';
       if (!text.trim()) return;
       e.preventDefault();
-      openAdd(text);
+      setDialog(d => ({ key: d.key + 1, code: text }));
+      setAdding(true);
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
@@ -107,17 +243,34 @@ export function App() {
   const deletingLayer = doc.layers.find(l => l.id === deleting) ?? null;
   const { sizes } = layout;
   const vars = { '--left': `${sizes.left}px`, '--right': `${sizes.right}px`, '--bottom': `${sizes.bottom}px` } as CSSProperties;
+  const frame = transport.frame;
+  const bottomTabs = (
+    <Tabs
+      label="Bottom panel"
+      items={[
+        { value: 'code', label: 'Code' },
+        { value: 'timeline', label: doc.tracks.length ? `Timeline (${doc.tracks.length})` : 'Timeline' },
+      ]}
+      value={bottomTab}
+      onChange={setBottomTab}
+    />
+  );
 
   return (
-    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] overflow-hidden grid-rows-[auto_minmax(0,1fr)_auto_var(--bottom)_auto] bg-surface-base text-fg-primary" style={vars}>
+    <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_var(--bottom)_auto] overflow-hidden bg-surface-base text-fg-primary" style={vars}>
       <Toolbar label="Project">
+        <ProjectBar name={name} folder={folderName} dirty={dirty} canUseFolders={canUseFolders()} onRename={setName} onNew={newProject} onOpen={() => void open()} onSave={() => void save(false)} onSaveAs={() => void save(true)} />
+        <ToolbarSeparator />
+        <IconButton variant="ghost" icon="undo" label="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={store.undo} />
+        <IconButton variant="ghost" icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={store.redo} />
+        <ToolbarSeparator />
         <Button variant="ghost" size="sm" icon="plus" onClick={() => openAdd()}>
           Add layer
         </Button>
         <ToolbarSeparator />
-        <IconButton variant="ghost" icon="skip-back" label="Back to the start (restarts every layer)" onClick={rewind} disabled={doc.layers.length === 0} />
+        <IconButton variant="ghost" icon="skip-back" label="Back to the start" onClick={() => pool.transport.seek(0)} disabled={doc.layers.length === 0} />
         <IconButton variant="ghost" icon={transport.playing ? 'pause' : 'play'} look="fill" label={transport.playing ? 'Pause (Space)' : 'Play (Space)'} onClick={toggle} disabled={!anyReady && !transport.playing} />
-        <Timecode source={pool.transport} fps={FPS} frame={transport.frame} />
+        <Timecode source={pool.transport} fps={FPS} frame={frame} />
         <ToolbarSeparator />
         <Select
           label="Artboard size"
@@ -133,7 +286,7 @@ export function App() {
         />
         <ToolbarSpacer />
         <IconButton variant="ghost" icon="panel-left" label={sizes.left ? 'Hide layers panel' : 'Show layers panel'} pressed={sizes.left > 0} onClick={() => layout.toggle('left')} />
-        <IconButton variant="ghost" icon="panel-bottom" label={sizes.bottom ? 'Hide code panel' : 'Show code panel'} pressed={sizes.bottom > 0} onClick={() => layout.toggle('bottom')} />
+        <IconButton variant="ghost" icon="panel-bottom" label={sizes.bottom ? 'Hide code and timeline' : 'Show code and timeline'} pressed={sizes.bottom > 0} onClick={() => layout.toggle('bottom')} />
         <IconButton variant="ghost" icon="panel-right" label={sizes.right ? 'Hide inspector' : 'Show inspector'} pressed={sizes.right > 0} onClick={() => layout.toggle('right')} />
         <ToolbarSeparator />
         <Badge>p5 {P5_VERSION}</Badge>
@@ -146,7 +299,7 @@ export function App() {
             selectedId={doc.selectedId}
             statuses={statuses}
             onSelect={id => dispatch({ type: 'select', id })}
-            onRename={(id, name) => dispatch({ type: 'rename', id, name })}
+            onRename={(id, nm) => dispatch({ type: 'rename', id, name: nm })}
             onMove={(id, to) => dispatch({ type: 'move', id, to })}
             onToggle={(id, field) => {
               const l = doc.layers.find(x => x.id === id);
@@ -164,7 +317,11 @@ export function App() {
         {sizes.right > 0 ? (
           <Inspector
             layer={selected}
-            onParam={(key, value) => selected && dispatch({ type: 'param', id: selected.id, key, value })}
+            tracks={selectedTracks}
+            frame={frame}
+            fps={FPS}
+            onToggleKey={key => selected && dispatch({ type: 'toggleKey', id: selected.id, key, frame })}
+            onParam={(key, value) => selected && dispatch({ type: 'param', id: selected.id, key, value, frame })}
             onSet={patch => selected && dispatch({ type: 'set', id: selected.id, patch })}
             onResetParams={() => selected && dispatch({ type: 'resetParams', id: selected.id })}
             onNewSeed={() => selected && dispatch({ type: 'set', id: selected.id, patch: { seed: randomSeed() } })}
@@ -175,9 +332,12 @@ export function App() {
         )}
       </div>
 
-      <Splitter label="Resize code panel" orientation="horizontal" grows="backward" value={sizes.bottom} min={LIMITS.bottom.min} max={layout.max.bottom} onChange={v => layout.set('bottom', v)} onReset={() => layout.reset('bottom')} />
-      {sizes.bottom > 0 ? (
+      <Splitter label="Resize code and timeline panel" orientation="horizontal" grows="backward" value={sizes.bottom} min={LIMITS.bottom.min} max={layout.max.bottom} onChange={v => layout.set('bottom', v)} onReset={() => layout.reset('bottom')} />
+      {sizes.bottom === 0 ? (
+        <div />
+      ) : bottomTab === 'code' ? (
         <CodePanel
+          heading={bottomTabs}
           layer={selected}
           status={selected ? (statuses[selected.id] ?? null) : null}
           onDraft={draft => selected && dispatch({ type: 'draft', id: selected.id, draft })}
@@ -185,11 +345,32 @@ export function App() {
           onRevert={() => selected && dispatch({ type: 'draft', id: selected.id, draft: selected.code })}
         />
       ) : (
-        <div />
+        <Panel label="Timeline">
+          <PanelHeader>{bottomTabs}</PanelHeader>
+          <Timeline
+            layers={doc.layers}
+            tracks={doc.tracks}
+            frame={frame}
+            duration={doc.duration}
+            fps={FPS}
+            loop={doc.loop}
+            ticks={pool.transport}
+            onSeek={f => pool.transport.seek(f)}
+            onMoveKey={(id, key, keyId, f) => dispatch({ type: 'moveKey', id, key, keyId, frame: f })}
+            onRemoveKey={(id, key, keyId) => dispatch({ type: 'removeKey', id, key, keyId })}
+            onKeyEase={(id, key, keyId, ease) => dispatch({ type: 'keyEase', id, key, keyId, ease })}
+            onDuration={frames => dispatch({ type: 'duration', frames })}
+            onLoop={loop => dispatch({ type: 'loop', loop })}
+            onSelectLayer={id => dispatch({ type: 'select', id })}
+          />
+        </Panel>
       )}
 
-      <footer className="flex h-6 items-center gap-4 border-t border-line-subtle px-3 text-caption text-fg-tertiary">
-        <SketchStatusLabel status={overall} className="min-w-0" />
+      <footer className="flex h-6 min-w-0 items-center gap-4 border-t border-line-subtle px-3 text-caption text-fg-tertiary">
+        <SketchStatusLabel status={overall} className="shrink-0" />
+        <span className={note?.tone === 'error' ? 'min-w-0 truncate font-medium text-fg-primary' : 'min-w-0 truncate'} role="status" title={note?.text}>
+          {note?.text}
+        </span>
         <span className="ms-auto shrink-0 tabular-nums">
           Artboard {artboard.width} × {artboard.height}
         </span>
@@ -198,6 +379,19 @@ export function App() {
         </span>
       </footer>
 
+      <input
+        ref={fileInput}
+        type="file"
+        accept=".json,.gac.json"
+        className="hidden"
+        aria-hidden="true"
+        tabIndex={-1}
+        onChange={e => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void openProjectFile(f).then(r => loaded(r, f.name), err => report(err, 'Opening'));
+        }}
+      />
       <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} onClose={() => setAdding(false)} onAdd={preset => dispatch({ type: 'add', preset })} />
       <DeleteLayerDialog
         name={deletingLayer?.name ?? null}
@@ -207,6 +401,30 @@ export function App() {
           setDeleting(null);
         }}
       />
+      <Dialog
+        open={confirm !== null}
+        onClose={() => setConfirm(null)}
+        title={confirm?.title ?? ''}
+        footer={
+          <>
+            <Button autoFocus onClick={() => setConfirm(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const c = confirm;
+                setConfirm(null);
+                c?.run();
+              }}
+            >
+              {confirm?.action ?? ''}
+            </Button>
+          </>
+        }
+      >
+        <p className="wrap-anywhere">{confirm?.body}</p>
+      </Dialog>
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import { useId } from 'react';
+import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
+import { keyAt, paramsAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
 import { EmptyState } from '@/design-system/components/feedback';
 import { ColorField, Switch, TextField } from '@/design-system/components/fields';
@@ -16,6 +18,11 @@ const P5_LABELS: Record<P5Major, string> = { '2': __P5_VERSION__, '1': __P5_V1_V
 
 export interface InspectorProps {
   layer: Layer | null;
+  /** The selected layer's keyframe tracks, and the frame the playhead is on. */
+  tracks: readonly Track[];
+  frame: number;
+  fps: number;
+  onToggleKey: (key: string) => void;
   onParam: (key: string, value: ParamValue) => void;
   onSet: (patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5'>>) => void;
   onResetParams: () => void;
@@ -27,7 +34,7 @@ export interface InspectorProps {
 const MAX_SEED = 999_999_999;
 
 /** The selected layer's settings and the parameters its code declares. */
-export function Inspector({ layer, onParam, onSet, onResetParams, onNewSeed, onDelete, className }: InspectorProps) {
+export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete, className }: InspectorProps) {
   return (
     <Panel label="Inspector" className={className}>
       <PanelHeader>
@@ -37,17 +44,20 @@ export function Inspector({ layer, onParam, onSet, onResetParams, onNewSeed, onD
         {!layer ? (
           <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>
         ) : (
-          <LayerSettings key={layer.id} layer={layer} onParam={onParam} onSet={onSet} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} />
+          <LayerSettings key={layer.id} layer={layer} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} />
         )}
       </PanelBody>
     </Panel>
   );
 }
 
-function LayerSettings({ layer, onParam, onSet, onResetParams, onNewSeed, onDelete }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
+function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
   const id = useId();
   const locked = layer.locked;
-  const changed = layer.params.some(p => layer.values[p.key] !== p.value);
+  // What the artwork shows now: animated parameters at the playhead, the rest as set.
+  const shown = paramsAt(layer.params, layer.values, tracks, frame);
+  const at = `${Math.round((frame / fps) * 10) / 10} s`;
+  const changed = layer.params.some(p => layer.values[p.key] !== p.value) || tracks.some(t => t.keys.length > 0);
   return (
     <>
       {locked && <p className="border-b border-line-subtle px-3 py-2 text-caption text-fg-tertiary">{layer.name} is locked. Unlock it to change its settings.</p>}
@@ -108,7 +118,27 @@ function LayerSettings({ layer, onParam, onSet, onResetParams, onNewSeed, onDele
             This sketch has no parameters. Add <code className="text-fg-secondary">export const params = {'{ size: 200 }'}</code> to its code to get a slider.
           </p>
         ) : (
-          layer.params.map(spec => <ParamControl key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={layer.values[spec.key] ?? spec.value} disabled={locked} onChange={v => onParam(spec.key, v)} />)
+          layer.params.map(spec => {
+            const track = tracks.find(t => t.param === spec.key && t.keys.length > 0);
+            const state: DriverState = !track ? 'none' : keyAt(track, frame) ? 'key' : 'animated';
+            const label =
+              state === 'none'
+                ? `${spec.label} is not animated. Add a key at ${at}`
+                : state === 'key'
+                  ? `${spec.label} has a key at ${at}. Remove it`
+                  : `${spec.label} is animated. Add a key at ${at}`;
+            return (
+              <ParamControl
+                key={spec.key}
+                id={`${id}-${spec.key}`}
+                spec={spec}
+                value={shown[spec.key] ?? spec.value}
+                disabled={locked}
+                onChange={v => onParam(spec.key, v)}
+                lead={<DriverMark state={state} label={label} disabled={locked} onToggle={() => onToggleKey(spec.key)} />}
+              />
+            );
+          })
         )}
       </Section>
       <div className="p-3">
@@ -120,13 +150,13 @@ function LayerSettings({ layer, onParam, onSet, onResetParams, onNewSeed, onDele
   );
 }
 
-function ParamControl({ id, spec, value, disabled, onChange }: { id: string; spec: ParamSpec; value: ParamValue; disabled: boolean; onChange: (v: ParamValue) => void }) {
+function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: string; spec: ParamSpec; value: ParamValue; disabled: boolean; onChange: (v: ParamValue) => void; lead: React.ReactNode }) {
   switch (spec.kind) {
     case 'number': {
       const v = typeof value === 'number' ? value : spec.value;
       const ranged = spec.min !== undefined && spec.max !== undefined && spec.max > spec.min;
       return (
-        <PropertyRow label={spec.label} htmlFor={id}>
+        <PropertyRow label={spec.label} htmlFor={id} lead={lead}>
           {ranged ? (
             <ParamSlider id={id} label={spec.label} value={v} min={spec.min!} max={spec.max!} step={spec.step} disabled={disabled} onChange={onChange} />
           ) : (
@@ -137,25 +167,25 @@ function ParamControl({ id, spec, value, disabled, onChange }: { id: string; spe
     }
     case 'boolean':
       return (
-        <PropertyRow label={spec.label}>
+        <PropertyRow label={spec.label} lead={lead}>
           <Switch label={spec.label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
     case 'color':
       return (
-        <PropertyRow label={spec.label}>
+        <PropertyRow label={spec.label} lead={lead}>
           <ColorField label={spec.label} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
     case 'select':
       return (
-        <PropertyRow label={spec.label}>
+        <PropertyRow label={spec.label} lead={lead}>
           <Select label={spec.label} hideLabel options={spec.options.map(o => ({ value: o, label: o }))} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
     case 'text':
       return (
-        <PropertyRow label={spec.label}>
+        <PropertyRow label={spec.label} lead={lead}>
           <TextField label={spec.label} hideLabel value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );

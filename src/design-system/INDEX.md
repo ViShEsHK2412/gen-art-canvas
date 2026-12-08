@@ -5,6 +5,7 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - Button: runs an action; also IconButton. `@/design-system/components/button`
 - CodeEditor: CodeMirror 6, themed, Ctrl+Enter runs, read-only for locked layers. `@/design-system/components/code-editor`
 - Dialog: native dialog with showModal, required title. `@/design-system/components/dialog`
+- DriverMark: the keyframe diamond before an animatable parameter. `@/design-system/components/driver-mark`
 - Feedback: Status, Badge, Spinner, Message, EmptyState, Kbd. `@/design-system/components/feedback`
 - Fields: Switch, ColorField, TextField, TextArea. `@/design-system/components/fields`
 - Icon: a Lucide icon from the sprite, named by job. `@/design-system/components/icon`
@@ -16,4 +17,5 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - Select: a native select with a required label. `@/design-system/components/select`
 - Splitter: resizable seam between panels (drag, collapse, double-click reset, keyboard). `@/design-system/components/splitter`
 - Tabs: APG tabs and TabPanel. `@/design-system/components/tabs`
+- TimelineKey: one keyframe on a timeline track. `@/design-system/components/timeline-key`
 - Toolbar: toolbar, separator, spacer and Tool. `@/design-system/components/toolbar`

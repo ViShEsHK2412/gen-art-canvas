@@ -32,6 +32,18 @@ Math.random = () => {
 g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(T), 0);
 g.cancelAnimationFrame = (id: number) => clearTimeout(id);
 
+// ---- 2a. Deterministic 2D canvases -----------------------------------------------------------
+// A GPU-backed 2D canvas resolves accumulated, antialiased drawing at flush points, and where those
+// fall depends on how often we copy the canvas out. The same sketch then gives slightly different
+// pixels at frame N depending on how frames were batched, so a seek would not match playback.
+// willReadFrequently keeps 2D canvases in software, where the result depends only on what was drawn.
+function deterministicCanvas(w: number, h: number): OffscreenCanvas {
+  const c = new OffscreenCanvas(w, h);
+  const getContext = c.getContext.bind(c) as (id: string, o?: object) => unknown;
+  (c as unknown as { getContext: typeof getContext }).getContext = (id: string, o?: object) => getContext(id, id === '2d' ? { ...o, willReadFrequently: true } : o);
+  return c;
+}
+
 // ---- 2. Minimal DOM so p5 1.x and 2.x load in a worker (from research spike P2) ---------------
 (() => {
   const noop = () => {};
@@ -75,7 +87,7 @@ g.cancelAnimationFrame = (id: number) => clearTimeout(id);
       body: decorate({}, 'body'),
       head: decorate({}, 'head'),
       documentElement: html,
-      createElement: (tag: string) => (tag === 'canvas' ? decorate(new OffscreenCanvas(300, 150), 'canvas') : decorate({}, tag)),
+      createElement: (tag: string) => (tag === 'canvas' ? decorate(deterministicCanvas(300, 150), 'canvas') : decorate({}, tag)),
       createElementNS: (_ns: string, tag: string) => g.document.createElement(tag),
       createTextNode: (t: string) => ({ textContent: t }),
       getElementsByTagName: (t: string) => (t === 'main' ? [main] : []),
@@ -214,7 +226,14 @@ async function startP5() {
     }
   });
   if (failed) return;
-  await new Promise(r => setTimeout(r, 0)); // let p5 finish the first draw it schedules after setup
+  // p5 draws once on its own after setup, scheduled asynchronously. Wait for that draw to finish
+  // before reporting ready: if a host step overtook it, runs would differ by one draw and replays
+  // after a seek would not match. (A sketch with no draw() never counts a frame: stop waiting.)
+  const started = Date.now();
+  while ((g.p5?.instance?.frameCount ?? 0) < 1 && typeof g.draw === 'function' && Date.now() - started < 2000) {
+    await new Promise(r => setTimeout(r, 0));
+  }
+  await new Promise(r => setTimeout(r, 0));
 }
 
 function startCanvas() {
@@ -233,7 +252,7 @@ function startCanvas() {
     fail('load', new Error(`size must be two whole numbers from 1 to 16384, such as [1080, 1080]. It is [${size.join(', ')}].`));
     return;
   }
-  cv = new OffscreenCanvas(w, h);
+  cv = deterministicCanvas(w, h);
   ctx2d = cv.getContext('2d');
   try {
     if (typeof setup === 'function') setup({ ctx: ctx2d, width: w, height: h, params });
@@ -266,9 +285,11 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   await sendFrame();
 }
 
-async function advance(frames: number, moveTime: boolean) {
+async function advance(frames: number, moveTime: boolean, perFrame?: Record<string, unknown>[]) {
   try {
     for (let i = 0; i < frames; i++) {
+      const values = perFrame?.[i];
+      if (values) setParams(values);
       if (moveTime) {
         T += frameMs;
         frame += 1;
@@ -290,7 +311,7 @@ self.addEventListener('message', (e: MessageEvent<HostToWorker>) => {
   queue = queue.then(async () => {
     if (m.type === 'init') return init(m);
     if (failed) return;
-    if (m.type === 'step') return advance(m.frames, true);
+    if (m.type === 'step') return advance(m.frames, true, m.params);
     if (m.type === 'params') return setParams(m.params);
     if (m.type === 'refresh') return advance(1, false);
   });

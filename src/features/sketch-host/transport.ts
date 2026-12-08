@@ -2,6 +2,8 @@ import type { FrameInfo, TickSource, TransportState } from '@/lib/sketch-types';
 import type { SketchHost } from './host';
 
 const MAX_BATCH = 4;
+/** Frames per message while catching up after a seek: big steps, one picture each. */
+const CATCH_UP_BATCH = 120;
 
 /**
  * One clock for every layer. Paced by the wall clock, stepped in fixed frames: on a 144 Hz display
@@ -20,7 +22,33 @@ export class Transport implements TickSource {
   private reportedAt = 0;
   private _state: TransportState = { playing: false, frame: 0, fps: 0 };
 
+  /** Timeline length in frames, and what happens at its end. */
+  private duration = 600;
+  private loopAtEnd = true;
+
   constructor(readonly frameMs: number) {}
+
+  configure(duration: number, loop: boolean): void {
+    this.duration = Math.max(1, duration);
+    this.loopAtEnd = loop;
+    if (this._state.frame >= this.duration) this.seek(this.duration - 1);
+  }
+
+  /**
+   * Jump to a frame, exactly. Layers behind it fast-forward; layers past it restart and replay from
+   * frame 0, because a sketch's memory cannot be rewound. Deterministic, so the frame is identical.
+   */
+  seek(frame: number): void {
+    const f = Math.max(0, Math.min(this.duration - 1, Math.round(frame)));
+    if (this._state.playing) {
+      this.playStart = performance.now();
+      this.framesAtPlay = f;
+    }
+    this._state = { ...this._state, frame: f };
+    this.sync();
+    this.emitTick();
+    this.set({});
+  }
 
   getState = (): TransportState => this._state;
 
@@ -70,16 +98,34 @@ export class Transport implements TickSource {
     this.tickListeners.clear();
   }
 
-  /** Called every display frame, and once while paused to bring late layers up to the current frame. */
+  /** Bring every idle layer to the current frame: fast-forward if behind, replay if ahead. */
   sync(): void {
     const target = this._state.frame;
-    for (const h of this.hosts) if (h.frame < target) h.advanceTo(target, Number.MAX_SAFE_INTEGER);
+    for (const h of this.hosts) {
+      const k = h.getStatus().kind;
+      if (k !== 'ready' && k !== 'booting') continue;
+      if (h.frame > target && !h.busy) h.start();
+      else if (h.frame < target) h.advanceTo(target, CATCH_UP_BATCH);
+    }
   }
 
   private loop = () => {
     if (!this._state.playing) return;
     const now = performance.now();
     let due = this.framesAtPlay + Math.floor((now - this.playStart) / this.frameMs);
+    if (due >= this.duration) {
+      if (this.loopAtEnd) {
+        // Loop: back to frame 0 and keep playing (layers replay from the start).
+        this.seek(0);
+        this.raf = requestAnimationFrame(this.loop);
+        return;
+      }
+      due = this.duration - 1;
+      if (this._state.frame >= due) {
+        this.pause();
+        return;
+      }
+    }
     // Layers in step with the clock (not ones fast-forwarding after a re-run).
     const inStep = [...this.hosts].filter(h => h.getStatus().kind === 'ready' && h.frame >= this._state.frame - MAX_BATCH);
     const slowest = inStep.length ? Math.min(...inStep.map(h => h.frame)) : due;
@@ -92,7 +138,7 @@ export class Transport implements TickSource {
     for (const h of this.hosts) {
       if (h.getStatus().kind !== 'ready') continue;
       // In-step layers move together; a lagging layer fast-forwards in larger batches.
-      h.advanceTo(due, inStep.includes(h) ? MAX_BATCH : 120);
+      h.advanceTo(due, inStep.includes(h) ? MAX_BATCH : CATCH_UP_BATCH);
     }
     const shown = inStep.length ? Math.min(...inStep.map(h => h.frame)) : this._state.frame;
     if (shown !== this._state.frame) {

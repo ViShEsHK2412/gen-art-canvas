@@ -383,7 +383,10 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   rotate: 45deg;
   border: var(--border-width-hairline) solid currentColor;
 }
-.driver[data-driver="keys"]::before { background: currentColor; }
+.driver[data-driver="keys"]::before { background: transparent; }
+.driver[data-driver="keys"][data-at-key]::before { background: currentColor; }
+.driver:disabled,
+.driver:disabled[data-driver] { color: var(--color-icon-disabled); }
 .driver[data-driver="keys"],
 .driver[data-driver="expr"],
 .driver[data-driver="link"],
@@ -918,7 +921,11 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   background: var(--color-fg-secondary);
   border: var(--border-width-hairline) solid var(--color-canvas-ground);
 }
-.key[aria-selected="true"] { background: var(--color-line-selected); outline: var(--border-width-hairline) solid var(--color-line-selected); outline-offset: 1px; }
+.key[aria-selected="true"], .key[data-selected] { background: var(--color-line-selected); outline: var(--border-width-hairline) solid var(--color-line-selected); outline-offset: 1px; }
+button.key { padding: 0; cursor: ew-resize; touch-action: none; }
+/* A 9px diamond is a small target: a 24px invisible hit area around it (WCAG 2.5.8). */
+button.key::before { content: ""; position: absolute; inset: -8px; rotate: -45deg; }
+button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 2px; }
 .key[data-ease="linear"] { rotate: 0deg; }
 .key[data-ease="hold"] { rotate: 0deg; height: 9px; width: 5px; }
 .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--color-focus-ring); pointer-events: none; z-index: 1; }
