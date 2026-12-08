@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gen-art-canvas design system</title>
+<link rel="preload" href="../fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/tokens.css">
+<link rel="stylesheet" href="../css/base.css">
+<link rel="stylesheet" href="../css/components.css">
+<style>
+  /* Showcase layout only. Reads semantic tokens; nothing here ships to the app. */
+  .sc { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 100dvh; }
+  .sc-nav { position: sticky; top: 0; height: 100dvh; overflow: auto; padding: var(--space-7) var(--space-5); border-inline-end: var(--border-width-hairline) solid var(--color-line-subtle); }
+  .sc-nav__title { font-weight: var(--font-weight-semibold); margin-bottom: var(--space-1); }
+  .sc-nav__meta { color: var(--color-fg-tertiary); font-size: var(--font-size-caption); margin-bottom: var(--space-7); }
+  .sc-nav__group { color: var(--color-fg-tertiary); font-size: var(--font-size-caption); margin: var(--space-6) 0 var(--space-2); }
+  .sc-nav a { display: block; padding: var(--space-2) 0; color: var(--color-fg-secondary); text-decoration: none; }
+  @media (hover: hover) { .sc-nav a:hover { color: var(--color-fg-primary); } }
+  .sc-main { min-width: 0; padding: var(--space-9) var(--space-9) var(--space-11); display: grid; gap: var(--space-11); }
+  .sc-section { display: grid; gap: var(--space-7); scroll-margin-top: var(--space-7); }
+  .sc-section > header { display: grid; gap: var(--space-3); }
+  .sc-section > header p { color: var(--color-fg-secondary); }
+  .sc-sub { display: grid; gap: var(--space-5); }
+  .sc-sub > h3 { font-size: var(--font-size-ui); font-weight: var(--font-weight-semibold); color: var(--color-fg-primary); }
+  .sc-sub > p { color: var(--color-fg-tertiary); }
+  .sc-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
+  .sc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-7) var(--space-6); }
+  .sc-stage { padding: var(--space-7); background: var(--color-surface-base); border: var(--border-width-hairline) solid var(--color-line-subtle); }
+  .sc-stage[data-ground="canvas"] { background: var(--color-canvas-ground); }
+  .sc-label { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
+  .sc-cell { display: grid; gap: var(--space-3); align-content: start; }
+  .sc-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-ui); }
+  .sc-table th { text-align: start; font-weight: var(--font-weight-medium); color: var(--color-fg-tertiary); font-size: var(--font-size-caption); padding: var(--space-3) var(--space-4) var(--space-3) 0; border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); }
+  .sc-table td { padding: var(--space-3) var(--space-4) var(--space-3) 0; border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); vertical-align: middle; }
+  .sc-chip { display: inline-block; width: 28px; height: 20px; vertical-align: middle; outline: var(--border-width-hairline) solid var(--color-line-subtle); outline-offset: -1px; }
+  .sc-ramp { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); }
+  .sc-ramp div { height: 64px; display: flex; align-items: flex-end; padding: var(--space-2); font-size: var(--font-size-micro); font-variant-numeric: tabular-nums; }
+  .sc-type { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: var(--space-5); align-items: baseline; padding: var(--space-4) 0; border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); }
+  .sc-space { display: grid; grid-template-columns: 72px 56px minmax(0, 1fr); align-items: center; gap: var(--space-5); }
+  .sc-space__bar { height: 8px; background: var(--color-fg-secondary); }
+  .sc-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--space-1); }
+  .sc-icons div { display: grid; justify-items: center; gap: var(--space-3); padding: var(--space-5) var(--space-2); background: var(--color-surface-base); color: var(--color-icon-default); }
+  .sc-icons span { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
+  .sc-motion { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-6); }
+  .sc-motion__demo { height: 96px; display: grid; place-items: center; background: var(--color-canvas-ground); border: var(--border-width-hairline) solid var(--color-line-subtle); overflow: hidden; }
+  .sc-motion__box { width: 40px; height: 40px; background: var(--color-fg-primary); }
+  .sc-do { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
+  .sc-do > div { display: grid; gap: var(--space-4); align-content: start; }
+  .sc-do .sc-label::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-inline-end: var(--space-3); background: currentColor; vertical-align: 1px; }
+  .sc-do [data-dont] .sc-label::before { background: transparent; border: var(--border-width-hairline) solid currentColor; }
+
+  /* Editor composition */
+  .app { display: grid; grid-template-rows: var(--size-toolbar) minmax(0, 1fr) var(--size-timeline); height: 760px; border: var(--border-width-hairline) solid var(--color-line-subtle); background: var(--color-line-subtle); gap: 1px; overflow: hidden; }
+  .app > * { background: var(--color-surface-base); }
+  .app__middle { display: grid; grid-template-columns: var(--size-sidebar) minmax(0, 1fr) var(--size-inspector); gap: 1px; background: var(--color-line-subtle); min-height: 0; }
+  .app__middle > * { background: var(--color-surface-base); min-height: 0; }
+  .app .toolbar { border-bottom: 0; }
+  .app__title { display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4); font-weight: var(--font-weight-medium); }
+  .viewport { position: relative; background: var(--color-canvas-ground); display: grid; place-items: center; overflow: hidden; }
+  .artboard { position: relative; width: 420px; height: 420px; }
+  .artboard canvas { width: 100%; height: 100%; }
+  .artboard__name { position: absolute; bottom: calc(100% + var(--space-2)); left: 0; font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
+  .viewport__zoom { position: absolute; inset: auto var(--space-4) var(--space-4) auto; display: flex; gap: var(--space-2); align-items: center; }
+  .timeline-wrap { display: grid; grid-template-rows: var(--size-panel-header) minmax(0, 1fr); min-height: 0; }
+  .timeline-wrap .panel__header { gap: var(--space-4); }
+  .tl-body { position: relative; overflow: hidden; }
+  .tl-body .timeline { height: 100%; }
+  .tl-heads { border-inline-end: var(--border-width-hairline) solid var(--color-line-subtle); }
+  .tl-tracks { position: relative; }
+</style>
+</head>
+<body class="sc">
+
+<nav class="sc-nav" aria-label="Design system">
+  <div class="sc-nav__title">gen-art-canvas</div>
+  <div class="sc-nav__meta">Design system 0.1 · dark · monochrome · Inter</div>
+  <a href="#editor">Editor</a>
+  <div class="sc-nav__group">Foundations</div>
+  <a href="#color">Colour</a>
+  <a href="#type">Typography</a>
+  <a href="#space">Space and size</a>
+  <a href="#surface">Surfaces, borders, focus</a>
+  <a href="#motion">Motion</a>
+  <a href="#icons">Icons</a>
+  <div class="sc-nav__group">Components</div>
+  <a href="#buttons">Buttons and tools</a>
+  <a href="#inputs">Inputs</a>
+  <a href="#params">Parameters</a>
+  <a href="#nav">Tabs, sections, rows</a>
+  <a href="#feedback">Status and feedback</a>
+  <a href="#overlays">Overlays</a>
+  <a href="#domain">Code, timeline, graph, canvas</a>
+</nav>
+
+<main class="sc-main" id="main">
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="editor">
+  <header>
+    <h1 class="text-display">Design system</h1>
+    <p class="text-body">One dark, monochrome, square-cornered system for the editor. Hierarchy comes from lightness, weight and space. The artwork is the only thing on screen allowed to be loud.</p>
+  </header>
+
+  <div class="app" aria-label="Editor composition">
+    <div class="toolbar" role="toolbar" aria-label="Tools">
+      <div class="app__title"><svg class="icon" aria-hidden="true" data-i="sketch"></svg><span>Flow field study</span><span class="fg-tertiary">— edited</span></div>
+      <div class="toolbar__sep"></div>
+      <div class="toolbar__group" data-toolgroup>
+        <button class="tool" aria-pressed="true" aria-label="Select (V)"><svg class="icon" aria-hidden="true" data-i="select"></svg></button>
+        <button class="tool" aria-pressed="false" aria-label="Pen (P)"><svg class="icon" aria-hidden="true" data-i="pen"></svg></button>
+        <button class="tool" aria-pressed="false" aria-label="Rectangle (R)"><svg class="icon" aria-hidden="true" data-i="rect"></svg></button>
+        <button class="tool" aria-pressed="false" aria-label="Text (T)"><svg class="icon" aria-hidden="true" data-i="text"></svg></button>
+        <button class="tool" aria-pressed="false" aria-label="Hand (H)"><svg class="icon" aria-hidden="true" data-i="hand"></svg></button>
+      </div>
+      <div class="toolbar__sep"></div>
+      <button class="button" data-variant="ghost" data-size="sm"><svg class="icon" aria-hidden="true" data-i="plus"></svg>Sketch</button>
+      <div class="toolbar__spacer"></div>
+      <div class="toolbar__group">
+        <button class="tool" aria-label="Go to start"><svg class="icon" aria-hidden="true" data-i="skip-back"></svg></button>
+        <button class="tool" id="app-play" aria-label="Play"><svg class="icon" aria-hidden="true" data-i="play" data-fill></svg></button>
+        <span class="timecode" id="app-tc" style="min-width: 76px; text-align: center;">00:00:00</span>
+      </div>
+      <div class="toolbar__spacer"></div>
+      <button class="button" data-variant="primary" data-size="sm"><svg class="icon" aria-hidden="true" data-i="export"></svg>Export</button>
+    </div>
+
+    <div class="app__middle">
+      <div class="panel" aria-label="Layers">
+        <div class="panel__header">
+          <div class="tabs" role="tablist" aria-label="Left panel">
+            <button class="tab" role="tab" aria-selected="true">Layers</button>
+            <button class="tab" role="tab" aria-selected="false" tabindex="-1">Assets</button>
+          </div>
+          <div class="panel__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-label="Add layer"><svg class="icon" aria-hidden="true" data-i="plus"></svg></button></div>
+        </div>
+        <div class="panel__body">
+          <div class="tree" role="tree" aria-label="Layers">
+            <div class="row" role="treeitem" aria-expanded="true" tabindex="-1" style="--depth:0"><span class="row__twisty"><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-right"></svg></span><svg class="icon row__kind" aria-hidden="true" data-i="frame"></svg><span class="row__name">Artboard</span></div>
+            <div class="row" role="treeitem" aria-selected="true" tabindex="0" style="--depth:1"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="sketch"></svg><span class="row__name">Flow field</span><span class="row__meta">p5</span><span class="row__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-label="Hide Flow field"><svg class="icon" aria-hidden="true" data-i="eye"></svg></button></span></div>
+            <div class="row" role="treeitem" tabindex="-1" style="--depth:1"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="text"></svg><span class="row__name">Title outline</span><span class="row__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-label="Hide Title outline"><svg class="icon" aria-hidden="true" data-i="eye"></svg></button></span></div>
+            <div class="row" role="treeitem" tabindex="-1" style="--depth:1"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="shader"></svg><span class="row__name">Glow</span><span class="row__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-label="Hide Glow"><svg class="icon" aria-hidden="true" data-i="eye"></svg></button></span></div>
+            <div class="row" role="treeitem" tabindex="-1" data-hidden style="--depth:1"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="image"></svg><span class="row__name">Reference photo</span><span class="row__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-pressed="true" aria-label="Show Reference photo"><svg class="icon" aria-hidden="true" data-i="eye-off"></svg></button></span></div>
+            <div class="row" role="treeitem" tabindex="-1" style="--depth:1"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="rect"></svg><span class="row__name">Background</span><span class="row__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-pressed="true" aria-label="Unlock Background"><svg class="icon" aria-hidden="true" data-i="lock"></svg></button></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="viewport">
+        <div class="artboard">
+          <span class="artboard__name">Artboard · 1080 × 1080</span>
+          <canvas id="art" width="840" height="840" aria-label="Flow field artwork preview" role="img"></canvas>
+          <div class="selection" style="inset: 18% 14% 22% 16%;"></div>
+          <span class="handle" data-corner="nw" style="left: 16%; top: 18%;"></span>
+          <span class="handle" data-corner="ne" style="left: 86%; top: 18%;"></span>
+          <span class="handle" data-corner="sw" style="left: 16%; top: 78%;"></span>
+          <span class="handle" data-corner="se" style="left: 86%; top: 78%;"></span>
+          <span class="size-label num" style="left: 51%; top: calc(78% + 8px);">756 × 648</span>
+        </div>
+        <div class="viewport__zoom"><span class="badge num">100%</span></div>
+      </div>
+
+      <div class="panel" aria-label="Inspector">
+        <div class="panel__header">
+          <div class="tabs" role="tablist" aria-label="Right panel">
+            <button class="tab" role="tab" aria-selected="true">Inspector</button>
+            <button class="tab" role="tab" aria-selected="false" tabindex="-1">Export</button>
+          </div>
+        </div>
+        <div class="panel__body">
+          <details class="section" open>
+            <summary><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-right"></svg>Transform</summary>
+            <div class="section__body">
+              <div class="prop"><span></span><span class="prop__label">Position</span>
+                <div class="vec">
+                  <div class="number"><span class="number__scrub" aria-hidden="true">X</span><input class="number__input" aria-label="Position X" value="96"></div>
+                  <div class="number"><span class="number__scrub" aria-hidden="true">Y</span><input class="number__input" aria-label="Position Y" value="128"></div>
+                </div>
+              </div>
+              <div class="prop"><button class="driver" data-driver="keys" aria-label="Rotation is keyframed. Open keyframes"></button><span class="prop__label">Rotation</span>
+                <div class="number"><span class="number__scrub" aria-hidden="true">R</span><input class="number__input" aria-label="Rotation" value="12.5"><span class="number__unit">°</span></div>
+              </div>
+              <div class="prop"><button class="driver" aria-label="Opacity is constant. Add keyframe"></button><span class="prop__label">Opacity</span>
+                <div class="slider" role="slider" tabindex="0" aria-label="Opacity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" style="--value: 1"><div class="slider__fill"></div><span class="slider__value">100%</span></div>
+              </div>
+            </div>
+          </details>
+          <details class="section" open>
+            <summary><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-right"></svg>Sketch</summary>
+            <div class="section__body">
+              <div class="prop"><button class="driver" aria-label="Count is constant. Add keyframe"></button><span class="prop__label">Count</span>
+                <div class="slider" role="slider" tabindex="0" aria-label="Count" aria-valuemin="0" aria-valuemax="5000" aria-valuenow="1800" data-step="50" data-format="int" style="--value: .36"><div class="slider__fill"></div><span class="slider__value">1800</span></div>
+              </div>
+              <div class="prop"><button class="driver" data-driver="live" aria-label="Speed follows the microphone. Edit binding"></button><span class="prop__label">Speed</span>
+                <div class="slider" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="0" aria-valuemax="10" aria-valuenow="2.4" data-step="0.1" data-format="1" style="--value: .24"><div class="slider__fill"></div><span class="slider__value">2.4</span></div>
+              </div>
+              <div class="prop"><button class="driver" data-driver="expr" aria-label="Noise scale uses an expression. Edit expression"></button><span class="prop__label">Noise scale</span>
+                <div class="number"><span class="number__scrub" aria-hidden="true">N</span><input class="number__input" aria-label="Noise scale" value="0.0035" readonly></div>
+              </div>
+              <div class="prop"><span></span><span class="prop__label">Stroke</span>
+                <div class="color-field"><button class="swatch" style="--swatch: #f5f5f5" aria-label="Stroke colour, F5F5F5. Open picker"></button><span class="color-field__hex">F5F5F5</span><span class="color-field__alpha">24%</span></div>
+              </div>
+              <div class="prop"><span></span><span class="prop__label">Seed</span>
+                <div style="display:flex; gap: var(--space-2);"><div class="number" style="flex:1"><span class="number__scrub" aria-hidden="true">#</span><input class="number__input" aria-label="Seed" value="4127"></div><button class="button" data-size="sm" data-icon-only aria-label="New seed"><svg class="icon" aria-hidden="true" data-i="seed"></svg></button></div>
+              </div>
+              <div class="prop"><span></span><span class="prop__label">Trails</span><label class="check switch"><input type="checkbox" role="switch" checked><span class="visually-hidden">Trails</span></label></div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+
+    <div class="timeline-wrap">
+      <div class="panel__header">
+        <div class="tabs" role="tablist" aria-label="Bottom panel">
+          <button class="tab" role="tab" aria-selected="true">Timeline</button>
+          <button class="tab" role="tab" aria-selected="false" tabindex="-1">Code</button>
+          <button class="tab" role="tab" aria-selected="false" tabindex="-1">Graph</button>
+        </div>
+        <div class="panel__actions"><span class="status" data-state="running"><span class="status__mark" aria-hidden="true"></span>60 fps</span></div>
+      </div>
+      <div class="tl-body">
+        <div class="timeline">
+          <div class="tl-heads">
+            <div class="timeline__head" style="height: var(--size-control-sm); border-bottom: var(--border-width-hairline) solid var(--color-line-subtle);"></div>
+            <div class="timeline__head"><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-down"></svg>Flow field</div>
+            <div class="timeline__head" data-depth="1">Rotation</div>
+            <div class="timeline__head" data-depth="1">Count</div>
+            <div class="timeline__head"><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-right"></svg>Title outline</div>
+            <div class="timeline__head"><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-right"></svg>Glow</div>
+          </div>
+          <div class="tl-tracks">
+            <div class="timeline__ruler">
+              <span class="timeline__tick" style="left:0">0s</span><span class="timeline__tick" style="left:20%">2s</span><span class="timeline__tick" style="left:40%">4s</span><span class="timeline__tick" style="left:60%">6s</span><span class="timeline__tick" style="left:80%">8s</span>
+            </div>
+            <div class="timeline__track"><div class="timeline__clip" aria-selected="true" style="left:0; width: 100%;"></div></div>
+            <div class="timeline__track"><span class="key" style="left: 4%"></span><span class="key" aria-selected="true" style="left: 31%"></span><span class="key" style="left: 58%"></span><span class="key" data-ease="linear" style="left: 84%"></span></div>
+            <div class="timeline__track"><span class="key" style="left: 12%"></span><span class="key" data-ease="hold" style="left: 46%"></span></div>
+            <div class="timeline__track"><div class="timeline__clip" style="left: 18%; width: 62%;"></div></div>
+            <div class="timeline__track"><div class="timeline__clip" style="left: 40%; width: 60%;"></div></div>
+            <div class="playhead" id="playhead" style="left: 31%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="color">
+  <header><h2 class="text-heading">Colour</h2><p class="text-body">One achromatic ramp of 14 steps built in OKLCH with zero chroma. Components never read a step. They read a role, and every text and boundary pair below is measured live from the rendered tokens.</p></header>
+  <div class="sc-ramp" id="ramp"></div>
+  <table class="sc-table" id="roles">
+    <thead><tr><th>Role</th><th>Token</th><th>Value</th><th>Measured against</th><th>Ratio</th><th>Needs</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="sc-do">
+    <div><span class="sc-label">Do: state by shape and lightness</span><div class="sc-row"><span class="status" data-state="ok"><span class="status__mark" aria-hidden="true"></span>Compiled</span><span class="status" data-state="warning"><span class="status__mark" aria-hidden="true"></span>Slow frame</span><span class="status" data-state="error"><span class="status__mark" aria-hidden="true"></span>Runtime error</span></div></div>
+    <div data-dont><span class="sc-label">Don't: a coloured dot that only colour explains</span><p class="fg-tertiary">Hue appears only inside user content: the artwork, swatches, thumbnails and image previews.</p></div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="type">
+  <header><h2 class="text-heading">Typography</h2><p class="text-body">Inter only, variable, with optical sizing on. Square punctuation and square quotes (ss07, ss08) are on everywhere, so no curve appears in chrome. Code adds Disambiguation (ss02), tabular figures and a slashed zero.</p></header>
+  <div>
+    <div class="sc-type"><span class="sc-label">display · 32/1.25 · 600</span><span class="text-display">Particles along a path</span></div>
+    <div class="sc-type"><span class="sc-label">heading · 20/1.4 · 600</span><span class="text-heading">Export settings</span></div>
+    <div class="sc-type"><span class="sc-label">title · 16/1.4 · 600</span><span class="text-title">Delete "Flow field"?</span></div>
+    <div class="sc-type"><span class="sc-label">body · 14/1.5 · 400</span><span class="text-body">The sketch keeps running while you edit. Changes to a parameter apply on the next frame, and undo restores the value and the frame.</span></div>
+    <div class="sc-type"><span class="sc-label">ui · 13/1.25 · 400 / 500</span><span class="text-ui">Noise scale <span class="text-medium">0.0035</span></span></div>
+    <div class="sc-type"><span class="sc-label">caption · 12/1.4 · 400</span><span class="text-caption fg-secondary">Saved to project folder 2 minutes ago</span></div>
+    <div class="sc-type"><span class="sc-label">micro · 11/1.25 · 400</span><span class="text-micro fg-tertiary num">0s 2s 4s 6s 8s</span></div>
+    <div class="sc-type"><span class="sc-label">code · 13/20 · ss02 tnum zero</span><span class="code" style="display:block; padding:0; background:transparent;">const O0 = Il1(10.0); // "seed": 4127</span></div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="space">
+  <header><h2 class="text-heading">Space and size</h2><p class="text-body">Steps differ by at least 25% from 8px up, so a choice is never 12 against 13. Controls are 24, 28 or 32 tall; the default is 28.</p></header>
+  <div class="sc-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);">
+    <div class="sc-cell" id="spaces"></div>
+    <div class="sc-cell">
+      <span class="sc-label">Control heights</span>
+      <div class="sc-row"><button class="button" data-size="sm">Small 24</button><button class="button">Medium 28</button><button class="button" data-size="lg">Large 32</button></div>
+      <span class="sc-label" style="margin-top: var(--space-6)">Rules</span>
+      <ul class="text-body fg-secondary" style="display:grid; gap: var(--space-3);">
+        <li>Space inside a group is half the space between groups.</li>
+        <li>Panels are fixed width and resizable; the viewport flexes.</li>
+        <li>Every hit target is at least 24 × 24. A 24px control gets an invisible 28px target.</li>
+        <li>No corner radius, anywhere. The base layer sets it to 0 and the check fails on any other value.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="surface">
+  <header><h2 class="text-heading">Surfaces, borders, focus</h2><p class="text-body">Dark UI shows depth by stepping lighter, not by shadow. Floating layers add a hairline and one shadow so they separate from busy artwork. Focus is a 2px white ring, offset 2px, keyboard only.</p></header>
+  <div class="sc-grid">
+    <div class="sc-cell"><span class="sc-label">canvas.ground</span><div style="height:80px; background: var(--color-canvas-ground); outline: 1px solid var(--color-line-subtle);"></div></div>
+    <div class="sc-cell"><span class="sc-label">surface.base · panels</span><div style="height:80px; background: var(--color-surface-base); outline: 1px solid var(--color-line-subtle);"></div></div>
+    <div class="sc-cell"><span class="sc-label">surface.raised + line.subtle + shadow.floating</span><div style="height:80px; background: var(--color-surface-raised); border: 1px solid var(--color-line-subtle); box-shadow: var(--shadow-floating);"></div></div>
+    <div class="sc-cell"><span class="sc-label">focus ring (Tab here)</span><div class="sc-row"><button class="button">Focusable</button><button class="button" data-variant="primary">Primary</button></div></div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="motion">
+  <header><h2 class="text-heading">Motion</h2><p class="text-body">Most of the editor does not animate. Tool switches, menus, tooltips, row selection and anything opened from the keyboard are instant, because they happen hundreds of times a day. Motion is kept for rare moments and for state that moves on screen. Under reduced motion, movement and scale are removed and short fades stay.</p></header>
+  <div class="sc-motion">
+    <div class="sc-cell"><div class="sc-motion__demo"><div class="sc-motion__box" data-demo="enter"></div></div><span class="sc-label">enter · 180ms · ease-out · opacity + scale 0.97</span><button class="button" data-size="sm" data-play="enter">Play</button></div>
+    <div class="sc-cell"><div class="sc-motion__demo"><div class="sc-motion__box" data-demo="exit"></div></div><span class="sc-label">exit · 120ms · ease-out · opacity + 4px</span><button class="button" data-size="sm" data-play="exit">Play</button></div>
+    <div class="sc-cell"><div class="sc-motion__demo"><div class="sc-motion__box" data-demo="move"></div></div><span class="sc-label">move · 240ms · ease-in-out · on-screen movement</span><button class="button" data-size="sm" data-play="move">Play</button></div>
+    <div class="sc-cell"><div class="sc-motion__demo"><button class="button" data-variant="primary">Press me</button></div><span class="sc-label">press · 150ms · ease-out · scale 0.96, text buttons only</span></div>
+  </div>
+  <table class="sc-table">
+    <thead><tr><th>Preset</th><th>Duration</th><th>Easing</th><th>Properties</th><th>Used by</th><th>Reduced motion</th></tr></thead>
+    <tbody>
+      <tr><td>instant</td><td class="num">0ms</td><td>none</td><td>any</td><td>tools, menus, tooltips, tabs, row hover and selection, keyboard actions</td><td>same</td></tr>
+      <tr><td>micro</td><td class="num">120ms</td><td>ease</td><td>background-color, color, border-color</td><td>button and input hover</td><td>same</td></tr>
+      <tr><td>press</td><td class="num">150ms</td><td>ease-out</td><td>scale</td><td>text buttons on pointer press, switch thumb</td><td>none</td></tr>
+      <tr><td>enter</td><td class="num">180ms</td><td>ease-out</td><td>opacity, scale from 0.97, translate 8px</td><td>popovers opened by pointer, toasts</td><td>opacity only</td></tr>
+      <tr><td>exit</td><td class="num">120ms</td><td>ease-out</td><td>opacity, translate 4px</td><td>toasts, popovers</td><td>opacity only</td></tr>
+      <tr><td>overlay</td><td class="num">200ms</td><td>ease-out</td><td>opacity, scale from 0.97; scrim opacity, same clock</td><td>dialogs, command palette</td><td>opacity only</td></tr>
+      <tr><td>move</td><td class="num">240ms</td><td>ease-in-out</td><td>transform</td><td>reorder settle, panel collapse</td><td>none</td></tr>
+      <tr><td>loader</td><td class="num">900ms</td><td>linear</td><td>rotate, translate</td><td>spinner, indeterminate progress, playhead</td><td>static</td></tr>
+      <tr><td>follow</td><td class="num">0ms</td><td>1:1 with the pointer</td><td>transform</td><td>drag, scrub, pan, zoom</td><td>same</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="icons">
+  <header><h2 class="text-heading">Icons</h2><p class="text-body">Lucide, pinned in package.json and compiled to one sprite. Icons are named by job (select, seed, keyframe), so swapping a glyph never touches a component. 16px in rows and toolbars, 12px beside captions, 1.5px rendered stroke.</p></header>
+  <div class="sc-icons" id="icon-grid"></div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="buttons">
+  <header><h2 class="text-heading">Buttons and tools</h2><p class="text-body">One primary action per view. Secondary is the default. Ghost is for actions that live inside panels and rows. A destructive action is secondary until its confirmation dialog, where it becomes the primary.</p></header>
+  <div class="sc-sub"><h3>Variants and states</h3>
+    <table class="sc-table">
+      <thead><tr><th></th><th>Rest</th><th>Pending</th><th>Disabled</th><th>Icon only</th></tr></thead>
+      <tbody>
+        <tr><td class="sc-label">primary</td><td><button class="button" data-variant="primary"><span class="button__label">Export video</span></button></td><td><button class="button" data-variant="primary" aria-busy="true" aria-disabled="true"><span class="button__label">Export video</span></button></td><td><button class="button" data-variant="primary" disabled><span class="button__label">Export video</span></button></td><td><button class="button" data-variant="primary" data-icon-only aria-label="Export"><svg class="icon" aria-hidden="true" data-i="export"></svg></button></td></tr>
+        <tr><td class="sc-label">secondary</td><td><button class="button"><svg class="icon" aria-hidden="true" data-i="plus"></svg><span class="button__label">Add parameter</span></button></td><td><button class="button" aria-busy="true" aria-disabled="true"><svg class="icon" aria-hidden="true" data-i="plus"></svg><span class="button__label">Add parameter</span></button></td><td><button class="button" disabled><span class="button__label">Add parameter</span></button></td><td><button class="button" data-icon-only aria-label="New seed"><svg class="icon" aria-hidden="true" data-i="seed"></svg></button></td></tr>
+        <tr><td class="sc-label">ghost</td><td><button class="button" data-variant="ghost"><span class="button__label">Reset to default</span></button></td><td><button class="button" data-variant="ghost" aria-busy="true" aria-disabled="true"><span class="button__label">Reset to default</span></button></td><td><button class="button" data-variant="ghost" disabled><span class="button__label">Reset to default</span></button></td><td><button class="button" data-variant="ghost" data-icon-only aria-label="More layer actions"><svg class="icon" aria-hidden="true" data-i="more"></svg></button></td></tr>
+      </tbody>
+    </table>
+    <div class="sc-row"><button class="button" id="pending-demo"><span class="button__label">Compile sketch</span></button><span class="sc-label">Click: the label keeps its width, a spinner takes its place, aria-busy is set and repeat clicks do nothing.</span></div>
+  </div>
+  <div class="sc-sub"><h3>Toolbar tools and segmented control</h3>
+    <div class="sc-row">
+      <div class="toolbar" role="toolbar" aria-label="Tools demo" style="border: 1px solid var(--color-line-subtle);" data-toolgroup>
+        <button class="tool" aria-pressed="true" aria-label="Select (V)"><svg class="icon" aria-hidden="true" data-i="select"></svg></button>
+        <button class="tool" aria-pressed="false" aria-label="Direct select (A)"><svg class="icon" aria-hidden="true" data-i="direct"></svg></button>
+        <button class="tool" aria-pressed="false" aria-label="Pen (P)"><svg class="icon" aria-hidden="true" data-i="pen"></svg></button>
+        <button class="tool" aria-pressed="false" aria-label="Ellipse (O)"><svg class="icon" aria-hidden="true" data-i="ellipse"></svg></button>
+        <button class="tool" disabled aria-label="Shape builder (unavailable)"><svg class="icon" aria-hidden="true" data-i="shape"></svg></button>
+      </div>
+      <div class="segmented" role="radiogroup" aria-label="Renderer">
+        <button class="segmented__item" role="radio" aria-checked="true">2D</button>
+        <button class="segmented__item" role="radio" aria-checked="false" tabindex="-1">WebGL</button>
+        <button class="segmented__item" role="radio" aria-checked="false" tabindex="-1">WebGPU</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="inputs">
+  <header><h2 class="text-heading">Inputs</h2><p class="text-body">Every input has a visible label and a 3:1 boundary. An error is a thicker boundary, an icon and a sentence that says how to fix it, never colour. Disabled is dashed, so it reads as unavailable without dimming the label into illegibility.</p></header>
+  <div class="sc-grid">
+    <div class="field"><label class="field__label" for="f1">Layer name</label><input class="input" id="f1" value="Flow field"></div>
+    <div class="field"><label class="field__label" for="f2">Frame rate <span data-required>required</span></label><input class="input num" id="f2" value="sixty" aria-invalid="true" aria-describedby="f2-err"><span class="field__error" id="f2-err"><svg class="icon" aria-hidden="true" data-i="alert"></svg>Enter a whole number from 1 to 240, such as 60.</span></div>
+    <div class="field"><label class="field__label" for="f3">Output folder</label><input class="input" id="f3" value="exports/" disabled><span class="field__help">Set by the project. Change it in Project settings.</span></div>
+    <div class="field"><label class="field__label" for="f4">Search parameters</label><div class="input-wrap"><svg class="icon" aria-hidden="true" data-i="search"></svg><input class="input" id="f4" type="search" placeholder="noise"></div></div>
+    <div class="field"><label class="field__label" for="f5">Codec</label><select class="select" id="f5"><option>H.264 (MP4)</option><option>VP9 (WebM)</option><option>AV1 (MP4)</option></select></div>
+    <div class="field"><label class="field__label" for="f6">Description</label><textarea class="input" id="f6">A field of particles that follows simplex noise and leaves trails along the outline of the title.</textarea></div>
+    <div class="field"><span class="field__label">Long value</span><input class="input" aria-label="Long value" value="flow-field-study-final-final-v12-with-trails-and-glow.gac"></div>
+    <div class="field"><span class="field__label">Options</span>
+      <label class="check"><input type="checkbox" checked>Loop playback</label>
+      <label class="check"><input type="checkbox" id="indet">Include hidden layers</label>
+      <label class="check"><input type="checkbox" disabled>Hardware encoding (unavailable)</label>
+      <label class="check switch"><input type="checkbox" role="switch" checked>Show safe area</label>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="params">
+  <header><h2 class="text-heading">Parameters</h2><p class="text-body">The controls code exposes through <code class="code" style="display:inline; padding:0; background:transparent;">export const params</code>. Drag a slider or a number's letter to scrub, type to set, arrow keys step, Shift steps ten times. The diamond before the label is the driver: hollow for a constant, filled for keyframes, square for an expression, bar for a link, pulsing for live input.</p></header>
+  <div class="sc-stage" style="max-width: 360px; display: grid; gap: var(--space-2); padding: var(--space-5) var(--space-5) var(--space-5) var(--space-6);">
+    <div class="prop"><button class="driver" aria-label="Count is constant. Add keyframe"></button><span class="prop__label">Count</span><div class="slider" role="slider" tabindex="0" aria-label="Count" aria-valuemin="0" aria-valuemax="5000" aria-valuenow="1800" data-step="50" data-format="int" style="--value:.36"><div class="slider__fill"></div><span class="slider__value">1800</span></div></div>
+    <div class="prop"><button class="driver" data-driver="keys" aria-label="Radius is keyframed. Open keyframes"></button><span class="prop__label">Radius</span><div class="number"><span class="number__scrub" aria-hidden="true">R</span><input class="number__input" aria-label="Radius" value="24"><span class="number__unit">px</span></div></div>
+    <div class="prop"><button class="driver" data-driver="expr" aria-label="Angle uses an expression. Edit expression"></button><span class="prop__label">Angle</span><div class="number"><span class="number__scrub" aria-hidden="true">A</span><input class="number__input" aria-label="Angle" value="t * 90" readonly><span class="number__unit">°</span></div></div>
+    <div class="prop"><button class="driver" data-driver="link" aria-label="Spacing is linked to Radius. Edit link"></button><span class="prop__label">Spacing</span><div class="number"><span class="number__scrub" aria-hidden="true">S</span><input class="number__input" aria-label="Spacing" value="48" readonly><span class="number__unit">px</span></div></div>
+    <div class="prop"><button class="driver" data-driver="live" aria-label="Speed follows the microphone. Edit binding"></button><span class="prop__label">Speed</span><div class="slider" role="slider" tabindex="0" aria-label="Speed" aria-valuemin="0" aria-valuemax="10" aria-valuenow="6.2" data-step="0.1" data-format="1" style="--value:.62"><div class="slider__fill"></div><span class="slider__value">6.2</span></div></div>
+    <div class="prop"><span></span><span class="prop__label">Size</span><div class="vec"><div class="number"><span class="number__scrub" aria-hidden="true">W</span><input class="number__input" aria-label="Width" value="1080"></div><div class="number"><span class="number__scrub" aria-hidden="true">H</span><input class="number__input" aria-label="Height" value="1080"></div></div></div>
+    <div class="prop"><span></span><span class="prop__label">Fill</span><div class="color-field"><button class="swatch" style="--swatch:#e4572e" aria-label="Fill colour, E4572E. Open picker"></button><span class="color-field__hex">E4572E</span><span class="color-field__alpha">100%</span></div></div>
+    <div class="prop"><span></span><span class="prop__label">Disabled</span><div class="slider" role="slider" aria-disabled="true" aria-label="Disabled parameter" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100" style="--value:.4"><div class="slider__fill"></div><span class="slider__value">40</span></div></div>
+  </div>
+  <p class="sc-label">The Fill swatch is user content, which is why it may carry hue. The field around it stays grey.</p>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="nav">
+  <header><h2 class="text-heading">Tabs, sections, rows</h2><p class="text-body">Tabs follow the APG pattern: arrow keys move, the active tab is the only tab stop. Rows reveal their actions on hover, focus or selection, and keep a pressed action visible, so a hidden or locked layer always shows why.</p></header>
+  <div class="sc-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);">
+    <div class="sc-stage" style="padding:0">
+      <div class="panel__header" style="padding-inline-start: 0;">
+        <div class="tabs" role="tablist" aria-label="Demo tabs" style="margin:0">
+          <button class="tab" role="tab" aria-selected="true">Layers</button>
+          <button class="tab" role="tab" aria-selected="false" tabindex="-1">Assets</button>
+          <button class="tab" role="tab" aria-selected="false" tabindex="-1">Library</button>
+        </div>
+      </div>
+      <div class="tree" role="tree" aria-label="Row states">
+        <div class="row" role="treeitem" tabindex="-1" style="--depth:0"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="sketch"></svg><span class="row__name">Rest</span><span class="row__meta">p5</span></div>
+        <div class="row" role="treeitem" aria-selected="true" tabindex="0" style="--depth:0"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="graph"></svg><span class="row__name">Selected</span><span class="row__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-label="Hide Selected"><svg class="icon" aria-hidden="true" data-i="eye"></svg></button></span></div>
+        <div class="row" role="treeitem" tabindex="-1" data-hidden style="--depth:0"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="image"></svg><span class="row__name">Hidden</span><span class="row__actions"><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-pressed="true" aria-label="Show Hidden"><svg class="icon" aria-hidden="true" data-i="eye-off"></svg></button></span></div>
+        <div class="row" role="treeitem" tabindex="-1" data-drop="inside" style="--depth:0"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="group"></svg><span class="row__name">Drop inside</span></div>
+        <div class="row" role="treeitem" tabindex="-1" data-drop="after" style="--depth:1"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="rect"></svg><span class="row__name">Drop after</span></div>
+        <div class="row" role="treeitem" tabindex="-1" style="--depth:1"><span class="row__twisty"></span><svg class="icon row__kind" aria-hidden="true" data-i="text"></svg><span class="row__name">A very long layer name that has to truncate at the panel edge</span></div>
+      </div>
+    </div>
+    <div class="sc-stage" style="padding:0">
+      <details class="section" open><summary><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-right"></svg>Open section</summary><div class="section__body"><p class="fg-tertiary">Sections are native details and summary, so Enter and Space toggle them and screen readers announce the state.</p></div></details>
+      <details class="section"><summary><svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-right"></svg>Closed section</summary><div class="section__body"><p class="fg-tertiary">Hidden content.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="feedback">
+  <header><h2 class="text-heading">Status and feedback</h2><p class="text-body">Without hue, status is carried by shape, weight and inversion. An error is the highest-contrast thing in its panel: inverted, bold, with a triangle and a sentence that names the fix.</p></header>
+  <div class="sc-grid">
+    <div class="sc-cell"><span class="sc-label">Status marks</span>
+      <span class="status" data-state="idle"><span class="status__mark" aria-hidden="true"></span>Idle</span>
+      <span class="status" data-state="running"><span class="status__mark" aria-hidden="true"></span>Running</span>
+      <span class="status" data-state="ok"><span class="status__mark" aria-hidden="true"></span>Compiled</span>
+      <span class="status" data-state="warning"><span class="status__mark" aria-hidden="true"></span>Slow frame, 41 ms</span>
+      <span class="status" data-state="error"><span class="status__mark" aria-hidden="true"></span>Runtime error</span>
+    </div>
+    <div class="sc-cell"><span class="sc-label">Badges</span>
+      <div class="sc-row"><span class="badge">p5 2.4</span><span class="badge" data-tone="strong">Baked</span><span class="badge" data-tone="inverse"><svg class="icon" aria-hidden="true" data-i="alert"></svg>Error</span><span class="badge num">1080 × 1080</span></div>
+      <span class="sc-label" style="margin-top: var(--space-5)">Keyboard shortcut</span>
+      <span class="kbd"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></span>
+    </div>
+    <div class="sc-cell"><span class="sc-label">Progress, spinner, skeleton</span>
+      <div class="progress" style="--value:.64" role="progressbar" aria-label="Exporting" aria-valuenow="64" aria-valuemin="0" aria-valuemax="100"><div class="progress__bar"></div></div>
+      <span class="text-caption fg-secondary num">Exporting frame 384 of 600</span>
+      <div class="progress" data-indeterminate role="progressbar" aria-label="Preparing encoder"><div class="progress__bar"></div></div>
+      <div class="sc-row"><span class="spinner" role="status" aria-label="Compiling"></span><span class="text-caption fg-secondary">Compiling</span></div>
+      <div style="display:grid; gap: var(--space-3);"><div class="skeleton" style="width: 70%"></div><div class="skeleton" style="width: 45%"></div></div>
+    </div>
+  </div>
+  <div class="sc-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);">
+    <div class="message" data-tone="error" role="alert">
+      <svg class="icon" aria-hidden="true" data-i="alert"></svg>
+      <div><div class="message__title">Flow field stopped at frame 212</div><div class="message__body"><code>noise is not defined</code> on line 18. Import it from <code>@app/noise</code> or call <code>random()</code>, then press Run.</div><div class="message__actions"><button class="button" data-size="sm">Show line 18</button><button class="button" data-variant="ghost" data-size="sm">Run again</button></div></div>
+      <button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-label="Dismiss error"><svg class="icon" aria-hidden="true" data-i="close"></svg></button>
+    </div>
+    <div class="message">
+      <svg class="icon" aria-hidden="true" data-i="info"></svg>
+      <div><div class="message__title">Simulation cache is 2 seconds behind</div><div class="message__body">Scrubbing past frame 360 recomputes from the nearest checkpoint.</div></div>
+      <span></span>
+    </div>
+  </div>
+  <div class="sc-grid" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);">
+    <div class="sc-stage empty-host" style="padding:0"><div class="empty"><div class="empty__title">No layers yet</div><p class="empty__body">A layer is a sketch, a shape, text or an image. Start with a sketch and paste any p5 or canvas code.</p><button class="button" data-variant="primary"><svg class="icon" aria-hidden="true" data-i="plus"></svg>New sketch</button></div></div>
+    <div class="sc-stage" style="padding:0"><div class="empty"><div class="empty__title">No parameters match "nosie"</div><p class="empty__body">Search covers names and labels in this layer.</p><button class="button">Clear search</button></div></div>
+  </div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="overlays">
+  <header><h2 class="text-heading">Overlays</h2><p class="text-body">Tooltips and menus appear instantly. A popover opened by pointer grows from its trigger. Dialogs use the native element with showModal, so focus is trapped, Escape closes and focus returns to the opener.</p></header>
+  <div class="sc-grid">
+    <div class="sc-cell"><span class="sc-label">Tooltip (icon buttons always have one)</span>
+      <div style="position: relative; height: 72px;">
+        <button class="button" data-icon-only aria-label="New seed" style="position:absolute; top: 36px; left: 0;"><svg class="icon" aria-hidden="true" data-i="seed"></svg></button>
+        <div class="tooltip" style="top: 0; left: 0;" aria-hidden="true">New seed <span class="kbd"><kbd>S</kbd></span></div>
+      </div>
+    </div>
+    <div class="sc-cell"><span class="sc-label">Menu (arrow keys, Enter, Escape)</span>
+      <div style="position: relative;">
+        <button class="button" id="menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-demo">Layer <svg class="icon" data-size="sm" aria-hidden="true" data-i="chevron-down"></svg></button>
+        <div class="menu" id="menu-demo" role="menu" aria-labelledby="menu-btn" hidden style="position:absolute; top: calc(100% + var(--space-2)); left: 0;">
+          <button class="menu__item" role="menuitem" tabindex="-1"><svg class="icon" aria-hidden="true" data-i="plus"></svg>Duplicate<span class="kbd"><kbd>Ctrl</kbd><kbd>D</kbd></span></button>
+          <button class="menu__item" role="menuitem" tabindex="-1"><svg class="icon" aria-hidden="true" data-i="group"></svg>Group selection<span class="kbd"><kbd>Ctrl</kbd><kbd>G</kbd></span></button>
+          <button class="menu__item" role="menuitem" tabindex="-1" aria-disabled="true"><svg class="icon" aria-hidden="true" data-i="frame"></svg>Bake to image<span class="kbd">Sketch only</span></button>
+          <div class="menu__sep" role="separator"></div>
+          <button class="menu__item" role="menuitem" tabindex="-1"><svg class="icon" aria-hidden="true" data-i="close"></svg>Delete layer<span class="kbd"><kbd>Del</kbd></span></button>
+        </div>
+      </div>
+    </div>
+    <div class="sc-cell"><span class="sc-label">Dialog and toast</span>
+      <div class="sc-row"><button class="button" id="dialog-open">Delete layer…</button><button class="button" id="toast-open">Archive layer</button></div>
+    </div>
+  </div>
+  <div class="sc-grid">
+    <div class="sc-cell"><span class="sc-label">Static: menu</span>
+      <div class="menu" role="presentation" style="position: static;">
+        <div class="menu__label">Add layer</div>
+        <button class="menu__item" tabindex="-1" data-highlighted><svg class="icon" aria-hidden="true" data-i="sketch"></svg>Sketch<span class="kbd"><kbd>N</kbd></span></button>
+        <button class="menu__item" tabindex="-1"><svg class="icon" aria-hidden="true" data-i="shader"></svg>Shader<span></span></button>
+        <button class="menu__item" tabindex="-1"><svg class="icon" aria-hidden="true" data-i="graph"></svg>Node graph<span></span></button>
+        <button class="menu__item" tabindex="-1"><svg class="icon" aria-hidden="true" data-i="image"></svg>Image…<span></span></button>
+      </div>
+    </div>
+    <div class="sc-cell"><span class="sc-label">Static: popover</span>
+      <div class="popover" style="display:grid; gap: var(--space-4); width: 248px;">
+        <span class="text-ui text-medium">Speed binding</span>
+        <div class="segmented" role="radiogroup" aria-label="Input"><button class="segmented__item" role="radio" aria-checked="true">Mic</button><button class="segmented__item" role="radio" aria-checked="false" tabindex="-1">MIDI</button><button class="segmented__item" role="radio" aria-checked="false" tabindex="-1">Pointer</button></div>
+        <div class="progress" style="--value:.42" role="meter" aria-label="Microphone level" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100"><div class="progress__bar"></div></div>
+        <button class="button" data-size="sm"><svg class="icon" aria-hidden="true" data-i="record"></svg>Record take</button>
+      </div>
+    </div>
+    <div class="sc-cell"><span class="sc-label">Static: toast</span>
+      <div class="toast" role="status"><svg class="icon" aria-hidden="true" data-i="check"></svg><span>Layer archived</span><button class="button" data-variant="ghost" data-size="sm">Undo</button></div>
+    </div>
+  </div>
+
+  <dialog class="dialog" id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-desc">
+    <div class="dialog__header"><h2 class="dialog__title" id="dialog-title">Delete "Flow field"?</h2><button class="button dialog__close" data-variant="ghost" data-size="sm" data-icon-only aria-label="Close dialog" data-close><svg class="icon" aria-hidden="true" data-i="close"></svg></button></div>
+    <div class="dialog__body"><p id="dialog-desc">The layer, its code and 4 keyframes are removed. Two other layers read its output and will show an empty input. You can undo this until you close the project.</p></div>
+    <div class="dialog__footer"><button class="button" data-close autofocus>Cancel</button><button class="button" data-variant="primary" data-close>Delete layer</button></div>
+  </dialog>
+  <div class="toasts" aria-live="polite" id="toasts"></div>
+</section>
+
+<!-- ===================================================================== -->
+<section class="sc-section" id="domain">
+  <header><h2 class="text-heading">Code, timeline, graph, canvas</h2><p class="text-body">The editor's own surfaces use the same tokens. Syntax uses one hue: weight and lightness separate keywords, strings and comments. A node graph port's shape names its type: square for values, diamond for geometry, triangle for fields.</p></header>
+  <div class="sc-stage" style="padding:0">
+    <div class="code" role="region" aria-label="Code sample">
+      <div class="code__gutter" aria-hidden="true"><div>1</div><div>2</div><div>3</div><div>4</div><div class="is-current">5</div><div>6</div><div class="is-error">7</div><div>8</div></div>
+      <div class="code__lines"><span class="code__line"><span class="tok-kw">export const</span> params = {</span><span class="code__line">  <span class="tok-prop">count</span>: { <span class="tok-prop">value</span>: <span class="tok-num">1800</span>, <span class="tok-prop">min</span>: <span class="tok-num">0</span>, <span class="tok-prop">max</span>: <span class="tok-num">5000</span> },</span><span class="code__line">  <span class="tok-prop">speed</span>: { <span class="tok-prop">value</span>: <span class="tok-num">2.4</span> },</span><span class="code__line">};</span><span class="code__line is-current"><span class="tok-kw">export function</span> <span class="tok-fn">draw</span>({ ctx, t, params }) {</span><span class="code__line">  <span class="tok-com">// one step of the field per frame</span></span><span class="code__line is-error">  <span class="tok-kw">const</span> a = <span class="tok-fn">noise</span>(x * <span class="tok-num">0.0035</span>, t) * <span class="tok-str">"TAU"</span>;</span><span class="code__line">}</span></div>
+    </div>
+  </div>
+
+  <div class="sc-stage graph" data-ground="canvas" style="height: 300px; padding: 0;">
+    <svg class="wires" aria-hidden="true" id="wires"></svg>
+    <div class="node" style="left: 30px; top: 30px;" role="group" aria-label="Text node">
+      <div class="node__header"><svg class="icon" aria-hidden="true" data-i="text"></svg>Text to path</div>
+      <div class="node__ports"><div class="port" data-dir="out" data-type="geometry" data-connected id="p-outline">Outline</div><div class="port" data-dir="out" data-connected id="p-length">Length</div></div>
+    </div>
+    <div class="node" aria-selected="true" style="left: 346px; top: 96px;" role="group" aria-label="Emitter node, selected">
+      <div class="node__header"><svg class="icon" aria-hidden="true" data-i="sketch"></svg>Emit along path<span class="status" data-state="running"><span class="status__mark" aria-hidden="true"></span></span></div>
+      <div class="node__ports"><div class="port" data-dir="in" data-type="geometry" data-connected id="p-path">Path</div><div class="port" data-dir="in" data-connected id="p-spacing">Spacing<span class="port__value num">48</span></div><div class="port" data-dir="out" data-type="field" data-connected id="p-particles-out">Particles</div></div>
+    </div>
+    <div class="node" data-state="error" style="left: 650px; top: 56px;" role="group" aria-label="Behaviour node, error">
+      <div class="node__header"><svg class="icon" aria-hidden="true" data-i="alert"></svg>Behaviour.js</div>
+      <div class="node__ports"><div class="port" data-dir="in" data-type="field" data-connected id="p-particles-in">Particles</div><div class="node__error">noise is not defined, line 7</div></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<script type="module">
+  const SPRITE = '../icons/sprite.svg';
+  // Icons by job name: <svg class="icon" data-i="pen">
+  for (const el of document.querySelectorAll('svg[data-i]')) {
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `${SPRITE}#i-${el.dataset.i}`);
+    el.append(use);
+  }
+
+  // Icon grid from the sprite itself, so the page never lists an icon the sprite lacks.
+  fetch(SPRITE).then(r => r.text()).then(txt => {
+    const ids = [...txt.matchAll(/<symbol id="i-([^"]+)"[^>]*><!-- lucide:([^ ]+) -->/g)];
+    document.getElementById('icon-grid').innerHTML = ids.map(([, id, lucide]) =>
+      `<div><svg class="icon" aria-hidden="true"><use href="${SPRITE}#i-${id}"/></svg><span>${id}</span><span>${lucide}</span></div>`).join('');
+  });
+
+  // ---- colour: ramp and live contrast -----------------------------------
+  const cs = getComputedStyle(document.documentElement);
+  const v = name => cs.getPropertyValue(name).trim();
+  const hexOf = name => { // resolve a custom property to #rrggbb via a probe
+    const p = document.createElement('i'); p.style.color = `var(${name})`; document.body.append(p);
+    const m = getComputedStyle(p).color.match(/\d+(\.\d+)?/g).map(Number); p.remove();
+    return '#' + m.slice(0, 3).map(n => n.toString(16).padStart(2, '0')).join('');
+  };
+  const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  document.getElementById('ramp').innerHTML = Array.from({ length: 14 }, (_, i) => {
+    const h = hexOf(`--gray-${i}`);
+    return `<div style="background:${h}; color:${lum(h) > .2 ? '#0e0e0e' : '#f5f5f5'}">${i}<br>${h}</div>`;
+  }).join('');
+  const rows = [
+    ['Primary text', '--color-fg-primary', '--color-surface-base', 4.5],
+    ['Secondary text', '--color-fg-secondary', '--color-control-selected', 4.5],
+    ['Tertiary text', '--color-fg-tertiary', '--color-control-selected', 4.5],
+    ['Disabled text', '--color-fg-disabled', '--color-surface-base', 0],
+    ['Inverse text', '--color-fg-inverse', '--color-solid-pressed', 4.5],
+    ['Control boundary', '--color-line-control', '--color-control-rest', 3],
+    ['Separator', '--color-line-subtle', '--color-surface-base', 0],
+    ['Focus ring', '--color-focus-ring', '--color-surface-raised', 3],
+    ['Selection', '--color-line-selected', '--color-canvas-ground', 3],
+    ['Idle wire', '--color-graph-wire', '--color-canvas-ground', 0],
+  ];
+  document.querySelector('#roles tbody').innerHTML = rows.map(([role, fg, bg, min]) => {
+    const a = hexOf(fg), b = hexOf(bg), r = ratio(a, b);
+    const need = min ? `${min}:1` : 'exempt';
+    return `<tr><td>${role}</td><td class="num">${fg}</td><td><span class="sc-chip" style="background:${a}"></span> <span class="num">${a}</span></td><td class="num">${bg}</td><td class="num">${r.toFixed(2)}:1</td><td>${need}${min && r < min ? ' FAIL' : ''}</td></tr>`;
+  }).join('');
+
+  // ---- spacing ------------------------------------------------------------
+  document.getElementById('spaces').innerHTML = '<span class="sc-label">Space scale</span>' +
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].map(k => `<div class="sc-space"><span class="sc-label num">space-${k}</span><span class="num">${v(`--space-${k}`)}</span><div class="sc-space__bar" style="width: var(--space-${k})"></div></div>`).join('');
+
+  // ---- tool groups: one pressed at a time --------------------------------
+  for (const group of document.querySelectorAll('[data-toolgroup]')) {
+    group.addEventListener('click', e => {
+      const t = e.target.closest('.tool'); if (!t || t.disabled) return;
+      group.querySelectorAll('.tool').forEach(x => x.setAttribute('aria-pressed', String(x === t)));
+    });
+  }
+
+  // ---- roving focus for tabs and segmented controls ---------------------
+  function roving(container, itemSel, attr) {
+    const items = () => [...container.querySelectorAll(itemSel)];
+    const select = el => items().forEach(x => { const on = x === el; x.setAttribute(attr, String(on)); x.tabIndex = on ? 0 : -1; });
+    container.addEventListener('click', e => { const el = e.target.closest(itemSel); if (el) select(el); });
+    container.addEventListener('keydown', e => {
+      const list = items(), i = list.indexOf(document.activeElement);
+      if (i < 0) return;
+      const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      const el = list[(next + list.length) % list.length]; select(el); el.focus();
+    });
+  }
+  document.querySelectorAll('[role="tablist"]').forEach(c => roving(c, '[role="tab"]', 'aria-selected'));
+  document.querySelectorAll('[role="radiogroup"]').forEach(c => roving(c, '[role="radio"]', 'aria-checked'));
+
+  // ---- sliders: drag 1:1, arrows step, Shift x10 --------------------------
+  for (const s of document.querySelectorAll('.slider[role="slider"]:not([aria-disabled="true"])')) {
+    const min = +s.getAttribute('aria-valuemin'), max = +s.getAttribute('aria-valuemax');
+    const step = +(s.dataset.step || 1), fmt = s.dataset.format;
+    const out = s.querySelector('.slider__value');
+    const set = val => {
+      val = Math.min(max, Math.max(min, Math.round(val / step) * step));
+      s.setAttribute('aria-valuenow', String(val));
+      s.style.setProperty('--value', String((val - min) / (max - min)));
+      const text = fmt === 'int' ? String(Math.round(val)) : fmt ? val.toFixed(+fmt) : `${Math.round(val)}%`;
+      out.textContent = text; s.setAttribute('aria-valuetext', text);
+    };
+    const fromX = x => { const r = s.getBoundingClientRect(); set(min + (x - r.left) / r.width * (max - min)); };
+    s.addEventListener('pointerdown', e => { s.setPointerCapture(e.pointerId); s.dataset.dragging = ''; fromX(e.clientX); });
+    s.addEventListener('pointermove', e => { if (s.hasPointerCapture(e.pointerId)) fromX(e.clientX); });
+    s.addEventListener('pointerup', () => delete s.dataset.dragging);
+    s.addEventListener('keydown', e => {
+      const cur = +s.getAttribute('aria-valuenow'), k = e.shiftKey ? 10 : 1;
+      const map = { ArrowRight: cur + step * k, ArrowUp: cur + step * k, ArrowLeft: cur - step * k, ArrowDown: cur - step * k, Home: min, End: max };
+      if (e.key in map) { e.preventDefault(); set(map[e.key]); }
+    });
+  }
+
+  // ---- number fields: drag the letter to scrub, arrows step ---------------
+  for (const n of document.querySelectorAll('.number')) {
+    const input = n.querySelector('.number__input'), scrub = n.querySelector('.number__scrub');
+    if (!input || input.readOnly) continue;
+    const step = String(input.value).includes('.') ? 0.1 : 1;
+    const put = x => { input.value = step < 1 ? x.toFixed(1) : String(Math.round(x)); };
+    let start = 0, base = 0;
+    scrub.addEventListener('pointerdown', e => { scrub.setPointerCapture(e.pointerId); start = e.clientX; base = parseFloat(input.value) || 0; n.dataset.scrubbing = ''; });
+    scrub.addEventListener('pointermove', e => { if (scrub.hasPointerCapture(e.pointerId)) put(base + (e.clientX - start) * step * (e.shiftKey ? 10 : 1)); });
+    scrub.addEventListener('pointerup', () => delete n.dataset.scrubbing);
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault(); put((parseFloat(input.value) || 0) + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1));
+    });
+  }
+
+  document.getElementById('indet').indeterminate = true;
+
+  // ---- pending button -----------------------------------------------------
+  const pending = document.getElementById('pending-demo');
+  pending.addEventListener('click', () => {
+    if (pending.getAttribute('aria-busy') === 'true') return;
+    pending.setAttribute('aria-busy', 'true'); pending.setAttribute('aria-disabled', 'true');
+    setTimeout(() => { pending.removeAttribute('aria-busy'); pending.removeAttribute('aria-disabled'); }, 1600);
+  });
+
+  // ---- menu ---------------------------------------------------------------
+  const mBtn = document.getElementById('menu-btn'), menu = document.getElementById('menu-demo');
+  const mItems = () => [...menu.querySelectorAll('.menu__item:not([aria-disabled="true"])')];
+  const openMenu = (focusLast = false) => { menu.hidden = false; mBtn.setAttribute('aria-expanded', 'true'); (focusLast ? mItems().at(-1) : mItems()[0]).focus(); };
+  const closeMenu = () => { menu.hidden = true; mBtn.setAttribute('aria-expanded', 'false'); mBtn.focus(); };
+  mBtn.addEventListener('click', () => (menu.hidden ? openMenu() : closeMenu()));
+  mBtn.addEventListener('keydown', e => { if (e.key === 'ArrowDown') { e.preventDefault(); openMenu(); } if (e.key === 'ArrowUp') { e.preventDefault(); openMenu(true); } });
+  menu.addEventListener('keydown', e => {
+    const list = mItems(), i = list.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); list[(i + 1) % list.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
+    if (e.key === 'Home') { e.preventDefault(); list[0].focus(); }
+    if (e.key === 'End') { e.preventDefault(); list.at(-1).focus(); }
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(); }
+  });
+  menu.addEventListener('click', e => { const it = e.target.closest('.menu__item'); if (it && it.getAttribute('aria-disabled') !== 'true') closeMenu(); });
+  document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target) && e.target !== mBtn && !mBtn.contains(e.target)) { menu.hidden = true; mBtn.setAttribute('aria-expanded', 'false'); } });
+
+  // ---- dialog -------------------------------------------------------------
+  const dlg = document.getElementById('dialog');
+  document.getElementById('dialog-open').addEventListener('click', () => dlg.showModal());
+  dlg.addEventListener('click', e => { if (e.target.closest('[data-close]')) dlg.close(); });
+
+  // ---- toast with undo: stays until acted on or dismissed -----------------
+  const toasts = document.getElementById('toasts');
+  document.getElementById('toast-open').addEventListener('click', () => {
+    const t = document.createElement('div');
+    t.className = 'toast'; t.dataset.state = 'open';
+    t.innerHTML = `<svg class="icon" aria-hidden="true"><use href="${SPRITE}#i-check"/></svg><span>Layer archived</span><span style="display:flex"><button class="button" data-variant="ghost" data-size="sm">Undo</button><button class="button" data-variant="ghost" data-size="sm" data-icon-only aria-label="Dismiss"><svg class="icon" aria-hidden="true"><use href="${SPRITE}#i-close"/></svg></button></span>`;
+    t.addEventListener('click', e => { if (!e.target.closest('button')) return; t.dataset.state = 'closed'; setTimeout(() => t.remove(), 120); });
+    toasts.append(t);
+  });
+
+  // ---- motion demos (Web Animations API, reduced motion respected) -------
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const ease = v('--ease-out'), easeIO = v('--ease-in-out');
+  const demos = {
+    enter: el => el.animate(reduce.matches ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, scale: .97 }, { opacity: 1, scale: 1 }], { duration: 180, easing: ease }),
+    exit: el => el.animate(reduce.matches ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1 }, { opacity: 0, translate: '0 4px' }], { duration: 120, easing: ease }),
+    move: el => el.animate(reduce.matches ? [] : [{ translate: '-60px 0' }, { translate: '60px 0' }], { duration: 240, easing: easeIO, direction: 'alternate', iterations: 2 }),
+  };
+  document.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', () => demos[b.dataset.play](document.querySelector(`[data-demo="${b.dataset.play}"]`))));
+
+  // ---- graph wires, measured from the ports --------------------------------
+  function drawWires() {
+    const svg = document.getElementById('wires'), box = svg.getBoundingClientRect();
+    const at = (id, side) => { const r = document.getElementById(id).getBoundingClientRect(); return [side === 'out' ? r.right - box.left : r.left - box.left, r.top + r.height / 2 - box.top]; };
+    const wires = [['p-outline', 'p-path', 'data-active'], ['p-length', 'p-spacing', 'data-selected'], ['p-particles-out', 'p-particles-in', '']];
+    svg.innerHTML = wires.map(([a, b, attr]) => {
+      const [x1, y1] = at(a, 'out'), [x2, y2] = at(b, 'in'), dx = Math.max(40, (x2 - x1) / 2);
+      return `<path class="wire" ${attr} d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}"/>`;
+    }).join('');
+  }
+  drawWires(); addEventListener('resize', drawWires); document.fonts.ready.then(drawWires);
+
+  // ---- artwork: a seeded flow field, user content ------------------------
+  const cv = document.getElementById('art'), ctx = cv.getContext('2d');
+  let seed = 4127;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const W = cv.width, H = cv.height;
+  const field = (x, y, t) => Math.sin(x * 0.006 + t) * 2.1 + Math.cos(y * 0.0072 - t * 0.7) * 1.7 + Math.sin((x + y) * 0.0021) * 1.3;
+  let pts = Array.from({ length: 1800 }, () => [rnd() * W, rnd() * H]);
+  function frame(t) {
+    ctx.fillStyle = 'rgba(7,7,7,0.06)'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(245,245,245,0.28)'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (const p of pts) {
+      const a = field(p[0], p[1], t);
+      const nx = p[0] + Math.cos(a) * 2.2, ny = p[1] + Math.sin(a) * 2.2;
+      ctx.moveTo(p[0], p[1]); ctx.lineTo(nx, ny); p[0] = nx; p[1] = ny;
+      if (nx < 0 || nx > W || ny < 0 || ny > H) { p[0] = rnd() * W; p[1] = rnd() * H; }
+    }
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#070707'; ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 140; i++) frame(i * 0.004);
+  let playing = false, f = 140, raf = 0;
+  const playBtn = document.getElementById('app-play'), tc = document.getElementById('app-tc'), ph = document.getElementById('playhead');
+  const tick = () => {
+    frame(f * 0.004); f++;
+    const s = (f / 60) % 10;
+    tc.textContent = `00:${String(Math.floor(s)).padStart(2, '0')}:${String(Math.floor((s % 1) * 60)).padStart(2, '0')}`;
+    ph.style.left = `${s * 10}%`;
+    raf = requestAnimationFrame(tick);
+  };
+  playBtn.addEventListener('click', () => {
+    playing = !playing;
+    playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    playBtn.querySelector('use').setAttribute('href', `${SPRITE}#i-${playing ? 'pause' : 'play'}`);
+    playing ? (raf = requestAnimationFrame(tick)) : cancelAnimationFrame(raf);
+  });
+</script>
+</body>
+</html>
