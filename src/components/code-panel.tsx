@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Button } from '@/design-system/components/button';
 import { CodeEditor } from '@/design-system/components/code-editor';
 import { EmptyState, Kbd, Message } from '@/design-system/components/feedback';
@@ -6,6 +7,8 @@ import type { Layer } from '@/lib/document';
 import type { SketchStatus } from '@/lib/sketch-types';
 
 export interface CodePanelProps {
+  /** Replaces the "Code" title, such as the Code and Timeline tabs. */
+  heading?: ReactNode;
   layer: Layer | null;
   status: SketchStatus | null;
   onDraft: (code: string) => void;
@@ -18,12 +21,13 @@ export interface CodePanelProps {
  * The selected layer's code. Edits are a draft until Run (Ctrl+Enter). A draft that does not parse is
  * never run: the layer keeps playing its last good code while the problem is shown here.
  */
-export function CodePanel({ layer, status, onDraft, onRun, onRevert, className }: CodePanelProps) {
+export function CodePanel({ heading, layer, status, onDraft, onRun, onRevert, className }: CodePanelProps) {
+  const title = heading ?? <PanelTitle>Code</PanelTitle>;
   if (!layer) {
     return (
       <Panel label="Code" className={className}>
         <PanelHeader>
-          <PanelTitle>Code</PanelTitle>
+          {title}
         </PanelHeader>
         <EmptyState title="No layer selected">Select a layer to edit its code.</EmptyState>
       </Panel>
@@ -35,7 +39,7 @@ export function CodePanel({ layer, status, onDraft, onRun, onRevert, className }
   return (
     <Panel label={`Code for ${layer.name}`} className={className}>
       <PanelHeader>
-        <PanelTitle>Code</PanelTitle>
+        {title}
         <span className="min-w-16 truncate text-caption text-fg-tertiary" title={layer.name}>
           {layer.name}
         </span>

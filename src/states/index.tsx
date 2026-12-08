@@ -2,6 +2,7 @@
 // Delete a page by deleting its file and its line below.
 import { CodePanelPage, InspectorPage, LayerListPage, ViewportLayersPage } from './phase1-pages';
 import { AddLayerDialogPage, LayoutPage } from './phase1b-pages';
+import { DriverPage, ProjectBarPage, TimelinePage } from './phase2-pages';
 import { SketchViewportStates } from './sketch-viewport/page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
@@ -12,6 +13,9 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/viewport-layers': () => <ViewportLayersPage />,
   'states/add-layer-dialog': () => <AddLayerDialogPage />,
   'states/layout': () => <LayoutPage />,
+  'states/timeline': () => <TimelinePage />,
+  'states/project-bar': () => <ProjectBarPage />,
+  'states/keyframe-diamonds': () => <DriverPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

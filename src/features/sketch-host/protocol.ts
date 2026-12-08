@@ -21,6 +21,8 @@ export interface StepMessage {
   type: 'step';
   /** How many frames to advance before sending one picture back. */
   frames: number;
+  /** Animated parameters: the values for each of those frames, applied just before it draws. */
+  params?: ParamValues[];
 }
 
 /** New parameter values, applied in place to the sketch's `params` object. */

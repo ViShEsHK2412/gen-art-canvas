@@ -628,6 +628,12 @@ A dialog (560px) with a 44px search field and a list of menu items with shortcut
 
 **Resizable layout.** Every panel seam is a Splitter (§6.26): drag 1:1, drag past half the minimum to collapse, double-click to reset, arrows to resize, Enter to collapse or restore. Toolbar toggles show and hide each panel. Sizes persist between sessions; on a small window the panels give way so the viewport keeps at least 320 × 200, and an unusably narrow inspector collapses instead of being crushed.
 
+**Keyframes.** The diamond before a parameter adds or removes a key at the playhead (hollow muted: not animated; hollow bright: animated, between keys; filled: on a key). Changing an animated parameter sets a key at the playhead (auto-key). Numbers interpolate on the parameter's step grid and range, colours in RGB; switches, choices and text hold. Keys use Smooth, Linear or Hold easing to the next key.
+
+**Time and determinism.** Every layer steps in fixed frames on one clock, with seeded randomness and virtual time, so frame N is always the same picture: a seek backwards replays layers from frame 0 rather than restoring a snapshot (a sketch's memory cannot be captured from outside). 2D sketch canvases render in software (`willReadFrequently`) because GPU flush timing otherwise changes antialiased pixels. A slider changed while paused replays the layer to the current frame with the new value; while playing it applies from the next frame.
+
+**Saving.** Every change autosaves in the browser (OPFS) and is restored on load. Save writes a project folder (`project.json` and `sketches/*.js`, readable and diffable); browsers without folder access download one `.gac.json` file. Undo and redo cover every document change; continuous gestures (a slider drag, a key drag) are one step; selection and unrun code drafts are not steps.
+
 **Destructive actions.** Prefer undo: delete, archive and move act at once and offer "Undo" in a toast. Confirm only when it cannot be undone, affects other layers, or removes many things; the dialog names the object and the consequence.
 
 **Empty project.** The canvas shows the artboard; the Layers panel shows the empty state with "New sketch" as the one primary action.

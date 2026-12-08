@@ -2,7 +2,7 @@
 
 A JavaScript-first 2D generative art environment: a vector editor, a node graph, first-class code (p5, canvas, WebGL, WebGPU, any 2D library) and a timeline, all editing one shared document.
 
-Status: Phase 1 (sketch layers). Stack p5 or Canvas 2D sketches as layers with blend modes and opacity; `export const params` in a sketch becomes sliders and fields in the Inspector, live; presets give a no-code start. Each layer runs in its own worker on one shared clock.
+Status: Phase 2 (save + timeline). Stack p5 or Canvas 2D sketches as layers with blend modes; `export const params` becomes live sliders; key any parameter and scrub a timeline (exact, deterministic seeking); undo/redo everything; projects autosave in the browser and save to a folder as `project.json` plus one readable `.js` file per sketch.
 
 | Folder | What is in it |
 |---|---|
@@ -15,7 +15,7 @@ Status: Phase 1 (sketch layers). Stack p5 or Canvas 2D sketches as layers with b
 
 ```sh
 npm install
-npm run dev          # http://localhost:5173/ (Space plays and pauses; Ctrl+V pastes a sketch as a new layer)
+npm run dev          # http://localhost:5173/ (Space play/pause, Ctrl+Z/Ctrl+Shift+Z undo/redo, Ctrl+S save, Ctrl+O open, Ctrl+V paste a sketch)
 npm run check        # tokens, contrast, icons, design-system rules, TypeScript, Oxlint + outtrue
 npm run build        # production build in dist/
 npm run showcase     # design-system showcase at http://localhost:4173/showcase/
@@ -28,6 +28,9 @@ Workbench pages (development only), one per stateful component, with every state
 - http://localhost:5173/?__page=states/viewport-layers
 - http://localhost:5173/?__page=states/add-layer-dialog
 - http://localhost:5173/?__page=states/layout
+- http://localhost:5173/?__page=states/timeline
+- http://localhost:5173/?__page=states/project-bar
+- http://localhost:5173/?__page=states/keyframe-diamonds
 - http://localhost:5173/?__page=states/sketch-viewport
 
 p5 2.x and 1.x are loaded unmodified from `public/vendor/p5@<version>/` (copied from node_modules by `scripts/vendor.mjs`), never bundled into the app.

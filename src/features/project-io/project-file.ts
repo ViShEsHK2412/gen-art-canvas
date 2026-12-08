@@ -1,0 +1,151 @@
+// The project format: what is saved, and how it becomes a document again. Pure: no browser APIs.
+import { DEFAULT_DURATION, emptyDocument, MAX_DURATION, type Artboard, type BlendMode, type DocumentState, type Layer } from '@/lib/document';
+import type { Ease, Key, Track } from '@/lib/animation';
+import { analyzeSketch, mergeValues, type ParamValues } from '@/lib/params';
+import type { P5Major, Runtime } from '@/lib/presets';
+
+export const FORMAT = 'gen-art-canvas';
+export const VERSION = 1;
+
+export interface SavedLayer {
+  id: string;
+  name: string;
+  runtime: Runtime;
+  p5: P5Major;
+  /** Path of the sketch's code inside the project folder, or the code itself in a single-file save. */
+  file?: string;
+  code?: string;
+  seed: number;
+  visible: boolean;
+  locked: boolean;
+  opacity: number;
+  blend: BlendMode;
+  values: ParamValues;
+}
+
+export interface ProjectFile {
+  format: typeof FORMAT;
+  version: number;
+  name: string;
+  savedAt: string;
+  artboard: Artboard;
+  duration: number;
+  loop: boolean;
+  layers: SavedLayer[];
+  tracks: Track[];
+}
+
+const slug = (s: string) =>
+  s
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40) || 'sketch';
+
+/** File name for a layer's code: readable, unique, stable for the layer. */
+export function sketchPath(layer: Pick<Layer, 'id' | 'name'>): string {
+  return `sketches/${slug(layer.name)}-${layer.id.slice(-6)}.js`;
+}
+
+/** The document as a project file. `inline` puts code in the file (autosave, single-file download). */
+export function toProjectFile(doc: DocumentState, name: string, inline: boolean): ProjectFile {
+  return {
+    format: FORMAT,
+    version: VERSION,
+    name,
+    savedAt: new Date().toISOString(),
+    artboard: doc.artboard,
+    duration: doc.duration,
+    loop: doc.loop,
+    layers: doc.layers.map(l => ({
+      id: l.id,
+      name: l.name,
+      runtime: l.runtime,
+      p5: l.p5,
+      ...(inline ? { code: l.code } : { file: sketchPath(l) }),
+      seed: l.seed,
+      visible: l.visible,
+      locked: l.locked,
+      opacity: l.opacity,
+      blend: l.blend,
+      values: l.values,
+    })),
+    tracks: doc.tracks,
+  };
+}
+
+export class ProjectError extends Error {}
+
+const BLENDS = new Set<BlendMode>(['normal', 'add', 'screen', 'multiply', 'overlay', 'difference', 'lighten', 'darken']);
+const EASES = new Set<Ease>(['linear', 'smooth', 'hold']);
+const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+
+/**
+ * A project file back into a document. Tolerant of what it can repair (a missing seed, an unknown blend
+ * mode), strict about what it cannot (not a project at all). `readCode` supplies code for folder saves.
+ */
+export async function fromProjectFile(raw: unknown, readCode: (path: string) => Promise<string>): Promise<{ doc: DocumentState; name: string; problems: string[] }> {
+  const p = raw as Partial<ProjectFile> | null;
+  if (!p || typeof p !== 'object' || p.format !== FORMAT) throw new ProjectError('This is not a gen-art-canvas project: project.json has no "format": "gen-art-canvas".');
+  if (typeof p.version !== 'number' || p.version > VERSION) throw new ProjectError(`This project was saved by a newer version (format ${String(p.version)}). Update the app to open it.`);
+  const problems: string[] = [];
+  const layers: Layer[] = [];
+  for (const [i, s] of (Array.isArray(p.layers) ? p.layers : []).entries()) {
+    const name = typeof s?.name === 'string' && s.name.trim() ? s.name.slice(0, 120) : `Layer ${i + 1}`;
+    let code = typeof s?.code === 'string' ? s.code : '';
+    if (!code && typeof s?.file === 'string') {
+      try {
+        code = await readCode(s.file);
+      } catch {
+        problems.push(`${name}: its code file ${s.file} is missing. The layer is empty.`);
+      }
+    }
+    const a = analyzeSketch(code);
+    const runtime: Runtime = s?.runtime === 'canvas' ? 'canvas' : 'p5';
+    const values = a.ok ? mergeValues(a.params, (s?.values ?? {}) as ParamValues) : {};
+    layers.push({
+      id: typeof s?.id === 'string' && s.id ? s.id : `layer-loaded-${i}`,
+      name,
+      runtime,
+      p5: s?.p5 === '1' ? '1' : '2',
+      code,
+      draft: code,
+      runnable: a.ok ? a.runnable : '',
+      params: a.ok ? a.params : [],
+      values,
+      problem: a.ok ? null : a.problem,
+      seed: Math.max(0, Math.round(num(s?.seed, 0))),
+      visible: s?.visible !== false,
+      locked: s?.locked === true,
+      opacity: Math.max(0, Math.min(1, num(s?.opacity, 1))),
+      blend: BLENDS.has(s?.blend as BlendMode) ? (s!.blend as BlendMode) : 'normal',
+      run: 0,
+    });
+  }
+  const ids = new Set(layers.map(l => l.id));
+  const tracks: Track[] = (Array.isArray(p.tracks) ? p.tracks : [])
+    .filter(t => t && ids.has(t.layerId) && typeof t.param === 'string' && Array.isArray(t.keys))
+    .map(t => ({
+      layerId: t.layerId,
+      param: t.param,
+      keys: t.keys
+        .filter((k: Key) => k && typeof k.frame === 'number' && k.value !== undefined)
+        .map((k: Key, j: number) => ({ id: typeof k.id === 'string' ? k.id : `key-loaded-${j}`, frame: Math.max(0, Math.round(k.frame)), value: k.value, ease: EASES.has(k.ease) ? k.ease : 'smooth' }))
+        .sort((a: Key, b: Key) => a.frame - b.frame),
+    }))
+    .filter(t => t.keys.length > 0);
+  const art = p.artboard;
+  const artboard: Artboard = art && typeof art === 'object' && num(art.width, 0) >= 1 && num(art.height, 0) >= 1 ? { width: Math.round(art.width), height: Math.round(art.height) } : 'auto';
+  const doc: DocumentState = {
+    ...emptyDocument(),
+    layers,
+    selectedId: layers.at(-1)?.id ?? null,
+    artboard,
+    tracks,
+    duration: Math.max(1, Math.min(MAX_DURATION, Math.round(num(p.duration, DEFAULT_DURATION)))),
+    loop: p.loop !== false,
+  };
+  return { doc, name: typeof p.name === 'string' && p.name.trim() ? p.name : 'Untitled project', problems };
+}
