@@ -1,7 +1,13 @@
+import { detectLibraries, libraryById, libraryFits } from './libraries';
 /** Starting points for a new layer. Presets are the no-code path: add one, then shape it with sliders. */
-export type Runtime = 'p5' | 'canvas';
-/** p5 major version for p5 layers. 1.x matters for sketches pasted from OpenProcessing and older tutorials. */
-export type P5Major = '1' | '2';
+export type Runtime = 'p5' | 'canvas' | 'pixi';
+/** How each runtime is named in the interface. */
+export const RUNTIME_LABEL: Record<Runtime, string> = { p5: 'p5', canvas: 'Canvas 2D', pixi: 'PixiJS' };
+/**
+ * The library a p5 layer runs on: p5 2.x, p5 1.x (most sketches pasted from OpenProcessing and older
+ * tutorials), or q5, a faster rewrite of the p5 API whose noise() and a few details differ.
+ */
+export type P5Major = '1' | '2' | 'q5';
 
 export interface Preset {
   id: string;
@@ -9,6 +15,8 @@ export interface Preset {
   runtime: Runtime;
   /** Defaults to 2 (current p5). */
   p5?: P5Major;
+  /** Add-on library ids the code needs (src/lib/libraries.json). */
+  libraries?: string[];
   /** One line shown under the name when choosing. */
   description: string;
   code: string;
@@ -90,6 +98,338 @@ function draw() {
 `,
   },
   {
+    id: 'falling-bodies',
+    name: 'Falling bodies',
+    runtime: 'p5',
+    libraries: ['matter'],
+    description: 'Circles and boxes dropping into a pile, with Matter.js physics.',
+    code: `export const params = {
+  bodies: { value: 160, min: 10, max: 400, step: 10 },
+  size: { value: 26, min: 6, max: 60 },
+  gravity: { value: 1, min: 0, max: 3, step: 0.05 },
+  bounce: { value: 0.3, min: 0, max: 0.95, step: 0.05 },
+  every: { value: 4, min: 1, max: 30, label: 'Drop every (frames)' },
+  fill: '#f5f5f5',
+};
+
+let engine;
+let dropped = 0;
+
+function drop(y) {
+  const s = params.size * random(0.6, 1.4);
+  const x = random(s, width - s);
+  const opts = { restitution: params.bounce, friction: 0.1 };
+  const body = random() < 0.5 ? Matter.Bodies.circle(x, y, s / 2, opts) : Matter.Bodies.rectangle(x, y, s, s, { ...opts, angle: random(TWO_PI) });
+  Matter.Composite.add(engine.world, body);
+  dropped++;
+}
+
+function setup() {
+  createCanvas(1080, 1080);
+  engine = Matter.Engine.create();
+  const wall = { isStatic: true };
+  Matter.Composite.add(engine.world, [
+    Matter.Bodies.rectangle(width / 2, height + 40, width, 80, wall),
+    Matter.Bodies.rectangle(-40, height / 2, 80, height * 2, wall),
+    Matter.Bodies.rectangle(width + 40, height / 2, 80, height * 2, wall),
+  ]);
+  // The first few are already in the air, so frame 0 shows something.
+  for (let i = 0; i < min(24, params.bodies); i++) drop(random(height * 0.05, height * 0.6));
+}
+
+function draw() {
+  engine.gravity.y = params.gravity;
+  if (dropped < params.bodies && frameCount % params.every === 0) drop(-params.size);
+  // A fixed step, so the same frame always shows the same pile.
+  Matter.Engine.update(engine, 1000 / 60);
+
+  background(7);
+  noStroke();
+  fill(params.fill);
+  for (const b of Matter.Composite.allBodies(engine.world)) {
+    if (b.isStatic) continue;
+    beginShape();
+    for (const v of b.vertices) vertex(v.x, v.y);
+    endShape(CLOSE);
+  }
+}
+`,
+  },
+  {
+    id: 'swinging-chains',
+    name: 'Swinging chains',
+    runtime: 'canvas',
+    libraries: ['planck'],
+    description: 'Chains of links that fall from the side and swing, with Planck.js (Box2D) physics.',
+    code: `export const params = {
+  chains: { value: 5, min: 1, max: 12 },
+  links: { value: 22, min: 4, max: 60 },
+  length: { value: 22, min: 6, max: 40, label: 'Link length' },
+  start: { value: 70, min: 0, max: 90, label: 'Start angle' },
+  gravity: { value: 10, min: 0, max: 40, step: 0.5 },
+  width: { value: 3, min: 1, max: 12, label: 'Line width' },
+  color: '#f5f5f5',
+};
+
+const SCALE = 30; // pixels per metre
+let world = null;
+let chains = [];
+let built = '';
+
+function build(p, width, height) {
+  world = new planck.World({ gravity: new planck.Vec2(0, p.gravity) });
+  chains = [];
+  const len = p.length / SCALE;
+  const a = (p.start * Math.PI) / 180;
+  for (let c = 0; c < p.chains; c++) {
+    const anchor = new planck.Vec2((width * (c + 1)) / (p.chains + 1) / SCALE, (height * 0.12) / SCALE);
+    const dir = new planck.Vec2(Math.sin(a) * (c % 2 ? -1 : 1), Math.cos(a));
+    const pin = world.createBody({ position: anchor });
+    let prev = pin;
+    const links = [];
+    for (let i = 0; i < p.links; i++) {
+      const mid = new planck.Vec2(anchor.x + dir.x * len * (i + 0.5), anchor.y + dir.y * len * (i + 0.5));
+      const body = world.createBody({ type: 'dynamic', position: mid, angle: Math.atan2(dir.y, dir.x), linearDamping: 0.05, angularDamping: 0.2 });
+      body.createFixture(new planck.Box(len / 2, 0.06), { density: i === p.links - 1 ? 4 : 1, filterGroupIndex: -1 });
+      const joint = new planck.Vec2(anchor.x + dir.x * len * i, anchor.y + dir.y * len * i);
+      world.createJoint(new planck.RevoluteJoint({}, prev, body, joint));
+      links.push(body);
+      prev = body;
+    }
+    chains.push({ anchor, links });
+  }
+}
+
+export function draw({ ctx, width, height, params: p }) {
+  // Rebuilt when the shape of the chains changes; gravity applies live.
+  const key = [p.chains, p.links, p.length, p.start, width, height].join();
+  if (key !== built) {
+    build(p, width, height);
+    built = key;
+  }
+  world.setGravity(new planck.Vec2(0, p.gravity));
+  world.step(1 / 60, 8, 3); // a fixed step, so frame N is always the same
+
+  ctx.fillStyle = '#070707';
+  ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = p.color;
+  ctx.fillStyle = p.color;
+  ctx.lineWidth = p.width;
+  ctx.lineJoin = 'round';
+  const half = p.length / SCALE / 2;
+  for (const { anchor, links } of chains) {
+    ctx.beginPath();
+    ctx.moveTo(anchor.x * SCALE, anchor.y * SCALE);
+    for (const b of links) {
+      const end = b.getWorldPoint(new planck.Vec2(half, 0));
+      ctx.lineTo(end.x * SCALE, end.y * SCALE);
+    }
+    ctx.stroke();
+    const last = links[links.length - 1].getWorldPoint(new planck.Vec2(half, 0));
+    ctx.beginPath();
+    ctx.arc(last.x * SCALE, last.y * SCALE, p.width * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+`,
+  },
+  {
+    id: 'voronoi-drift',
+    name: 'Voronoi drift',
+    runtime: 'p5',
+    libraries: ['d3-delaunay'],
+    description: 'Drifting points and the Voronoi cells between them, with d3-delaunay.',
+    code: `export const params = {
+  points: { value: 260, min: 10, max: 2000, step: 10 },
+  speed: { value: 1, min: 0, max: 5, step: 0.05 },
+  drift: { value: 120, min: 0, max: 400 },
+  relax: { value: 1, min: 0, max: 5, label: 'Relax steps' },
+  weight: { value: 1.5, min: 0.5, max: 6, step: 0.5, label: 'Line weight' },
+  dots: true,
+  color: '#f5f5f5',
+};
+
+const MAX = 2000;
+let base = [];
+
+function setup() {
+  createCanvas(1080, 1080);
+  for (let i = 0; i < MAX; i++) base.push([random(width), random(height), random(1000)]);
+}
+
+function centroid(poly) {
+  let x = 0, y = 0;
+  for (let i = 0; i < poly.length - 1; i++) { x += poly[i][0]; y += poly[i][1]; }
+  return [x / (poly.length - 1), y / (poly.length - 1)];
+}
+
+function draw() {
+  const t = frameCount * 0.004 * params.speed;
+  // Each frame is computed from the frame number alone: no state carries over.
+  let pts = base.slice(0, params.points).map(([x, y, s]) => [
+    constrain(x + (noise(s, t) - 0.5) * params.drift * 2, 0, width),
+    constrain(y + (noise(s + 50, t) - 0.5) * params.drift * 2, 0, height),
+  ]);
+  for (let k = 0; k < params.relax; k++) {
+    const v = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);
+    pts = pts.map((p, i) => { const c = v.cellPolygon(i); return c ? centroid(c) : p; });
+  }
+  const voronoi = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);
+
+  background(7);
+  noFill();
+  stroke(params.color);
+  strokeWeight(params.weight);
+  for (let i = 0; i < pts.length; i++) {
+    const cell = voronoi.cellPolygon(i);
+    if (!cell) continue;
+    beginShape();
+    for (const [x, y] of cell) vertex(x, y);
+    endShape(CLOSE);
+  }
+  if (params.dots) {
+    noStroke();
+    fill(params.color);
+    for (const [x, y] of pts) circle(x, y, params.weight * 3);
+  }
+}
+`,
+  },
+  {
+    id: 'colour-bands',
+    name: 'Colour bands',
+    runtime: 'canvas',
+    libraries: ['chroma'],
+    description: 'Waving bands blended through three colours, with chroma.js scales.',
+    code: `export const params = {
+  from: '#0b1d51',
+  mid: '#e0475b',
+  to: '#f7c873',
+  mode: { value: 'oklch', options: ['oklch', 'lab', 'lch', 'rgb'] },
+  bands: { value: 28, min: 2, max: 120 },
+  wave: { value: 50, min: 0, max: 200 },
+  speed: { value: 1, min: 0, max: 5, step: 0.05 },
+};
+
+let scale = null;
+let built = '';
+
+export function draw({ ctx, t, width, height, params: p }) {
+  const key = [p.from, p.mid, p.to, p.mode].join();
+  if (key !== built) {
+    scale = chroma.scale([p.from, p.mid, p.to]).mode(p.mode);
+    built = key;
+  }
+  const step = height / p.bands;
+  // Top band first; each one below covers the one above from its wavy edge down.
+  for (let i = 0; i < p.bands; i++) {
+    ctx.fillStyle = scale(p.bands === 1 ? 0 : i / (p.bands - 1)).hex();
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width; x += 12) {
+      const y = i * step + Math.sin(x * 0.006 + t * p.speed + i * 0.35) * p.wave * Math.sin(i * 0.2 + t * p.speed * 0.3);
+      ctx.lineTo(x, i === 0 ? 0 : y);
+    }
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+`,
+  },
+  {
+    id: 'oklch-rings',
+    name: 'OKLCH rings',
+    runtime: 'canvas',
+    libraries: ['culori'],
+    description: 'Concentric rings blended between two colours in OKLCH, with Culori.',
+    code: `export const params = {
+  from: '#ff4d6d',
+  to: '#3a86ff',
+  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },
+  rings: { value: 14, min: 2, max: 160 },
+  wobble: { value: 90, min: 0, max: 300 },
+  speed: { value: 1, min: 0, max: 5, step: 0.05 },
+  background: '#070707',
+};
+
+let mix = null;
+let built = '';
+
+export function draw({ ctx, t, width, height, params: p }) {
+  const key = [p.from, p.to, p.space].join();
+  if (key !== built) {
+    mix = culori.interpolate([p.from, p.to], p.space);
+    built = key;
+  }
+  ctx.fillStyle = p.background;
+  ctx.fillRect(0, 0, width, height);
+  const max = Math.min(width, height) * 0.46;
+  // Outermost ring first, so each smaller one sits on top.
+  for (let i = 0; i < p.rings; i++) {
+    const f = p.rings === 1 ? 0 : i / (p.rings - 1);
+    const r = max * (1 - f * 0.97);
+    const a = t * p.speed + i * 0.22;
+    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));
+    ctx.beginPath();
+    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+`,
+  },
+  {
+    id: 'pencil-study',
+    name: 'Pencil study',
+    runtime: 'p5',
+    libraries: ['p5-brush'],
+    description: 'Hatched shapes in pencil, charcoal or ink on paper, with p5.brush.',
+    code: `export const params = {
+  shapes: { value: 12, min: 1, max: 60 },
+  pencil: { value: '2B', options: ['2B', 'HB', '2H', 'cpencil', 'charcoal', 'pen', 'rotring', 'marker'] },
+  hatch: { value: 7, min: 2, max: 40, label: 'Hatch spacing' },
+  angle: { value: 45, min: 0, max: 180, label: 'Hatch angle' },
+  wobble: { value: 1, min: 0, max: 6, step: 0.1 },
+  ink: '#262626',
+  paper: '#f2efe8',
+};
+
+let base = 0;
+let drawn = '';
+
+function setup() {
+  createCanvas(1080, 1080, WEBGL);
+  angleMode(DEGREES);
+  brush.scaleBrushes(2.5);
+  base = floor(random(1e9));
+}
+
+function draw() {
+  // Brush strokes are slow, so the drawing is redone only when a parameter changes.
+  const key = JSON.stringify(params);
+  if (key === drawn) return;
+  drawn = key;
+  randomSeed(base);
+  noiseSeed(base);
+  background(params.paper);
+  if (params.wobble > 0) brush.wiggle(params.wobble);
+  else brush.noField();
+  brush.set(params.pencil, params.ink, 1.6);
+  brush.hatch(params.hatch, params.angle, { rand: 0.1 });
+  const w = width * 0.4;
+  for (let i = 0; i < params.shapes; i++) {
+    const x = random(-w, w);
+    const y = random(-w, w);
+    const s = random(60, 220);
+    if (random() < 0.5) brush.rect(x, y, s, s * random(0.5, 1.5), 'center');
+    else brush.circle(x, y, s / 2);
+  }
+  brush.noHatch();
+  brush.line(-w, w + 60, w, w + 60);
+}
+`,
+  },
+  {
     id: 'noise-grid',
     name: 'Noise grid',
     runtime: 'p5',
@@ -123,6 +463,62 @@ function draw() {
       else rect(0, 0, d, d);
       pop();
     }
+  }
+}
+`,
+  },
+  {
+    id: 'pixi-swarm',
+    name: 'Swarm (Pixi)',
+    runtime: 'pixi',
+    description: 'PixiJS on the GPU: tens of thousands of particles circling a drifting centre.',
+    code: `// PixiJS. setup() and draw() get the app, the PIXI namespace, time in seconds and your params.
+export const params = {
+  count: { value: 12000, min: 1000, max: 60000, step: 1000 },
+  speed: { value: 1, min: 0, max: 4, step: 0.05 },
+  spread: { value: 380, min: 40, max: 540 },
+  dot: { value: 3, min: 1, max: 12, step: 0.5, label: 'Dot size' },
+  color: '#f5f5f5',
+};
+
+export const size = [1080, 1080];
+
+let field, dots = [], texture, made = '';
+
+export function setup({ app, PIXI }) {
+  field = new PIXI.ParticleContainer({ dynamicProperties: { position: true, color: false } });
+  app.stage.addChild(field);
+  app.stage.blendMode = 'add';
+}
+
+function build(PIXI, app, params) {
+  field.removeParticles();
+  texture?.destroy(true);
+  texture = app.renderer.generateTexture(new PIXI.Graphics().circle(0, 0, params.dot * 2).fill(0xffffff));
+  dots = [];
+  for (let i = 0; i < params.count; i++) {
+    const p = new PIXI.Particle({ texture, anchorX: 0.5, anchorY: 0.5, scaleX: 0.5, scaleY: 0.5, tint: params.color, alpha: 0.35 });
+    p.a = Math.random() * Math.PI * 2;
+    p.r = Math.sqrt(Math.random());
+    p.w = 0.3 + Math.random() * 0.7;
+    field.addParticle(p);
+    dots.push(p);
+  }
+}
+
+export function draw({ app, PIXI, t, width, height, params }) {
+  const key = [params.count, params.dot, params.color].join();
+  if (key !== made) {
+    build(PIXI, app, params);
+    made = key;
+  }
+  const cx = width / 2 + Math.sin(t * 0.3) * 80;
+  const cy = height / 2 + Math.cos(t * 0.23) * 80;
+  for (const p of dots) {
+    const a = p.a + t * params.speed * p.w;
+    const r = p.r * params.spread * (0.85 + 0.15 * Math.sin(t * 2 + p.a * 3));
+    p.x = cx + Math.cos(a) * r;
+    p.y = cy + Math.sin(a * 1.02) * r;
   }
 }
 `,
@@ -168,8 +564,12 @@ export function draw({ ctx, t, width, height, params }) {
  * Canvas 2D; anything else is p5. Pasted p5 defaults to 1.x, which most published sketches target.
  */
 export function pastedPreset(code: string, p5: P5Major = '1'): Preset {
-  const canvas = /export\s+(?:function\s+draw\s*\(\s*\{|const\s+draw\s*=\s*\(\s*\{)/.test(code);
-  return { id: 'pasted', name: 'Pasted sketch', runtime: canvas ? 'canvas' : 'p5', p5, description: 'Code you pasted.', code };
+  const exportsDraw = /export\s+(?:(?:async\s+)?function\s+draw\s*\(\s*\{|const\s+draw\s*=\s*\(\s*\{)([^}]*)/.exec(code);
+  const pixi = !!exportsDraw && (/\bapp\b|\bPIXI\b/.test(exportsDraw[1] ?? '') || /\bPIXI\./.test(code));
+  const runtime: Runtime = pixi ? 'pixi' : exportsDraw ? 'canvas' : 'p5';
+  // Libraries the code calls come with it, when this layer can load them.
+  const libraries = detectLibraries(code).filter(id => libraryFits(libraryById(id)!, runtime, p5));
+  return { id: 'pasted', name: 'Pasted sketch', runtime, p5, description: 'Code you pasted.', code, libraries };
 }
 
 export const BLANK: Record<Runtime, Preset> = {
@@ -191,6 +591,29 @@ function draw() {
   noStroke();
   fill(245);
   circle(width / 2, height / 2, params.size);
+}
+`,
+  },
+  pixi: {
+    id: 'blank-pixi',
+    name: 'Untitled Pixi',
+    runtime: 'pixi',
+    description: 'An empty PixiJS sketch.',
+    code: `export const params = {
+  size: { value: 200, min: 10, max: 800 },
+};
+
+export const size = [1080, 1080];
+
+let dot;
+
+export function setup({ app, PIXI }) {
+  dot = new PIXI.Graphics();
+  app.stage.addChild(dot);
+}
+
+export function draw({ t, width, height, params }) {
+  dot.clear().circle(width / 2, height / 2, params.size / 2).fill(0xf5f5f5);
 }
 `,
   },

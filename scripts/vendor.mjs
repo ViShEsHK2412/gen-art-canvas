@@ -9,8 +9,14 @@ import { join } from 'node:path';
 const GUESTS = [
   { dir: 'p5', name: 'p5', files: ['lib/p5.min.js', 'license.txt'] },
   { dir: 'p5-v1', name: 'p5', files: ['lib/p5.min.js', 'license.txt'] },
+  // q5: a faster, mostly p5-compatible library, offered as a third choice beside p5 2.x and 1.x.
+  { dir: 'q5', name: 'q5', files: ['q5.js', 'LICENSE.md'] },
+  // The Pixi sketch runtime loads Pixi's own browser build in the worker (the app bundles Pixi separately).
+  { dir: 'pixi.js', name: 'pixi.js', files: ['dist/pixi.min.js', 'LICENSE'] },
+  // Add-on libraries a layer can switch on (src/lib/libraries.json), each with its licence beside it.
+  ...JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')).libraries.map(l => ({ dir: l.package, name: l.package, files: [l.file, l.licenseFile], rename: l.as ? { [l.file]: l.as } : {} })),
 ];
-for (const { dir: pkg, name, files } of GUESTS) {
+for (const { dir: pkg, name, files, rename = {} } of GUESTS) {
   const dir = join('node_modules', pkg);
   const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   const out = join('public', 'vendor', `${name}@${version}`);
@@ -18,7 +24,7 @@ for (const { dir: pkg, name, files } of GUESTS) {
   for (const f of files) {
     const src = join(dir, f);
     if (!existsSync(src)) { console.error(`vendor: ${src} is missing. Run npm install.`); process.exit(1); }
-    copyFileSync(src, join(out, f.split('/').pop()));
+    copyFileSync(src, join(out, rename[f] ?? f.split('/').pop()));
   }
   console.log(`vendor: ${name}@${version} -> ${out}`);
 }

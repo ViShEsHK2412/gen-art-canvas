@@ -3,7 +3,7 @@ import type { Background } from '@/lib/compose';
 import { RenderError, type RenderDocument, type RenderFrames } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 
-export type ExportFormat = 'mp4' | 'webm' | 'gif' | 'png' | 'png-sequence';
+export type ExportFormat = 'mp4' | 'webm' | 'gif' | 'png' | 'png-sequence' | 'html';
 export type VideoQuality = 'medium' | 'high' | 'best';
 
 export const FORMATS: ReadonlyArray<{ value: ExportFormat; label: string; ext: string; mime: string }> = [
@@ -12,6 +12,7 @@ export const FORMATS: ReadonlyArray<{ value: ExportFormat; label: string; ext: s
   { value: 'gif', label: 'GIF', ext: 'gif', mime: 'image/gif' },
   { value: 'png', label: 'PNG image (one frame)', ext: 'png', mime: 'image/png' },
   { value: 'png-sequence', label: 'PNG sequence (a folder of frames)', ext: 'png', mime: 'image/png' },
+  { value: 'html', label: 'Web page (HTML)', ext: 'html', mime: 'text/html' },
 ];
 
 /** Frame rates that divide the document's 60, so every exported frame is a real document frame. */
@@ -25,7 +26,8 @@ const quality = async (q: VideoQuality): Promise<Quality> => {
 };
 
 export const isVideo = (f: ExportFormat) => f === 'mp4' || f === 'webm';
-export const isAnimated = (f: ExportFormat) => f !== 'png';
+/** Formats rendered frame by frame (everything but the live web page). */
+export const isAnimated = (f: ExportFormat) => f !== 'png' && f !== 'html';
 export const formatInfo = (f: ExportFormat) => FORMATS.find(x => x.value === f)!;
 
 /** Document frames sampled at `fps` from `from` to `to` (inclusive, in document frames). */
@@ -75,7 +77,7 @@ export interface ExportResult {
   frames: number;
 }
 
-async function save(dest: Destination, blob: Blob): Promise<string> {
+export async function save(dest: Destination, blob: Blob): Promise<string> {
   if (dest.kind === 'file') {
     const w = await dest.handle.createWritable();
     await w.write(blob);

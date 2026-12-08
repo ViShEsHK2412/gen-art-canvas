@@ -31,7 +31,7 @@ export function SketchViewportStates() {
       }
     >
       <div className="grid h-[600px] border border-line-subtle bg-surface-base">
-        <SketchViewport key={`${state.id}-${data}`} artboard={{ width: 1080, height: 1080 }} selectedId="one" layers={state.status.kind === 'empty' ? [] : [{ id: 'one', name: state.name, visible: true, opacity: 1, blend: 'normal', status: state.status, frames }]} onRestart={() => {}} onNewLayer={() => {}} />
+        <SketchViewport key={`${state.id}-${data}`} refining={state.refining} artboard={{ width: 1080, height: 1080 }} selectedId="one" layers={state.status.kind === 'empty' ? [] : [{ id: 'one', name: state.name, visible: true, opacity: 1, blend: 'normal', status: state.status, frames }]} onRestart={() => {}} onNewLayer={() => {}} />
       </div>
     </StateWorkbench>
   );

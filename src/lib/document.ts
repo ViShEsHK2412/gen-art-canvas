@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { setKey, valueAt, type Ease, type Track } from './animation';
 import { analyzeSketch, clampNumber, mergeValues, type CodeProblem, type ParamSpec, type ParamValue, type ParamValues } from './params';
+import { normalizeLibraries } from './libraries';
 import type { P5Major, Preset, Runtime } from './presets';
 
 export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply' | 'overlay' | 'difference' | 'lighten' | 'darken';
@@ -21,6 +22,8 @@ export interface Layer {
   runtime: Runtime;
   /** Which p5 runs a p5 layer. Ignored for canvas layers. */
   p5: P5Major;
+  /** Add-on library ids (src/lib/libraries.json), loaded before the code in registry order. */
+  libraries: string[];
   /** The code that is running. */
   code: string;
   /** What the code panel holds; differs from `code` until Run. */
@@ -83,6 +86,7 @@ export function layerFromPreset(preset: Preset, layers: Layer[], seed = randomSe
     name: uniqueName(preset.name, layers),
     runtime: preset.runtime,
     p5: preset.p5 ?? '2',
+    libraries: normalizeLibraries(preset.libraries),
     code: preset.code,
     draft: preset.code,
     runnable: a.ok ? a.runnable : '',
@@ -104,7 +108,7 @@ export type Action =
   | { type: 'select'; id: string | null }
   | { type: 'rename'; id: string; name: string }
   | { type: 'move'; id: string; to: number }
-  | { type: 'set'; id: string; patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5'>> }
+  | { type: 'set'; id: string; patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5' | 'libraries'>> }
   | { type: 'artboard'; size: Artboard }
   /** A parameter change. On an animated parameter it sets the key at `frame` instead of the value. */
   | { type: 'param'; id: string; key: string; value: ParamValue; frame?: number }
@@ -154,7 +158,12 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
       return { ...state, layers };
     }
     case 'set':
-      return update(action.id, l => ({ ...l, ...action.patch, opacity: Math.max(0, Math.min(1, action.patch.opacity ?? l.opacity)) }));
+      return update(action.id, l => ({
+        ...l,
+        ...action.patch,
+        opacity: Math.max(0, Math.min(1, action.patch.opacity ?? l.opacity)),
+        libraries: action.patch.libraries ? normalizeLibraries(action.patch.libraries) : l.libraries,
+      }));
     case 'param': {
       const layer = state.layers.find(l => l.id === action.id);
       const spec = layer?.params.find(p => p.key === action.key);

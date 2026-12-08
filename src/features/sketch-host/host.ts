@@ -2,6 +2,11 @@ import type { ParamValues } from '@/lib/params';
 import type { Runtime } from '@/lib/presets';
 import type { FrameInfo, FrameListener, FrameSource, HostStatus } from '@/lib/sketch-types';
 import type { HostToWorker, WorkerToHost } from './protocol';
+import { rasterFor } from './raster';
+import { takeWorker } from './spares';
+
+/** One frame taking longer than this means the sketch is stuck (an endless loop), not slow. */
+const WATCHDOG_MS = 5_000;
 
 export interface SketchHostOptions {
   runtime: Runtime;
@@ -11,8 +16,10 @@ export interface SketchHostOptions {
   params: () => ParamValues;
   seed: number;
   libraryUrl: string;
+  /** Add-on library URLs, loaded after p5 and before the code. */
+  addonUrls?: string[];
   frameMs: number;
-  /** A frame that takes longer than this stops the sketch. */
+  /** One frame that takes longer than this stops the sketch. A batch of many slow frames does not. */
   watchdogMs?: number;
   /** Time allowed for loading the library and running setup(). */
   bootMs?: number;
@@ -22,6 +29,8 @@ export interface SketchHostOptions {
   onFrame?: () => void;
   /** Pixels per canvas unit (export at 2× or 4×). Default 1. */
   density?: number;
+  /** Start from a warm spare worker (the preview). Never for density above 1. */
+  spare?: boolean;
 }
 
 /**
@@ -37,11 +46,19 @@ export class SketchHost implements FrameSource {
   private watchdog = 0;
   private waiting = false;
   private inFlight = 0;
-  private refreshPending = false;
+  /** Latest values waiting to be redrawn once the frame in flight is back; newer ones replace it. */
+  private pendingRedraw: ParamValues | null = null;
+  /** Pictures before this frame are not shown: they are steps on the way to it. */
+  private hold = 0;
+  /** A picture that arrived before anyone listened (a background replay); given to the first listener. */
+  private kept: { bitmap: ImageBitmap; info: FrameInfo } | null = null;
   /** Frames this sketch has advanced (its own clock). */
   frame = 0;
   /** Size of the sketch's canvas, known once it is ready. */
   size = { width: 0, height: 0 };
+  /** Real ms per frame this layer costs while playing (draw, copy, transfer), smoothed. 0 until measured. */
+  drawMs = 0;
+  private sentAt = 0;
 
   constructor(private readonly opts: SketchHostOptions) {}
 
@@ -52,21 +69,28 @@ export class SketchHost implements FrameSource {
     return () => this.statusListeners.delete(fn);
   };
 
-  /** True while a step or refresh is in flight. */
+  /** True while a step or redraw is in flight. */
   get busy(): boolean {
     return this.waiting;
   }
 
   subscribe(listener: FrameListener): () => void {
     this.frameListeners.add(listener);
+    const kept = this.kept;
+    if (kept) {
+      this.kept = null;
+      listener(kept.bitmap, kept.info);
+    }
     return () => this.frameListeners.delete(listener);
   }
 
-  start(): void {
+  /** (Re)start at frame 0. `hold`: the frame this run is heading for; earlier pictures are not shown. */
+  start(hold = 0): void {
     this.stop();
     this.frame = 0;
+    this.hold = hold;
     this.setStatus({ kind: 'booting' });
-    const worker = new Worker(new URL('./sketch.worker.ts', import.meta.url), { type: 'classic', name: 'sketch' });
+    const worker = takeWorker(this.opts.runtime === 'canvas' ? '' : this.opts.libraryUrl, this.opts.spare === true && (this.opts.density ?? 1) === 1);
     this.worker = worker;
     worker.addEventListener('message', (e: MessageEvent<WorkerToHost>) => this.receive(e.data));
     worker.addEventListener('error', e => {
@@ -77,7 +101,7 @@ export class SketchHost implements FrameSource {
     this.arm(this.opts.bootMs ?? 10_000, 'setup');
     const { runtime, libraryUrl, code, params, seed, frameMs } = this.opts;
     // Frame 0 uses the animated values when there are any, so setup() sees what the timeline shows.
-    this.send({ type: 'init', runtime, libraryUrl, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs, density: this.opts.density });
+    this.send({ type: 'init', runtime, libraryUrl, addonUrls: this.opts.addonUrls, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs, density: this.opts.density, raster: rasterFor(code) });
   }
 
   /** Step toward `target`, at most `maxFrames` in one go. No-op while a frame is in flight. */
@@ -87,35 +111,41 @@ export class SketchHost implements FrameSource {
     if (n < 1) return;
     this.waiting = true;
     this.inFlight = n;
-    // A long catch-up (a layer re-run at frame 900) gets time in proportion to its work.
-    this.arm(Math.max(this.opts.watchdogMs ?? 3_000, n * 50), 'draw');
+    this.sentAt = performance.now();
+    // The limit is per frame: the worker reports progress during long batches (see 'progress').
+    this.arm(this.opts.watchdogMs ?? WATCHDOG_MS, 'draw');
     const at = this.opts.paramsAt;
+    // Only the picture of the frame being looked at is sent; catch-up batches skip the copy.
+    const picture = this.frame + n >= target;
     const first = at?.(this.frame + 1);
     if (!first) {
-      this.send({ type: 'step', frames: n });
+      this.send({ type: 'step', frames: n, picture });
       return;
     }
     const params: ParamValues[] = [first];
     for (let i = 2; i <= n; i++) params.push(at!(this.frame + i) ?? first);
-    this.send({ type: 'step', frames: n, params });
+    this.send({ type: 'step', frames: n, picture, params });
   }
 
-  setParams(params: ParamValues, redraw: boolean): void {
+  /** New values from the next frame on (playing). */
+  setParams(params: ParamValues): void {
     this.send({ type: 'params', params });
-    if (redraw) this.refresh();
   }
 
-  /** Draw the current frame again (no time step). Coalesced: at most one waits behind a busy frame. */
-  refresh(): void {
+  /**
+   * Draw the current frame again with these values, at once (about one frame's work). While a frame
+   * is in flight the latest values wait; older ones are dropped.
+   */
+  redraw(params: ParamValues): void {
     if (this._status.kind !== 'ready') return;
     if (this.waiting) {
-      this.refreshPending = true;
+      this.pendingRedraw = params;
       return;
     }
     this.waiting = true;
     this.inFlight = 0;
-    this.arm(this.opts.watchdogMs ?? 3_000, 'draw');
-    this.send({ type: 'refresh' });
+    this.arm(this.opts.watchdogMs ?? WATCHDOG_MS, 'draw');
+    this.send({ type: 'redraw', params });
   }
 
   stop(): void {
@@ -123,13 +153,19 @@ export class SketchHost implements FrameSource {
     this.worker?.terminate();
     this.worker = null;
     this.waiting = false;
-    this.refreshPending = false;
+    this.pendingRedraw = null;
+    this.dropKept();
   }
 
   dispose(): void {
     this.stop();
     this.frameListeners.clear();
     this.statusListeners.clear();
+  }
+
+  private dropKept() {
+    this.kept?.bitmap.close();
+    this.kept = null;
   }
 
   private receive(m: WorkerToHost) {
@@ -140,21 +176,38 @@ export class SketchHost implements FrameSource {
       case 'frame': {
         clearTimeout(this.watchdog);
         this.waiting = false;
+        // Real time per frame from request to picture (drawing, copy and transfer), smoothed so one
+        // slow frame does not flip the pacing note on and off. Only for playback-sized steps.
+        if (this.sentAt && this.inFlight > 0 && this.inFlight <= 4) {
+          const ms = (performance.now() - this.sentAt) / this.inFlight;
+          this.drawMs = this.drawMs ? this.drawMs * 0.8 + ms * 0.2 : ms;
+        }
+        this.sentAt = 0;
         this.frame += this.inFlight;
         this.inFlight = 0;
         this.size = { width: m.width, height: m.height };
         if (this._status.kind === 'booting') this.setStatus({ kind: 'ready' });
-        const info: FrameInfo = { frame: this.frame, timeMs: this.frame * this.opts.frameMs, width: m.width, height: m.height };
-        const owner = [...this.frameListeners].at(-1); // one picture, one owner: the viewport closes it
-        if (owner) owner(m.bitmap, info);
-        else m.bitmap.close();
-        if (this.refreshPending) {
-          this.refreshPending = false;
-          this.refresh();
+        if (m.bitmap) {
+          const info: FrameInfo = { frame: this.frame, timeMs: this.frame * this.opts.frameMs, width: m.width, height: m.height };
+          const owner = [...this.frameListeners].at(-1); // one picture, one owner: the viewport closes it
+          if (this.frame < this.hold) m.bitmap.close();
+          else if (owner) owner(m.bitmap, info);
+          else {
+            this.dropKept();
+            this.kept = { bitmap: m.bitmap, info };
+          }
+        }
+        if (this.pendingRedraw) {
+          const next = this.pendingRedraw;
+          this.pendingRedraw = null;
+          this.redraw(next);
         }
         this.opts.onFrame?.();
         break;
       }
+      case 'progress':
+        if (this.waiting) this.arm(this.opts.watchdogMs ?? WATCHDOG_MS, 'draw');
+        break;
       case 'error':
         this.fail({ kind: 'error', phase: m.phase, name: m.name, message: m.message, line: m.line, column: m.column });
         break;

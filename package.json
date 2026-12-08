@@ -24,9 +24,17 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "chroma-js": "^3.3.0",
+    "culori": "^4.0.2",
+    "d3-delaunay": "^6.0.6",
     "lucide-static": "1.89.0",
+    "matter-js": "^0.20.0",
     "outtrue": "0.7.0",
     "oxlint": "1.97.0",
+    "p5.brush": "^3.3.2",
+    "planck": "^1.5.1",
+    "poisson-disk-sampling": "^2.3.1",
+    "simplex-noise": "^4.0.3",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.4.2"
@@ -44,6 +52,7 @@
     "p5": "2.4.0",
     "p5-v1": "npm:p5@1.11.13",
     "pixi.js": "8.23.0",
+    "q5": "4.10.2",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   }

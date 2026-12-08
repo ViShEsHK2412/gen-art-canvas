@@ -7,6 +7,11 @@ import { defineConfig } from 'vite';
 const versionOf = (dir: string) => (JSON.parse(readFileSync(`node_modules/${dir}/package.json`, 'utf8')) as { version: string }).version;
 const p5Version = versionOf('p5');
 const p5V1Version = versionOf('p5-v1');
+const pixiVersion = versionOf('pixi.js');
+const q5Version = versionOf('q5');
+// Add-on library versions, so their vendored URLs (/vendor/<package>@<version>/) are known at build time.
+const libraries = (JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')) as { libraries: { package: string }[] }).libraries;
+const libraryVersions = Object.fromEntries(libraries.map(l => [l.package, versionOf(l.package)]));
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -16,5 +21,5 @@ export default defineConfig({
   worker: { format: 'iife' },
   server: { port: 5173, strictPort: true },
   // The vendored p5 lives at /vendor/p5@<version>/ (scripts/vendor.mjs); its version comes from node_modules.
-  define: { __P5_VERSION__: JSON.stringify(p5Version), __P5_V1_VERSION__: JSON.stringify(p5V1Version) },
+  define: { __P5_VERSION__: JSON.stringify(p5Version), __P5_V1_VERSION__: JSON.stringify(p5V1Version), __PIXI_VERSION__: JSON.stringify(pixiVersion), __Q5_VERSION__: JSON.stringify(q5Version), __LIBRARY_VERSIONS__: JSON.stringify(libraryVersions) },
 });

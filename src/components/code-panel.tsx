@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { RUNTIME_LABEL } from '@/lib/presets';
+import { memo, type ReactNode } from 'react';
 import { Button } from '@/design-system/components/button';
 import { CodeEditor } from '@/design-system/components/code-editor';
 import { EmptyState, Kbd, Message } from '@/design-system/components/feedback';
@@ -21,7 +22,20 @@ export interface CodePanelProps {
  * The selected layer's code. Edits are a draft until Run (Ctrl+Enter). A draft that does not parse is
  * never run: the layer keeps playing its last good code while the problem is shown here.
  */
-export function CodePanel({ heading, layer, status, onDraft, onRun, onRevert, className }: CodePanelProps) {
+const SHOWN: readonly (keyof Layer)[] = ['id', 'name', 'runtime', 'locked', 'code', 'draft', 'problem', 'runnable'];
+const same = (a: CodePanelProps, b: CodePanelProps) =>
+  a.heading === b.heading &&
+  a.status === b.status &&
+  a.onDraft === b.onDraft &&
+  a.onRun === b.onRun &&
+  a.onRevert === b.onRevert &&
+  a.className === b.className &&
+  (a.layer === b.layer || (!!a.layer && !!b.layer && SHOWN.every(k => a.layer![k] === b.layer![k])));
+
+/** Memoized on the fields it shows: a slider move changes the layer's values, not its code. */
+export const CodePanel = memo(CodePanelView, same);
+
+function CodePanelView({ heading, layer, status, onDraft, onRun, onRevert, className }: CodePanelProps) {
   const title = heading ?? <PanelTitle>Code</PanelTitle>;
   if (!layer) {
     return (
@@ -43,7 +57,7 @@ export function CodePanel({ heading, layer, status, onDraft, onRun, onRevert, cl
         <span className="min-w-16 truncate text-caption text-fg-tertiary" title={layer.name}>
           {layer.name}
         </span>
-        <span className="hidden shrink-0 text-caption text-fg-tertiary @md:inline">{layer.runtime === 'p5' ? 'p5' : 'Canvas 2D'}</span>
+        <span className="hidden shrink-0 text-caption text-fg-tertiary @md:inline">{RUNTIME_LABEL[layer.runtime]}</span>
         {layer.locked && <span className="shrink-0 text-caption text-fg-secondary">Locked</span>}
         <PanelActions>
           {edited && !layer.locked && (

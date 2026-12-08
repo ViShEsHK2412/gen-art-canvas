@@ -15,6 +15,8 @@ const g = self as any;
 const post = (m: WorkerToHost, transfer: Transferable[] = []) => (self as DedicatedWorkerGlobalScope).postMessage(m, transfer);
 
 // ---- 1. Time and randomness belong to the host ------------------------------------------------
+// The real clock, kept for the worker's own heartbeat before the sketch's clock replaces it.
+const realNow = performance.now.bind(performance);
 let T = 0; // document time in ms, advanced only by the host
 const EPOCH = Date.UTC(2026, 0, 1);
 performance.now = () => T;
@@ -32,16 +34,46 @@ Math.random = () => {
 g.requestAnimationFrame = (cb: (t: number) => void) => setTimeout(() => cb(T), 0);
 g.cancelAnimationFrame = (id: number) => clearTimeout(id);
 
+// p5 2.x fetches error-message translations for the browser language when it loads (./en-US.json,
+// then jsdelivr). Its English messages are built in: answer those requests here, with no network.
+const realFetch = fetch.bind(self);
+const TRANSLATION = /^\.\/[a-z]{2,3}(-[A-Za-z]{2,4})?\.json$|\/npm\/p5@[^/]+\/translations\/[^/]+\/extracted\.json$/;
+g.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  return TRANSLATION.test(url) ? Promise.resolve(new Response('{}', { headers: { 'content-type': 'application/json' } })) : realFetch(input, init);
+};
+
 // ---- 2a. Deterministic 2D canvases -----------------------------------------------------------
 // A GPU-backed 2D canvas resolves accumulated, antialiased drawing at flush points, and where those
 // fall depends on how often we copy the canvas out. The same sketch then gives slightly different
 // pixels at frame N depending on how frames were batched, so a seek would not match playback.
 // willReadFrequently keeps 2D canvases in software, where the result depends only on what was drawn.
+//
+// GPU mode keeps the canvas on the GPU (much faster for heavy drawing) and makes the flush points
+// fixed instead: every frame is resolved (createImageBitmap) before the next one starts, so the
+// pixels no longer depend on batching. The host picks the mode per layer (raster.ts).
+let GPU_2D = true;
+const canvases2d = new Set<OffscreenCanvas>();
 function deterministicCanvas(w: number, h: number): OffscreenCanvas {
   const c = new OffscreenCanvas(w, h);
   const getContext = c.getContext.bind(c) as (id: string, o?: object) => unknown;
-  (c as unknown as { getContext: typeof getContext }).getContext = (id: string, o?: object) => getContext(id, id === '2d' ? { ...o, willReadFrequently: true } : o);
+  (c as unknown as { getContext: typeof getContext }).getContext = (id: string, o?: object) => {
+    if (id !== '2d') return getContext(id, o);
+    canvases2d.add(c);
+    return getContext(id, GPU_2D ? o : { ...o, willReadFrequently: true });
+  };
   return c;
+}
+
+/** Resolve every 2D canvas's pending GPU work now, so the next frame starts from settled pixels. */
+async function flush2d() {
+  // A Pixi layer's WebGL canvas is resolved every frame too, for the same reason.
+  if (runtime === 'pixi' && cv) (await createImageBitmap(cv)).close();
+  if (!GPU_2D) return;
+  for (const c of canvases2d) {
+    if (c.width === 0 || c.height === 0) continue;
+    (await createImageBitmap(c)).close();
+  }
 }
 
 // ---- 2. Minimal DOM so p5 1.x and 2.x load in a worker (from research spike P2) ---------------
@@ -61,6 +93,9 @@ function deterministicCanvas(w: number, h: number): OffscreenCanvas {
     el.getAttribute = () => null;
     el.removeAttribute = noop;
     el.hasAttribute = () => false;
+    el.contains = () => false;
+    el.insertAdjacentHTML = noop;
+    el.insertAdjacentElement = (_w: string, c: unknown) => c;
     el.appendChild = (c: unknown) => c;
     el.append = noop;
     el.prepend = noop;
@@ -87,7 +122,13 @@ function deterministicCanvas(w: number, h: number): OffscreenCanvas {
       body: decorate({}, 'body'),
       head: decorate({}, 'head'),
       documentElement: html,
-      createElement: (tag: string) => (tag === 'canvas' ? decorate(deterministicCanvas(300, 150), 'canvas') : decorate({}, tag)),
+      createElement: (tag: string) => {
+        if (tag !== 'canvas') return decorate({}, tag);
+        const c = decorate(deterministicCanvas(300, 150), 'canvas');
+        // q5 reads its canvas's parent when it sizes the canvas.
+        c.parentElement = c.parentNode = decorate({}, 'div');
+        return c;
+      },
       createElementNS: (_ns: string, tag: string) => g.document.createElement(tag),
       createTextNode: (t: string) => ({ textContent: t }),
       getElementsByTagName: (t: string) => (t === 'main' ? [main] : []),
@@ -134,19 +175,22 @@ function report(phase: 'load' | 'setup' | 'draw', err: unknown) {
 // ---- 4. Lifecycle ------------------------------------------------------------------------------
 let frameMs = 1000 / 60;
 let failed = false;
-let runtime: 'p5' | 'canvas' = 'p5';
+let runtime: 'p5' | 'canvas' | 'pixi' = 'p5';
 let frame = 0;
 // The sketch reads this object; host updates are applied in place so references in the sketch stay live.
 const params: Record<string, unknown> = {};
 g.params = params;
+
+// What the last drawn frame started from, so `redraw` can draw it again the same way.
+let before = { rng: 0, frameCount: 0 };
 
 // Canvas runtime state.
 let cv: OffscreenCanvas | null = null;
 let ctx2d: OffscreenCanvasRenderingContext2D | null = null;
 
 function canvas(): OffscreenCanvas | null {
-  if (runtime === 'canvas') return cv;
-  return g.p5?.instance?.canvas ?? g._renderer?.canvas ?? null;
+  if (runtime === 'canvas' || runtime === 'pixi') return cv;
+  return p5Instance()?.canvas ?? g._renderer?.canvas ?? null;
 }
 
 function fail(phase: 'load' | 'setup' | 'draw', err: unknown) {
@@ -154,9 +198,13 @@ function fail(phase: 'load' | 'setup' | 'draw', err: unknown) {
   report(phase, err);
 }
 
-async function sendFrame() {
+async function sendFrame(picture = true) {
   const c = canvas();
   if (!c) return;
+  if (!picture) {
+    post({ type: 'frame', width: c.width, height: c.height });
+    return;
+  }
   // createImageBitmap copies; transferToImageBitmap would clear a canvas that sketches accumulate on.
   const bitmap = await createImageBitmap(c);
   post({ type: 'frame', bitmap, width: c.width, height: c.height }, [bitmap]);
@@ -184,6 +232,15 @@ function drawCanvas() {
   userDraw!({ ctx: ctx2d, t: T / 1000, frame, width: logical.width, height: logical.height, params });
 }
 
+// Pixi runtime state: one Application drawing into a WebGL OffscreenCanvas, rendered once per frame.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let pixiApp: any = null;
+
+function drawPixi() {
+  userDraw!({ app: pixiApp, PIXI: g.PIXI, t: T / 1000, frame, width: logical.width, height: logical.height, params });
+  pixiApp.renderer.render(pixiApp.stage);
+}
+
 /** Scales a 2D context by `d` so a sketch keeps drawing in its own units, even when it resets the transform. */
 function scaleContext(ctx: OffscreenCanvasRenderingContext2D, d: number) {
   if (d === 1) return;
@@ -197,9 +254,32 @@ function scaleContext(ctx: OffscreenCanvasRenderingContext2D, d: number) {
   set(d, 0, 0, d, 0, 0);
 }
 
+/** The running p5 (or q5) instance. q5 sets p5 to itself but keeps its instances in Q5.instances. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const p5Instance = (): any => g.p5?.instance ?? g.Q5?.instances?.[0] ?? null;
+
+/**
+ * q5 starts itself a moment after it loads, phones home for its latest version, and defaults to an
+ * opaque canvas. Here it waits for the sketch like p5 does (global mode starts it in startP5), stays
+ * offline, and keeps a transparent sRGB canvas like p5's, so it blends as a layer.
+ */
+function tameQ5() {
+  const Q5 = g.Q5;
+  if (!Q5) return;
+  Q5._hasGlobal = true; // its own start checks this and stands down
+  Q5.online = false;
+  Q5.canvasOptions = { ...Q5.canvasOptions, alpha: true, colorSpace: 'srgb' };
+}
+
+/** The guest library a spare worker already loaded (preload), so init can skip it. */
+let preloaded = '';
+
 async function initP5(libraryUrl: string) {
   try {
-    importScripts(libraryUrl);
+    if (preloaded !== libraryUrl) {
+      importScripts(libraryUrl);
+      tameQ5();
+    }
   } catch (err) {
     fail('load', new Error(`Could not load ${libraryUrl.split('/').slice(-2).join('/')}. ${err instanceof Error ? err.message : ''}`.trim()));
     return false;
@@ -231,13 +311,16 @@ async function startP5() {
         if (typeof userSetup === 'function') await userSetup();
         else g.createCanvas(400, 400);
         g.noLoop();
+        // p5's own first draw follows: record where it starts, for redraw at frame 0.
+        before = { rng: rngState, frameCount: 0 };
       } catch (err) {
         fail('setup', err);
       }
       resolve();
     };
     try {
-      new g.p5(); // global mode
+      if (g.Q5) g.Q5._hasGlobal = false; // tameQ5 held its start back until now
+      new g.p5(); // global mode (q5 sets p5 to itself)
     } catch (err) {
       fail('setup', err);
       resolve();
@@ -248,7 +331,7 @@ async function startP5() {
   // before reporting ready: if a host step overtook it, runs would differ by one draw and replays
   // after a seek would not match. (A sketch with no draw() never counts a frame: stop waiting.)
   const started = Date.now();
-  while ((g.p5?.instance?.frameCount ?? 0) < 1 && typeof g.draw === 'function' && Date.now() - started < 2000) {
+  while ((p5Instance()?.frameCount ?? 0) < 1 && typeof g.draw === 'function' && Date.now() - started < 2000) {
     await new Promise(r => setTimeout(r, 0));
   }
   await new Promise(r => setTimeout(r, 0));
@@ -257,26 +340,74 @@ async function startP5() {
 function startCanvas() {
   const draw = sketchGlobal('draw');
   const setup = sketchGlobal('setup');
-  const sizeValue = sketchGlobal('size');
   if (typeof draw !== 'function') {
     fail('load', new Error('No draw() found. A canvas sketch exports draw({ ctx, t, width, height, params }).'));
     return;
   }
   userDraw = draw as (a: object) => void;
-  const size = Array.isArray(sizeValue) ? sizeValue : [1080, 1080];
-  const w = Math.round(Number(size[0]));
-  const h = Math.round(Number(size[1]));
-  if (!(w >= 1 && h >= 1 && w <= 16384 && h <= 16384)) {
-    fail('load', new Error(`size must be two whole numbers from 1 to 16384, such as [1080, 1080]. It is [${size.join(', ')}].`));
-    return;
-  }
-  logical = { width: w, height: h };
+  const size = sketchSize();
+  if (!size) return;
+  const { width: w, height: h } = size;
+  logical = size;
   cv = deterministicCanvas(Math.min(16384, w * density), Math.min(16384, h * density));
   ctx2d = cv.getContext('2d');
   if (ctx2d) scaleContext(ctx2d, density);
   try {
     if (typeof setup === 'function') setup({ ctx: ctx2d, width: w, height: h, params });
+    before = { rng: rngState, frameCount: 0 };
     drawCanvas();
+  } catch (err) {
+    fail(typeof setup === 'function' ? 'setup' : 'draw', err);
+  }
+}
+
+/** The sketch's `size` export, checked: [w, h] whole numbers from 1 to 16384. Null after a failure. */
+function sketchSize(): { width: number; height: number } | null {
+  const sizeValue = sketchGlobal('size');
+  const size = Array.isArray(sizeValue) ? sizeValue : [1080, 1080];
+  const w = Math.round(Number(size[0]));
+  const h = Math.round(Number(size[1]));
+  if (!(w >= 1 && h >= 1 && w <= 16384 && h <= 16384)) {
+    fail('load', new Error(`size must be two whole numbers from 1 to 16384, such as [1080, 1080]. It is [${size.join(', ')}].`));
+    return null;
+  }
+  return { width: w, height: h };
+}
+
+async function startPixi() {
+  const draw = sketchGlobal('draw');
+  const setup = sketchGlobal('setup');
+  if (typeof draw !== 'function') {
+    fail('load', new Error('No draw() found. A Pixi sketch exports draw({ app, PIXI, t, width, height, params }).'));
+    return;
+  }
+  userDraw = draw as (a: object) => void;
+  const size = sketchSize();
+  if (!size) return;
+  logical = size;
+  cv = new OffscreenCanvas(Math.min(16384, size.width * density), Math.min(16384, size.height * density));
+  try {
+    // Pixi's browser adapter assumes a DOM canvas; in a worker, its scratch canvases (text, gradients)
+    // are OffscreenCanvases with the worker's 2D context class.
+    g.PIXI.DOMAdapter.set({
+      ...g.PIXI.BrowserAdapter,
+      createCanvas: (w?: number, h?: number) => new OffscreenCanvas(w ?? 1, h ?? 1),
+      getCanvasRenderingContext2D: () => OffscreenCanvasRenderingContext2D,
+      getBaseUrl: () => self.location.href,
+      getFontFaceSet: () => (self as unknown as { fonts?: FontFaceSet }).fonts ?? null,
+    });
+    pixiApp = new g.PIXI.Application();
+    // No ticker: the host steps every frame. preserveDrawingBuffer keeps the picture for the copy.
+    await pixiApp.init({ canvas: cv, width: size.width, height: size.height, resolution: density, autoStart: false, sharedTicker: false, preference: 'webgl', preserveDrawingBuffer: true, antialias: true, backgroundAlpha: 0 });
+    pixiApp.ticker?.stop();
+  } catch (err) {
+    fail('load', new Error(`Pixi could not start a WebGL canvas here. ${err instanceof Error ? err.message : ''}`.trim()));
+    return;
+  }
+  try {
+    if (typeof setup === 'function') await setup({ app: pixiApp, PIXI: g.PIXI, width: size.width, height: size.height, params });
+    before = { rng: rngState, frameCount: 0 };
+    drawPixi();
   } catch (err) {
     fail(typeof setup === 'function' ? 'setup' : 'draw', err);
   }
@@ -286,11 +417,29 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   frameMs = m.frameMs;
   rngState = m.seed | 0;
   runtime = m.runtime;
+  GPU_2D = m.raster !== 'cpu';
   // p5 takes its pixel density from devicePixelRatio when it starts, so set it before the library loads.
   density = Math.max(1, Math.min(8, Math.round(m.density ?? 1)));
   g.devicePixelRatio = density;
   setParams(m.params);
   if (runtime === 'p5' && !(await initP5(m.libraryUrl))) return;
+  if (runtime === 'pixi') {
+    try {
+      if (preloaded !== m.libraryUrl) importScripts(m.libraryUrl);
+    } catch (err) {
+      fail('load', new Error(`Could not load Pixi. ${err instanceof Error ? err.message : ''}`.trim()));
+      return;
+    }
+  }
+  // Add-on libraries load after p5 (p5.brush extends it) and before the code, so the sketch sees their globals.
+  for (const url of m.addonUrls ?? []) {
+    try {
+      importScripts(url);
+    } catch (err) {
+      fail('load', new Error(`Could not load the library ${url.split('/').slice(-2).join('/')}. ${err instanceof Error ? err.message : ''}`.trim()));
+      return;
+    }
+  }
   try {
     // Indirect eval: sloppy, global scope, so `function setup()` becomes a global the way p5 expects.
     // It runs only inside this worker, never in the app.
@@ -301,6 +450,7 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
     return;
   }
   if (runtime === 'p5') await startP5();
+  else if (runtime === 'pixi') await startPixi();
   else startCanvas();
   if (failed) return;
   const c = canvas();
@@ -308,7 +458,30 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   await sendFrame();
 }
 
-async function advance(frames: number, moveTime: boolean, perFrame?: Record<string, unknown>[]) {
+
+function p5FrameCount(): number {
+  return p5Instance()?.frameCount ?? 0;
+}
+function setP5FrameCount(n: number) {
+  const inst = p5Instance();
+  if (!inst) return;
+  // p5 1.x mirrors frameCount onto the global through _setProperty; 2.x reads the instance field.
+  if (typeof inst._setProperty === 'function') inst._setProperty('frameCount', n);
+  inst.frameCount = n;
+}
+
+async function drawOnce() {
+  before = { rng: rngState, frameCount: p5FrameCount() };
+  if (runtime === 'p5') await p5Instance()?.redraw();
+  else if (runtime === 'pixi') drawPixi();
+  else drawCanvas();
+  await flush2d();
+}
+
+let beat = 0;
+
+async function advance(frames: number, moveTime: boolean, perFrame?: Record<string, unknown>[], picture = true) {
+  beat = realNow();
   try {
     for (let i = 0; i < frames; i++) {
       const values = perFrame?.[i];
@@ -317,9 +490,27 @@ async function advance(frames: number, moveTime: boolean, perFrame?: Record<stri
         T += frameMs;
         frame += 1;
       }
-      if (runtime === 'p5') await g.p5?.instance?.redraw();
-      else drawCanvas();
+      await drawOnce();
+      // A long batch of slow frames is work, not a hang: tell the host each time one finishes.
+      if (realNow() - beat > 200) {
+        beat = realNow();
+        post({ type: 'progress' });
+      }
     }
+  } catch (err) {
+    fail('draw', err);
+    return;
+  }
+  await sendFrame(picture);
+}
+
+/** Draw the last frame again from the same starting point, with new values. */
+async function redraw(values: Record<string, unknown>) {
+  setParams(values);
+  rngState = before.rng;
+  setP5FrameCount(before.frameCount);
+  try {
+    await drawOnce();
   } catch (err) {
     fail('draw', err);
     return;
@@ -327,16 +518,27 @@ async function advance(frames: number, moveTime: boolean, perFrame?: Record<stri
   await sendFrame();
 }
 
-// Messages are handled one at a time, in order, so a refresh never interleaves with a step.
+// Messages are handled one at a time, in order, so a redraw never interleaves with a step.
 let queue = Promise.resolve();
 self.addEventListener('message', (e: MessageEvent<HostToWorker>) => {
   const m = e.data;
   queue = queue.then(async () => {
+    if (m.type === 'preload') {
+      // A spare worker loads its library while idle. A failure here is reported by init instead.
+      try {
+        importScripts(m.libraryUrl);
+        tameQ5();
+        preloaded = m.libraryUrl;
+      } catch {
+        preloaded = '';
+      }
+      return;
+    }
     if (m.type === 'init') return init(m);
     if (failed) return;
-    if (m.type === 'step') return advance(m.frames, true, m.params);
+    if (m.type === 'step') return advance(m.frames, true, m.params, m.picture);
     if (m.type === 'params') return setParams(m.params);
-    if (m.type === 'refresh') return advance(1, false);
+    if (m.type === 'redraw') return redraw(m.params);
   });
 });
 // A rejected promise counts only if it came from the user's sketch (p5's own housekeeping, such as

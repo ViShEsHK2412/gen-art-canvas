@@ -3,6 +3,7 @@ import { slug } from '@/lib/text';
 import { DEFAULT_DURATION, emptyDocument, MAX_DURATION, type Artboard, type BlendMode, type DocumentState, type Layer } from '@/lib/document';
 import type { Ease, Key, Track } from '@/lib/animation';
 import { analyzeSketch, mergeValues, type ParamValues } from '@/lib/params';
+import { normalizeLibraries } from '@/lib/libraries';
 import type { P5Major, Runtime } from '@/lib/presets';
 
 export const FORMAT = 'gen-art-canvas';
@@ -13,6 +14,8 @@ export interface SavedLayer {
   name: string;
   runtime: Runtime;
   p5: P5Major;
+  /** Add-on library ids. Absent in files saved before libraries existed. */
+  libraries?: string[];
   /** Path of the sketch's code inside the project folder, or the code itself in a single-file save. */
   file?: string;
   code?: string;
@@ -56,6 +59,7 @@ export function toProjectFile(doc: DocumentState, name: string, inline: boolean)
       name: l.name,
       runtime: l.runtime,
       p5: l.p5,
+      ...(l.libraries.length ? { libraries: l.libraries } : {}),
       ...(inline ? { code: l.code } : { file: sketchPath(l) }),
       seed: l.seed,
       visible: l.visible,
@@ -95,13 +99,14 @@ export async function fromProjectFile(raw: unknown, readCode: (path: string) => 
       }
     }
     const a = analyzeSketch(code);
-    const runtime: Runtime = s?.runtime === 'canvas' ? 'canvas' : 'p5';
+    const runtime: Runtime = s?.runtime === 'canvas' || s?.runtime === 'pixi' ? s.runtime : 'p5';
     const values = a.ok ? mergeValues(a.params, (s?.values ?? {}) as ParamValues) : {};
     layers.push({
       id: typeof s?.id === 'string' && s.id ? s.id : `layer-loaded-${i}`,
       name,
       runtime,
-      p5: s?.p5 === '1' ? '1' : '2',
+      p5: s?.p5 === '1' || s?.p5 === 'q5' ? s.p5 : '2',
+      libraries: normalizeLibraries(Array.isArray(s?.libraries) ? s.libraries : []),
       code,
       draft: code,
       runnable: a.ok ? a.runnable : '',
