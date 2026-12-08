@@ -663,7 +663,7 @@ Target: WCAG 2.2 AA for all chrome. Checklist each component must pass before it
 
 The app is React + TypeScript + Vite with Tailwind v4 and Radix-based (shadcn-style, copied in and owned) primitives, per the research. These rules follow outtrue's model, so its lint rules can enforce them from the first React commit.
 
-**Folder and layers.** Primitives live in `src/design-system/components/`, with `src/design-system/INDEX.md` listing every one. Imports go one way only: `design-system` ← `components` (app-level compositions such as Inspector, LayerTree) ← `features` (timeline, graph, code, canvas) ← `app`. A feature never imports from another feature; shared parts move down a layer.
+**Folder and layers.** Primitives live in `src/design-system/components/`, with `src/design-system/INDEX.md` listing every one. Imports go one way only: `design-system` ← `lib` (shared types) ← `components` (app-level compositions such as Inspector, LayerTree) ← `features` (timeline, graph, code, canvas) ← `app`. A feature never imports from another feature; shared parts move down a layer. Primitives are imported from their own file (`@/design-system/components/button`), never through a barrel: outtrue can only recognise a primitive, and so check its `className`, through its real path.
 
 **Styling.** Tailwind v4 with `design-system/css/theme.css` imported after Tailwind. That theme resets Tailwind's colour, radius, shadow, font, text, leading, tracking, easing and animation namespaces and defines only ours, so `bg-gray-900`, `rounded-md` or `shadow-lg` generate nothing. Utilities read: `bg-surface-raised`, `text-fg-secondary`, `border-line-control`, `text-ui`, `font-medium`, `shadow-floating`, `ease-out`, spacing `p-2` (8px) and so on.
 
@@ -683,7 +683,7 @@ The app is React + TypeScript + Vite with Tailwind v4 and Radix-based (shadcn-st
 | No `!important` | fix the cascade instead |
 | Primitives are named by function | `ParamSlider`, not `InspectorSliderLarge` |
 
-**outtrue configuration** to add in Phase 0, when `src/design-system/` exists (outtrue reports a primitives folder that does not exist, so it waits until then):
+**outtrue configuration** (installed in Phase 0; the live file is `.oxlintrc.json`, and this is its core):
 
 ```jsonc
 // .oxlintrc.json
@@ -701,7 +701,7 @@ The app is React + TypeScript + Vite with Tailwind v4 and Radix-based (shadcn-st
 }
 ```
 
-Option names above are taken from outtrue's OPTIONS.md (2026-12-06 revision). Verify them against the installed version when it is added.
+Verified against outtrue 0.7.0: planted violations fire `no-raw-values`, `no-rebuilt-primitives`, `no-template-classname`, `no-inline-style`, `no-important`, `semantic-tokens-only` and `layout-only-classname`.
 
 ## 11. Enforcement and governance
 
@@ -743,4 +743,3 @@ Every rule has been seen failing on a planted case (`--self-test`). Every messag
 - Screen-reader announcements (NVDA, VoiceOver) for the tree, slider, menu and toast.
 - 200% zoom on the dialog and form surfaces.
 - The CodeMirror theme, the xyflow node styling and the dockview theme are specified here but not built.
-- outtrue's option names as written in §10 against the installed version.

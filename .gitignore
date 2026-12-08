@@ -9,3 +9,4 @@ Thumbs.db
 .design-system/
 .env
 .env.*
+public/vendor/

@@ -1,0 +1,14 @@
+/* Tailwind v4 with our theme only (theme.css resets Tailwind's own colours, radii, shadows and fonts).
+   The design-system CSS goes into Tailwind's base and components layers, so utilities at a call site
+   (placement: margin, size, position, flex and grid) win over a primitive's defaults. */
+@import "tailwindcss";
+@import "../design-system/css/theme.css";
+@import "../design-system/css/tokens.css" layer(base);
+@import "../design-system/css/base.css" layer(base);
+@import "../design-system/css/components.css" layer(components);
+
+@source "../design-system/css";
+
+#root {
+  height: 100dvh;
+}
