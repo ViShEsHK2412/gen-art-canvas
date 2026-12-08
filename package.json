@@ -1,0 +1,17 @@
+{
+  "name": "gen-art-canvas",
+  "private": true,
+  "version": "0.0.0",
+  "description": "A JavaScript-first 2D generative art environment. Research and design system stage.",
+  "author": "Vishesh Kathuria",
+  "type": "module",
+  "scripts": {
+    "tokens": "node design-system/scripts/build-tokens.mjs",
+    "icons": "node design-system/scripts/build-icons.mjs",
+    "check": "node design-system/scripts/build-tokens.mjs --check && node design-system/scripts/build-icons.mjs --check && node design-system/scripts/check.mjs",
+    "showcase": "node design-system/scripts/serve.mjs"
+  },
+  "devDependencies": {
+    "lucide-static": "1.89.0"
+  }
+}
