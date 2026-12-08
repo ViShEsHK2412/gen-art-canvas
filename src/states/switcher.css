@@ -1,0 +1,50 @@
+/* Workbench chrome. Deliberately not the design system: system font, own neutrals, rounded. */
+.state-page {
+  container: state-page / inline-size;
+  min-height: 100dvh;
+  padding: 24px 24px 96px;
+  background: #000;
+}
+.state-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: var(--stage);
+  margin-inline: auto;
+}
+.state-switcher {
+  all: unset;
+  display: none;
+  flex-direction: column;
+  gap: 16px;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 6px;
+  border-radius: 14px;
+  background: rgb(20 20 20 / 0.92);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  font: 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  user-select: none;
+}
+.state-switcher-group { display: flex; flex-direction: column; gap: 2px; }
+.state-switcher-heading { display: flex; align-items: center; gap: 6px; padding: 4px 10px 6px; font-size: 11px; font-weight: 500; color: rgb(255 255 255 / 0.45); }
+.state-switcher button { all: unset; flex: none; padding: 8px 10px; border-radius: 8px; font: inherit; color: rgb(255 255 255 / 0.6); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color 200ms ease-out; }
+.state-switcher button:hover { color: rgb(255 255 255 / 0.85); }
+.state-switcher button[aria-pressed="true"] { background: rgb(255 255 255 / 0.14); color: #fff; }
+.state-switcher button:focus-visible, .state-switcher-select select:focus-visible, .state-segment button:focus-visible { outline: 2px solid rgb(255 255 255 / 0.7); outline-offset: 2px; }
+.state-switcher-select { position: relative; align-self: flex-start; max-width: 100%; color: #fff; }
+.state-switcher-select select { all: unset; box-sizing: border-box; max-width: 100%; padding: 10px 36px 10px 16px; border-radius: 999px; background: rgb(20 20 20 / 0.92); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); font: 500 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+.state-stage { min-width: 0; }
+.state-layout[data-hidden] .state-switcher, .state-layout[data-hidden] .state-switcher-select, .state-toggles[data-hidden] { display: none !important; }
+
+.state-toggles { position: fixed; z-index: 1000; left: 50%; bottom: 16px; translate: -50% 0; display: flex; gap: 8px; }
+.state-segment { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: rgb(40 40 40 / 0.95); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12); font: 500 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.state-segment button { all: unset; padding: 7px 12px; border-radius: 999px; color: rgb(255 255 255 / 0.7); cursor: pointer; white-space: nowrap; }
+.state-segment button[aria-checked="true"] { background: #fff; color: #000; }
+
+@container state-page (min-width: calc(232px + 640px)) {
+  .state-layout { display: grid; grid-template-columns: 208px minmax(0, var(--stage)); justify-content: center; gap: 24px; align-items: start; max-width: none; }
+  .state-switcher { display: flex; position: sticky; top: 24px; }
+  .state-switcher-select { display: none; }
+}

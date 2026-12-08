@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["./node_modules/outtrue/configs/all.json"],
+  "plugins": ["typescript", "react", "oxc", "import"],
+  "ignorePatterns": ["dist/**", "public/**", "design-system/**", "src/states/**", "src/design-system/icon-names.ts"],
+  "settings": {
+    "design-system": { "primitives": "src/design-system/components" }
+  },
+  "rules": {
+    "design-system/one-way-imports": ["error", { "layers": ["src/design-system", "src/lib", "src/components", "src/features", "src/app"] }],
+    "design-system/no-cross-surface-imports": ["error", { "surfaces": ["src/features"] }],
+    "design-system/wrapped-libraries": ["error", { "libraries": ["@radix-ui", "@base-ui-components/react", "@xyflow/react", "@codemirror", "dockview", "tweakpane"] }],
+    "design-system/complete-composition": ["error", { "parts": {} }],
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn"
+  }
+}
