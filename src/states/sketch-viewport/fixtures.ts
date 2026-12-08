@@ -12,6 +12,8 @@ export interface ViewportState {
   /** Canvas size of the mock frame; null renders no picture (nothing has drawn yet). */
   frame: { w: number; h: number } | null;
   name: string;
+  /** A paused change shown at once while the exact frame is replayed behind it. */
+  refining?: boolean;
 }
 
 /** A still picture from a "sketch": draws once, delivered on subscribe, never resolves further. */
@@ -50,6 +52,7 @@ export function states(data: DataSet): ViewportState[] {
     { id: 'booting', label: 'Starting', group: 'Sketch', status: { kind: 'booting' }, frame: null, name },
     { id: 'paused', label: 'Paused on first frame', group: 'Sketch', status: { kind: 'paused' }, frame: SQUARE, name },
     { id: 'running', label: 'Playing', group: 'Sketch', status: { kind: 'running', fps: 60 }, frame: SQUARE, name },
+    { id: 'refining', label: 'Paused, refining a change', group: 'Sketch', status: { kind: 'paused' }, frame: SQUARE, name, refining: true },
     {
       id: 'error-syntax',
       label: 'Syntax error',
@@ -89,7 +92,7 @@ export function states(data: DataSet): ViewportState[] {
       name,
     },
     { id: 'hung-setup', label: 'Stopped while starting', group: 'Problems', status: { kind: 'hung', phase: 'setup', afterMs: 10_000 }, frame: null, name },
-    { id: 'hung-draw', label: 'Stopped while playing', group: 'Problems', status: { kind: 'hung', phase: 'draw', afterMs: 3_000 }, frame: SQUARE, name },
+    { id: 'hung-draw', label: 'Stopped while playing', group: 'Problems', status: { kind: 'hung', phase: 'draw', afterMs: 5_000 }, frame: SQUARE, name },
     { id: 'portrait', label: 'Portrait 1080 × 1920', group: 'Artboard', status: { kind: 'paused' }, frame: { w: 1080, h: 1920 }, name },
     { id: 'tiny', label: worst ? 'Tiny 1 × 1' : 'Small 64 × 64', group: 'Artboard', status: { kind: 'paused' }, frame: worst ? { w: 1, h: 1 } : { w: 64, h: 64 }, name },
     { id: 'panorama', label: worst ? 'Strip 8192 × 256' : 'Wide 3840 × 1080', group: 'Artboard', status: { kind: 'paused' }, frame: worst ? { w: 8192, h: 256 } : { w: 3840, h: 1080 }, name },

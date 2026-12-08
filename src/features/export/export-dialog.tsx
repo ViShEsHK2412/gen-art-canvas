@@ -9,7 +9,8 @@ import type { Background } from '@/lib/compose';
 import { RenderCancelled, RenderError, renderLayers, type RenderDocument, type RenderFrames } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 import { slug } from '@/lib/text';
-import { FORMATS, RATES, checkSupport, formatInfo, isAnimated, isVideo, runExport, type Destination, type ExportFormat, type ExportResult, type VideoQuality } from './encode';
+import { FORMATS, RATES, checkSupport, formatInfo, isAnimated, isVideo, runExport, save, type Destination, type ExportFormat, type ExportResult, type VideoQuality } from './encode';
+import { buildHtmlPage } from './html-page';
 
 /** Largest side we render; bigger canvases fail or exhaust memory in most browsers. */
 const MAX_SIDE = 8192;
@@ -21,7 +22,7 @@ export type ExportPhase = { kind: 'form'; note?: string } | { kind: 'running'; d
 export interface ExportDialogProps {
   open: boolean;
   onClose: () => void;
-  doc: RenderDocument & { duration: number };
+  doc: RenderDocument & { duration: number; loop: boolean };
   /** The offline renderer (from the sketch host), passed in so this feature stays independent of it. */
   render: RenderFrames;
   artboard: { width: number; height: number };
@@ -173,6 +174,17 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
       return;
     }
     if (!dest) return;
+    if (format === 'html') {
+      setPhase({ kind: 'running', done: 0, total: 1, eta: 'Packing the sketches and their libraries' });
+      try {
+        const page = await buildHtmlPage(doc, artboard, projectName || 'Generative art');
+        const blob = new Blob([page], { type: 'text/html' });
+        setPhase({ kind: 'done', result: { name: await save(dest, blob), bytes: blob.size, frames: 0 } });
+      } catch (err) {
+        setPhase({ kind: 'error', message: `The page could not be made: ${err instanceof Error ? err.message : String(err)}` });
+      }
+      return;
+    }
     const ctrl = new AbortController();
     abort.current = ctrl;
     const startedAt = performance.now();
@@ -215,7 +227,7 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
       <>
         <Button onClick={close}>Cancel</Button>
         <Button variant="primary" icon="export" disabled={!layers.length || !!support} onClick={() => void start_()}>
-          Export {format === 'png' ? 'PNG' : format === 'png-sequence' ? `${count(frameCount)} PNGs` : formatInfo(format).ext.toUpperCase()}
+          Export {format === 'html' ? 'page' : format === 'png' ? 'PNG' : format === 'png-sequence' ? `${count(frameCount)} PNGs` : formatInfo(format).ext.toUpperCase()}
         </Button>
       </>
     );
@@ -232,7 +244,8 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
         </div>
       ) : phase.kind === 'done' ? (
         <Message tone="info" title={`Saved ${phase.result.name}`} announce="status">
-          {phase.result.frames === 1 ? '1 frame' : `${count(phase.result.frames)} frames`}, {formatBytes(phase.result.bytes)}.
+          {format === 'html' ? 'A web page' : phase.result.frames === 1 ? '1 frame' : `${count(phase.result.frames)} frames`}, {formatBytes(phase.result.bytes)}.
+          {format === 'html' && ' Open it in a browser: it plays offline. Click or press Space to pause.'}
         </Message>
       ) : (
         <div className="grid gap-4">
@@ -249,9 +262,14 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
           {phase.kind === 'form' && phase.note && <p className="text-caption text-fg-secondary">{phase.note}</p>}
           <div className="grid grid-cols-2 gap-4">
             <Select label="Format" options={FORMATS.map(f => ({ value: f.value, label: f.label, disabled: f.value === 'png-sequence' && !folders }))} value={format} onChange={changeFormat} />
-            <Select label="Size" options={scaleOptions} value={String(scaleNow) as `${Scale}`} onChange={v => setScale(Number(v) as Scale)} />
+            {format !== 'html' && <Select label="Size" options={scaleOptions} value={String(scaleNow) as `${Scale}`} onChange={v => setScale(Number(v) as Scale)} />}
           </div>
-          {animated ? (
+          {format === 'html' ? (
+            <p>
+              One file that plays the whole timeline in any browser, offline{doc.loop ? ', looping' : ''}. The sketches run live with the same seeds and clock, so it plays like the preview; for a file that
+              matches it frame for frame, export a video.
+            </p>
+          ) : animated ? (
             <div className="grid grid-cols-3 gap-4">
               <Labeled text="Start">
                 <NumberField label="Start" letter="S" value={startS} step={0.1} min={0} max={Math.max(0, seconds - 1 / FPS)} unit="s" onChange={v => setStart(Math.min(v, endS - 1 / FPS))} />
@@ -299,11 +317,13 @@ export function ExportDialog({ open, onClose, doc, render, artboard, frame, proj
               {support}
             </Message>
           )}
-          <p className="text-caption text-fg-tertiary">
-            {animated ? `${count(frameCount)} frames at ${rate} fps, ${formatSeconds(frameCount / rate)}` : '1 frame'}, {out.width} × {out.height}
+          {format !== 'html' && (
+            <p className="text-caption text-fg-tertiary">
+              {animated ? `${count(frameCount)} frames at ${rate} fps, ${formatSeconds(frameCount / rate)}` : '1 frame'}, {out.width} × {out.height}
             {layers.length ? `, ${layers.length} ${layers.length === 1 ? 'layer' : 'layers'}` : ''}. Rendered frame by frame, so it matches the preview exactly
-            {format === 'gif' ? '; GIFs are limited to 256 colours per frame' : ''}.
-          </p>
+              {format === 'gif' ? '; GIFs are limited to 256 colours per frame' : ''}.
+            </p>
+          )}
         </div>
       )}
     </Dialog>

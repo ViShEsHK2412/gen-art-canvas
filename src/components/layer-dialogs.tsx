@@ -1,3 +1,4 @@
+import { detectLibraries, libraryBlocker, libraryById } from '@/lib/libraries';
 import { useMemo, useState } from 'react';
 import { Button } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
@@ -7,11 +8,11 @@ import { List, ListRow } from '@/design-system/components/list';
 import { Select } from '@/design-system/components/select';
 import { TabPanel, Tabs } from '@/design-system/components/tabs';
 import { analyzeSketch } from '@/lib/params';
-import { BLANK, pastedPreset, PRESETS, type P5Major, type Preset } from '@/lib/presets';
+import { BLANK, pastedPreset, PRESETS, RUNTIME_LABEL, type P5Major, type Preset } from '@/lib/presets';
 
-const CHOICES: readonly Preset[] = [...PRESETS, BLANK.p5, BLANK.canvas];
+const CHOICES: readonly Preset[] = [...PRESETS, BLANK.p5, BLANK.canvas, BLANK.pixi];
 type Mode = 'presets' | 'paste';
-type PasteLibrary = 'p5-1' | 'p5-2';
+type PasteLibrary = 'p5-1' | 'p5-2' | 'q5';
 
 /**
  * Pick a starting point: a preset (no code needed), a blank sketch, or code pasted from the p5 editor
@@ -29,13 +30,18 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
   const [mode, setMode] = useState<Mode>(pastedCode ? 'paste' : 'presets');
   const [choice, setChoice] = useState<Preset>(CHOICES[0]!);
   const [pasted, setPasted] = useState(pastedCode ?? '');
-  const [library, setLibrary] = useState<PasteLibrary>('p5-1');
-  const preset = useMemo(() => pastedPreset(pasted, library === 'p5-2' ? '2' : ('1' as P5Major)), [pasted, library]);
+  // Until the person picks a version: 1.x (most OpenProcessing sketches), or 2.x when the code uses a
+  // library that only runs there (p5.brush).
+  const [picked, setLibrary] = useState<PasteLibrary | null>(null);
+  const needs2 = useMemo(() => detectLibraries(pasted).some(id => libraryById(id)!.p5?.every(m => m === '2')), [pasted]);
+  const library: PasteLibrary = picked ?? (needs2 ? 'p5-2' : 'p5-1');
+  const preset = useMemo(() => pastedPreset(pasted, library === 'p5-2' ? '2' : library === 'q5' ? 'q5' : ('1' as P5Major)), [pasted, library]);
   const check = useMemo(() => (pasted.trim() ? analyzeSketch(pasted) : null), [pasted]);
 
   const close = () => {
     onClose();
     setPasted('');
+    setLibrary(null);
   };
   const add = (p: Preset) => {
     onAdd(p);
@@ -76,7 +82,7 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
       </div>
       {mode === 'presets' ? (
         <TabPanel label="Presets" className="grid gap-4">
-          <p>Presets work without code: add one and shape it with sliders. Blank sketches start from a few lines of p5 or Canvas 2D.</p>
+          <p>Presets work without code: add one and shape it with sliders. Blank sketches start from a few lines of p5, Canvas 2D or PixiJS.</p>
           <div className="border border-line-subtle">
             <List label="Starting points">
               {CHOICES.map(p => (
@@ -86,7 +92,7 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
                   icon={p.id.startsWith('blank') ? 'code' : 'sketch'}
                   title={p.description}
                   name={p.name}
-                  meta={p.runtime === 'p5' ? 'p5' : 'canvas'}
+                  meta={[p.runtime === 'canvas' ? 'canvas' : RUNTIME_LABEL[p.runtime], ...(p.libraries ?? []).map(id => libraryById(id)?.name)].filter(Boolean).join(' · ')}
                   onClick={() => setChoice(p)}
                   onDoubleClick={() => add(p)}
                   onKeyDown={e => {
@@ -121,13 +127,15 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
               options={[
                 { value: 'p5-1', label: 'p5 1.x (most OpenProcessing sketches)' },
                 { value: 'p5-2', label: 'p5 2.x (current)' },
+                { value: 'q5', label: 'q5 (faster, a few details differ)' },
               ]}
               value={library}
               onChange={setLibrary}
             />
           ) : (
-            <p className="text-caption text-fg-tertiary">Detected a Canvas 2D sketch: it exports draw({'{ ctx }'}).</p>
+            <p className="text-caption text-fg-tertiary">{preset.runtime === 'pixi' ? <>Detected a PixiJS sketch: it exports draw({'{ app }'}).</> : <>Detected a Canvas 2D sketch: it exports draw({'{ ctx }'}).</>}</p>
           )}
+          <PastedLibraries code={pasted} preset={preset} />
           {check && !check.ok && (
             <Message tone="info" title={`The code has a problem${check.problem.line ? ` on line ${check.problem.line}` : ''}`}>
               <code className="block text-fg-primary wrap-anywhere">{check.problem.message}</code>
@@ -160,5 +168,19 @@ export function DeleteLayerDialog({ name, onCancel, onConfirm }: { name: string 
     >
       <p className="wrap-anywhere">The layer, its code and its parameter values are removed. This cannot be undone yet.</p>
     </Dialog>
+  );
+}
+
+/** Which add-on libraries came with the pasted code, and any the chosen p5 can't load. */
+function PastedLibraries({ code, preset }: { code: string; preset: Preset }) {
+  const found = detectLibraries(code).map(id => libraryById(id)!);
+  if (!found.length) return null;
+  const on = found.filter(l => preset.libraries?.includes(l.id));
+  const off = found.filter(l => !preset.libraries?.includes(l.id));
+  return (
+    <p className="text-caption text-fg-tertiary" aria-live="polite">
+      {on.length > 0 && `Also loads ${new Intl.ListFormat('en', { type: 'conjunction' }).format(on.map(l => l.name))}, found in the code. `}
+      {off.map(l => `${l.name} is in the code too. ${libraryBlocker(l, preset.runtime, preset.p5 ?? '2')}`).join(' ')}
+    </p>
   );
 }

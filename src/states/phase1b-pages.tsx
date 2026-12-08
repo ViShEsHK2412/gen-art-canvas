@@ -20,7 +20,7 @@ draw=_=>{
 }`;
 const CANVAS_SKETCH = `export function draw({ ctx, t, width, height }) {\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n}\n`;
 
-function Dialog({ code }: { code?: string }) {
+export function Dialog({ code }: { code?: string }) {
   const [open, setOpen] = useState(true);
   return (
     <div className="grid place-items-center p-6">

@@ -1,6 +1,6 @@
 import 'pixi.js/advanced-blend-modes';
 import { Application, Container, Graphics, ImageSource, Sprite, Texture } from 'pixi.js';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
@@ -25,6 +25,8 @@ export interface SketchViewportProps {
   selectedId: string | null;
   onRestart?: (id: string) => void;
   onNewLayer?: () => void;
+  /** A layer shows a quick redraw while its exact frame is replayed in the background. */
+  refining?: boolean;
   className?: string;
 }
 
@@ -51,6 +53,8 @@ interface Scene {
   slots: Map<string, Slot>;
   relayout: () => void;
   fit: (slot: Slot) => void;
+  /** Render on the next display frame; several pictures arriving in one frame cost one render. */
+  requestRender: () => void;
 }
 
 const PAD = 48;
@@ -83,7 +87,10 @@ function closeSprite(slot: Slot) {
 }
 
 /** The canvas: the artboard fitted to the panel, every visible layer composited on it, and status overlays. */
-export function SketchViewport({ layers, artboard, selectedId, onRestart, onNewLayer, className }: SketchViewportProps) {
+/** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
+export const SketchViewport = memo(SketchViewportView);
+
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
@@ -159,7 +166,15 @@ export function SketchViewport({ layers, artboard, selectedId, onRestart, onNewL
       el.prepend(app.canvas);
       board.mask = mask;
       app.stage.addChild(board, mask, outline);
-      scene.current = { app, board, slots, relayout, fit };
+      let raf = 0;
+      const requestRender = () => {
+        if (raf) return;
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          if (scene.current?.app === app) app.render();
+        });
+      };
+      scene.current = { app, board, slots, relayout, fit, requestRender };
       ro = new ResizeObserver(() => {
         app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight));
         relayout();
@@ -223,7 +238,7 @@ export function SketchViewport({ layers, artboard, selectedId, onRestart, onNewL
         src.resource = bitmap;
         src.update();
         old.close();
-        sc.app.render();
+        sc.requestRender();
       });
     };
 
@@ -276,7 +291,16 @@ export function SketchViewport({ layers, artboard, selectedId, onRestart, onNewL
           </span>
         )}
 
-        {layout && <Badge className="absolute end-4 bottom-4">{formatZoom(layout.zoom)}</Badge>}
+        {layout && (
+          <div className="absolute end-4 bottom-4 flex gap-2">
+            {refining && (
+              <Badge>
+                Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
+              </Badge>
+            )}
+            <Badge>{formatZoom(layout.zoom)}</Badge>
+          </div>
+        )}
 
         {layers.length === 0 && (
           <div className="absolute inset-0 grid place-items-center">

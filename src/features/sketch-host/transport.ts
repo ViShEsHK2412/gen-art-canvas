@@ -3,7 +3,7 @@ import type { SketchHost } from './host';
 
 const MAX_BATCH = 4;
 /** Frames per message while catching up after a seek: big steps, one picture each. */
-const CATCH_UP_BATCH = 120;
+const CATCH_UP_BATCH = 600;
 
 /**
  * One clock for every layer. Paced by the wall clock, stepped in fixed frames: on a 144 Hz display
@@ -18,7 +18,8 @@ export class Transport implements TickSource {
   private framesAtPlay = 0;
   private stateListeners = new Set<() => void>();
   private tickListeners = new Set<(info: FrameInfo) => void>();
-  private progress: number[] = [];
+  /** When the shown frame moved in the last second, and by how many frames (a slow step can move several). */
+  private progress: { at: number; frames: number }[] = [];
   private reportedAt = 0;
   private _state: TransportState = { playing: false, frame: 0, fps: 0 };
 
@@ -72,6 +73,8 @@ export class Transport implements TickSource {
 
   play(): void {
     if (this._state.playing) return;
+    // Play on the last frame (looping off, so playback stopped there) starts over, like a media player.
+    if (this._state.frame >= this.duration - 1) this.seek(0);
     this.playStart = performance.now();
     this.framesAtPlay = this._state.frame;
     this.progress = [];
@@ -104,7 +107,8 @@ export class Transport implements TickSource {
     for (const h of this.hosts) {
       const k = h.getStatus().kind;
       if (k !== 'ready' && k !== 'booting') continue;
-      if (h.frame > target && !h.busy) h.start();
+      // Ahead: run again from frame 0 at once (whatever is in flight is stale), showing nothing until it arrives.
+      if (h.frame > target) h.start(target);
       else if (h.frame < target) h.advanceTo(target, CATCH_UP_BATCH);
     }
   }
@@ -142,14 +146,14 @@ export class Transport implements TickSource {
     }
     const shown = inStep.length ? Math.min(...inStep.map(h => h.frame)) : this._state.frame;
     if (shown !== this._state.frame) {
-      this.progress.push(now);
+      if (shown > this._state.frame) this.progress.push({ at: now, frames: shown - this._state.frame });
       this._state = { ...this._state, frame: shown };
       this.emitTick();
     }
-    while (this.progress.length && now - (this.progress[0] ?? now) > 1000) this.progress.shift();
+    while (this.progress.length && now - (this.progress[0]?.at ?? now) > 1000) this.progress.shift();
     if (now - this.reportedAt > 500) {
       this.reportedAt = now;
-      this.set({ fps: this.progress.length });
+      this.set({ fps: this.progress.reduce((n, p) => n + p.frames, 0) });
     }
     this.raf = requestAnimationFrame(this.loop);
   };

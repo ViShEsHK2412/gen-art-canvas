@@ -1,0 +1,79 @@
+{
+  "$comment": "Add-on libraries a sketch layer can load. Read by scripts/vendor.mjs (copies each file unmodified from node_modules to public/vendor/<package>@<version>/) and by src/lib/libraries.ts. Every entry ships a classic (UMD/IIFE) build, because sketch workers load scripts with importScripts. `as` renames the copy (same bytes) when the build has an extension servers may not send as JavaScript.",
+  "libraries": [
+    {
+      "id": "matter",
+      "name": "Matter.js",
+      "package": "matter-js",
+      "file": "build/matter.min.js",
+      "license": "MIT",
+      "licenseFile": "LICENSE",
+      "global": "Matter",
+      "description": "2D rigid-body physics: bodies, constraints, collisions.",
+      "detect": "\\bMatter\\.",
+      "runtimes": ["p5", "canvas", "pixi"]
+    },
+    {
+      "id": "planck",
+      "name": "Planck.js",
+      "package": "planck",
+      "file": "dist/planck.min.js",
+      "license": "MIT",
+      "licenseFile": "LICENSE.txt",
+      "global": "planck",
+      "description": "2D physics, a JavaScript port of Box2D.",
+      "detect": "\\bplanck\\.",
+      "runtimes": ["p5", "canvas", "pixi"]
+    },
+    {
+      "id": "d3-delaunay",
+      "name": "d3-delaunay",
+      "package": "d3-delaunay",
+      "file": "dist/d3-delaunay.min.js",
+      "license": "ISC",
+      "licenseFile": "LICENSE",
+      "global": "d3",
+      "description": "Fast Delaunay triangulation and Voronoi diagrams.",
+      "detect": "\\bd3\\.(Delaunay|Voronoi)\\b",
+      "runtimes": ["p5", "canvas", "pixi"]
+    },
+    {
+      "id": "chroma",
+      "name": "chroma.js",
+      "package": "chroma-js",
+      "file": "dist/chroma.min.cjs",
+      "as": "chroma.min.js",
+      "license": "BSD-3-Clause AND Apache-2.0",
+      "licenseFile": "LICENSE",
+      "global": "chroma",
+      "description": "Colour scales, mixing and conversions.",
+      "detect": "\\bchroma(\\.|\\()",
+      "runtimes": ["p5", "canvas", "pixi"]
+    },
+    {
+      "id": "culori",
+      "name": "Culori",
+      "package": "culori",
+      "file": "bundled/culori.umd.js",
+      "license": "MIT",
+      "licenseFile": "LICENSE",
+      "global": "culori",
+      "description": "Colour spaces (OKLCH, OKLab and more), interpolation and gamut mapping.",
+      "detect": "\\bculori\\.",
+      "runtimes": ["p5", "canvas", "pixi"]
+    },
+    {
+      "id": "p5-brush",
+      "name": "p5.brush",
+      "package": "p5.brush",
+      "file": "dist/p5.brush.js",
+      "license": "MIT",
+      "licenseFile": "LICENSE.md",
+      "global": "brush",
+      "description": "Natural brushes, hatching and watercolour fills. Needs p5 2.x and a WEBGL canvas.",
+      "detect": "\\bbrush\\.(pick|set|stroke|line|rect|circle|fill|hatch|field|bleed|flowLine|spline|beginShape|load|scaleBrushes|noStroke|noFill|noHatch|strokeWeight)\\b",
+      "runtimes": ["p5"],
+      "p5": ["2"]
+    }
+  ]
+}

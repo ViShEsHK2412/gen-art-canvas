@@ -3,26 +3,39 @@ import { paramsAt, type Track } from '@/lib/animation';
 import type { DocumentState, Layer } from '@/lib/document';
 import type { HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
+import { onRasterChange, probeRaster } from './raster';
 import { Transport } from './transport';
 
-export const P5_VERSIONS = { '2': __P5_VERSION__, '1': __P5_V1_VERSION__ } as const;
-export const P5_VERSION = P5_VERSIONS['2'];
-export const p5Url = (major: '1' | '2') => `/vendor/p5@${P5_VERSIONS[major]}/p5.min.js`;
+export { P5_VERSIONS, P5_VERSION, p5Url, PIXI_URL, guestUrl } from '@/lib/guests';
+import { guestUrl } from '@/lib/guests';
 import { FPS } from '@/lib/sketch-types';
+import { libraryUrls } from '@/lib/libraries';
 
 export { FPS };
 
+/** Frames per message for a background replay: big steps, no pictures until the last. */
+const REPLAY_BATCH = 600;
+/** Wait this long after the last paused change before replaying, so a drag does not start one per move. */
+const REPLAY_DELAY_MS = 150;
+
 interface Entry {
   host: SketchHost;
-  /** What forces a fresh worker: code, runtime, seed or an explicit restart. */
+  /** What forces a fresh worker: code, runtime, libraries, seed or an explicit restart. */
   key: string;
   /** Latest layer and its tracks: the worker reads animated values through these. */
   layer: Layer;
   tracks: Track[];
   /** Last values sent, to skip identical updates. */
   sent: string;
-  /** A paused change is waiting to be replayed once the layer is idle. */
-  replay: boolean;
+  /**
+   * The live worker redrew the paused frame with new values. That picture is exact for sketches that
+   * repaint every frame, a preview for ones that accumulate; `exact` replays from frame 0 in the
+   * background and replaces the live worker when it gets there.
+   */
+  dirty: boolean;
+  exact: SketchHost | null;
+  exactAt: number;
+  exactTimer: number;
   off: () => void;
 }
 
@@ -31,14 +44,43 @@ export type PoolDocument = Pick<DocumentState, 'layers' | 'tracks' | 'duration' 
 export interface PoolSnapshot {
   hosts: ReadonlyMap<string, SketchHost>;
   statuses: Readonly<Record<string, HostStatus>>;
+  /** Layers showing a quick redraw while their exact frame is replayed in the background. */
+  refining: ReadonlySet<string>;
 }
 
 /** One SketchHost per layer, kept in step with the document. */
 export class HostPool {
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
-  private snapshot: PoolSnapshot = { hosts: new Map(), statuses: {} };
+  private snapshot: PoolSnapshot = { hosts: new Map(), statuses: {}, refining: new Set() };
   readonly transport = new Transport(1000 / FPS);
+
+  constructor() {
+    // The startup probe found software drawing faster here: run every layer again in that mode,
+    // at the frame it was on, so the preview and exports keep using one mode.
+    onRasterChange(() => {
+      const { frame } = this.transport.getState();
+      for (const e of this.entries.values()) {
+        this.cancelExact(e);
+        e.dirty = false;
+        e.host.start(frame);
+      }
+      this.publish();
+    });
+    probeRaster();
+    // Playing or moving the playhead makes a pending background replay pointless, and a redrawn
+    // worker may not hold the exact state to continue from: run those layers again from frame 0.
+    this.transport.subscribe(() => {
+      const { playing, frame } = this.transport.getState();
+      for (const e of this.entries.values()) {
+        if (!e.dirty || (!playing && frame === e.exactAt)) continue;
+        this.cancelExact(e);
+        e.dirty = false;
+        e.host.start(frame);
+        this.publish();
+      }
+    });
+  }
 
   getSnapshot = (): PoolSnapshot => this.snapshot;
 
@@ -71,7 +113,7 @@ export class HostPool {
         continue;
       }
       const tracks = doc.tracks.filter(t => t.layerId === layer.id && t.keys.length > 0);
-      const key = `${layer.runtime}|${layer.p5}|${layer.seed}|${layer.run}|${layer.runnable}`;
+      const key = `${layer.runtime}|${layer.p5}|${layer.libraries.join(',')}|${layer.seed}|${layer.run}|${layer.runnable}`;
       const existing = this.entries.get(layer.id);
       if (existing && existing.key === key) {
         existing.layer = layer;
@@ -80,51 +122,114 @@ export class HostPool {
         const json = JSON.stringify(now);
         if (json !== existing.sent) {
           existing.sent = json;
-          if (playing) existing.host.setParams(now, false); // live: applies from the next frame
-          else {
-            // Paused: replay this layer to the current frame with the new values. Exact and
-            // deterministic, unlike drawing an extra frame on top of what the sketch accumulated.
-            existing.replay = true;
-            this.flushReplay(existing);
+          if (playing) existing.host.setParams(now); // live: applies from the next frame
+          else if (existing.host.getStatus().kind === 'ready' && existing.host.frame === frame) {
+            // Paused: show it now, then make it exact in the background.
+            existing.host.redraw(now);
+            existing.dirty = true;
+            this.scheduleExact(existing, frame);
+            changed = true;
+          } else {
+            // Not running (booting, failed) or not on the frame yet: run again with the new values.
+            this.cancelExact(existing);
+            existing.dirty = false;
+            existing.host.start(frame);
           }
         }
         continue;
       }
       if (existing) this.drop(layer.id, existing);
-      const entry: Entry = { host: null as unknown as SketchHost, key, layer, tracks, sent: JSON.stringify(paramsAt(layer.params, layer.values, tracks, frame)), replay: false, off: () => {} };
-      const host = new SketchHost({
-        runtime: layer.runtime,
-        code: layer.runnable,
-        params: () => entry.layer.values,
-        seed: layer.seed,
-        libraryUrl: p5Url(layer.p5),
-        frameMs: this.transport.frameMs,
-        paramsAt: f => (entry.tracks.length ? paramsAt(entry.layer.params, entry.layer.values, entry.tracks, f) : null),
-        onFrame: () => {
-          if (this.transport.getState().playing) return;
-          if (entry.replay) this.flushReplay(entry);
-          else this.transport.sync();
-        },
-      });
-      entry.host = host;
-      entry.off = host.subscribeStatus(() => {
-        // A layer that becomes ready mid-session catches up to the shared frame.
-        if (host.getStatus().kind === 'ready') this.transport.sync();
-        this.publish();
-      });
+      const entry: Entry = {
+        host: null as unknown as SketchHost,
+        key,
+        layer,
+        tracks,
+        sent: JSON.stringify(paramsAt(layer.params, layer.values, tracks, frame)),
+        dirty: false,
+        exact: null,
+        exactAt: 0,
+        exactTimer: 0,
+        off: () => {},
+      };
+      this.adopt(entry, this.createHost(entry));
       this.entries.set(layer.id, entry);
-      this.transport.add(host);
-      host.start();
+      entry.host.start();
       changed = true;
     }
     if (changed) this.publish();
   }
 
-  /** Start a pending replay once the layer is idle; changes made meanwhile fold into it. */
-  private flushReplay(e: Entry) {
-    if (!e.replay || e.host.busy) return;
-    e.replay = false;
-    e.host.start(); // restarts at frame 0; when ready, the transport fast-forwards it to the frame
+  private createHost(entry: Entry): SketchHost {
+    const { layer } = entry;
+    const host: SketchHost = new SketchHost({
+      runtime: layer.runtime,
+      code: layer.runnable,
+      params: () => entry.layer.values,
+      seed: layer.seed,
+      libraryUrl: guestUrl(layer),
+      addonUrls: libraryUrls(layer.libraries, layer.runtime, layer.p5),
+      frameMs: this.transport.frameMs,
+      spare: true,
+      paramsAt: f => (entry.tracks.length ? paramsAt(entry.layer.params, entry.layer.values, entry.tracks, f) : null),
+      onFrame: () => this.onHostFrame(entry, host),
+    });
+    return host;
+  }
+
+  /** Make `host` the layer's live host: the transport steps it and the viewport shows it. */
+  private adopt(entry: Entry, host: SketchHost) {
+    entry.host = host;
+    entry.off = host.subscribeStatus(() => {
+      // A layer that becomes ready mid-session catches up to the shared frame.
+      if (host.getStatus().kind === 'ready') this.transport.sync();
+      this.publish();
+    });
+    this.transport.add(host);
+  }
+
+  private onHostFrame(e: Entry, host: SketchHost) {
+    if (host === e.exact) {
+      if (host.frame < e.exactAt) host.advanceTo(e.exactAt, REPLAY_BATCH);
+      else this.swapInExact(e, host);
+      return;
+    }
+    if (host !== e.host || this.transport.getState().playing) return;
+    this.transport.sync();
+  }
+
+  private scheduleExact(e: Entry, frame: number) {
+    this.cancelExact(e);
+    e.exactAt = frame;
+    e.exactTimer = window.setTimeout(() => {
+      e.exactTimer = 0;
+      const exact = this.createHost(e);
+      e.exact = exact;
+      // A replay that fails (the new values break the sketch at some frame) shows that failure.
+      exact.subscribeStatus(() => {
+        const k = exact.getStatus().kind;
+        if (e.exact === exact && (k === 'error' || k === 'hung')) this.swapInExact(e, exact);
+      });
+      exact.start(frame);
+    }, REPLAY_DELAY_MS);
+  }
+
+  private cancelExact(e: Entry) {
+    clearTimeout(e.exactTimer);
+    e.exactTimer = 0;
+    e.exact?.dispose();
+    e.exact = null;
+  }
+
+  /** The background replay reached the frame: it becomes the live host, its picture replaces the redraw. */
+  private swapInExact(e: Entry, exact: SketchHost) {
+    const old = e.host;
+    e.off();
+    this.transport.remove(old);
+    old.dispose();
+    e.exact = null;
+    e.dirty = false;
+    this.adopt(e, exact);
+    this.publish();
   }
 
   /** Back to frame 0 with every layer restarted. */
@@ -142,6 +247,7 @@ export class HostPool {
   }
 
   private drop(id: string, e: Entry) {
+    this.cancelExact(e);
     e.off();
     this.transport.remove(e.host);
     e.host.dispose();
@@ -151,11 +257,13 @@ export class HostPool {
   private publish() {
     const hosts = new Map<string, SketchHost>();
     const statuses: Record<string, HostStatus> = {};
+    const refining = new Set<string>();
     for (const [id, e] of this.entries) {
       hosts.set(id, e.host);
       statuses[id] = e.host.getStatus();
+      if (e.dirty) refining.add(id);
     }
-    this.snapshot = { hosts, statuses };
+    this.snapshot = { hosts, statuses, refining };
     for (const fn of this.listeners) fn();
   }
 }

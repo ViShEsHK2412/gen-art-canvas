@@ -46,7 +46,7 @@ function layerListStates(data: DataSet): WorkbenchState[] {
 }
 
 // ---- Inspector --------------------------------------------------------------------------------
-function LiveInspector({ initial }: { initial: Layer | null }) {
+export function LiveInspector({ initial }: { initial: Layer | null }) {
   const [l, setL] = useState(initial);
   const d = (a: Parameters<typeof reduce>[1]) => setL(cur => (cur ? (reduce({ layers: [cur], selectedId: cur.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, a).layers[0] ?? cur) : cur));
   return (

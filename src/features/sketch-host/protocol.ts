@@ -9,6 +9,8 @@ export interface InitMessage {
   runtime: Runtime;
   /** URL of the unmodified guest library, served from /vendor. Only for the p5 runtime. */
   libraryUrl: string;
+  /** Add-on libraries, loaded in order after p5 and before the code. */
+  addonUrls?: string[];
   /** Code with `export` removed (see analyzeSketch), line numbers unchanged. */
   code: string;
   params: ParamValues;
@@ -17,12 +19,22 @@ export interface InitMessage {
   frameMs: number;
   /** Pixels per canvas unit: 2 renders a 1080 sketch at 2160 for export. Default 1. */
   density?: number;
+  /** Where 2D canvases draw (see raster.ts). Default 'gpu'. */
+  raster?: 'gpu' | 'cpu';
+}
+
+/** Sent to a spare worker before it is needed: loads the guest library so a later init starts fast. */
+export interface PreloadMessage {
+  type: 'preload';
+  libraryUrl: string;
 }
 
 export interface StepMessage {
   type: 'step';
-  /** How many frames to advance before sending one picture back. */
+  /** How many frames to advance before answering. */
   frames: number;
+  /** Send the picture with the answer. Off for catch-up batches, whose pictures are not the frame being looked at. */
+  picture: boolean;
   /** Animated parameters: the values for each of those frames, applied just before it draws. */
   params?: ParamValues[];
 }
@@ -33,12 +45,17 @@ export interface ParamsMessage {
   params: ParamValues;
 }
 
-/** Draw the current frame again without advancing time (shows a parameter change while paused). */
-export interface RefreshMessage {
-  type: 'refresh';
+/**
+ * Draw the current frame again with new values, as it was drawn the first time: same time, same
+ * frameCount, same random sequence. Exact for sketches that repaint every frame; a preview for ones
+ * that accumulate (the host replays those in the background).
+ */
+export interface RedrawMessage {
+  type: 'redraw';
+  params: ParamValues;
 }
 
-export type HostToWorker = InitMessage | StepMessage | ParamsMessage | RefreshMessage;
+export type HostToWorker = PreloadMessage | InitMessage | StepMessage | ParamsMessage | RedrawMessage;
 
 export interface ReadyMessage {
   type: 'ready';
@@ -48,7 +65,8 @@ export interface ReadyMessage {
 
 export interface FrameMessage {
   type: 'frame';
-  bitmap: ImageBitmap;
+  /** Absent when the step asked for no picture. */
+  bitmap?: ImageBitmap;
   width: number;
   height: number;
 }
@@ -63,4 +81,9 @@ export interface ErrorMessage {
   column?: number;
 }
 
-export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage;
+/** Sent during a long batch: a frame finished, so the sketch is slow, not stuck. */
+export interface ProgressMessage {
+  type: 'progress';
+}
+
+export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage;

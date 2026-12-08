@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
 import { keyAt, paramsAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
-import { EmptyState } from '@/design-system/components/feedback';
+import { EmptyState, Message } from '@/design-system/components/feedback';
 import { ColorField, Switch, TextField } from '@/design-system/components/fields';
 import { NumberField } from '@/design-system/components/number-field';
 import { Panel, PanelBody, PanelHeader, PanelTitle } from '@/design-system/components/panel';
@@ -11,10 +11,11 @@ import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
 import { BLEND_MODES, type BlendMode, type Layer } from '@/lib/document';
 import type { ParamSpec, ParamValue } from '@/lib/params';
+import { detectLibraries, LIBRARIES, libraryBlocker, libraryById, type Library } from '@/lib/libraries';
 import type { P5Major } from '@/lib/presets';
 
 /** Version labels for the p5 choice, injected at build time. */
-const P5_LABELS: Record<P5Major, string> = { '2': __P5_VERSION__, '1': __P5_V1_VERSION__ };
+const P5_LABELS: Record<P5Major, string> = { '2': `p5 ${__P5_VERSION__}`, '1': `p5 ${__P5_V1_VERSION__}`, q5: `q5 ${__Q5_VERSION__} (faster)` };
 
 export interface InspectorProps {
   layer: Layer | null;
@@ -24,7 +25,7 @@ export interface InspectorProps {
   fps: number;
   onToggleKey: (key: string) => void;
   onParam: (key: string, value: ParamValue) => void;
-  onSet: (patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5'>>) => void;
+  onSet: (patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5' | 'libraries'>>) => void;
   onResetParams: () => void;
   onNewSeed: () => void;
   onDelete: () => void;
@@ -75,13 +76,14 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           <Select label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
         </PropertyRow>
         {layer.runtime === 'p5' && (
-          <PropertyRow label="Library">
+          <PropertyRow label="Version">
             <Select
               label="p5 version"
               hideLabel
               options={[
-                { value: '2', label: `p5 ${P5_LABELS['2']}` },
-                { value: '1', label: `p5 ${P5_LABELS['1']}` },
+                { value: '2', label: P5_LABELS['2'] },
+                { value: '1', label: P5_LABELS['1'] },
+                { value: 'q5', label: P5_LABELS.q5 },
               ]}
               value={layer.p5}
               disabled={locked}
@@ -141,6 +143,7 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           })
         )}
       </Section>
+      <LibrarySettings layer={layer} onSet={onSet} />
       <div className="p-3">
         <Button variant="ghost" size="sm" icon="delete" disabled={locked} onClick={onDelete}>
           Delete layer
@@ -190,4 +193,77 @@ function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: strin
         </PropertyRow>
       );
   }
+}
+
+const names = (libs: readonly Library[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(libs.map(l => l.name));
+
+/**
+ * Add-on libraries for the layer: one switch each, with the global it defines. A library the layer
+ * can't load stays listed, switched off, with the reason. When the running code calls a library that
+ * is off, a message offers it; one that needs another p5 offers the switch.
+ */
+function LibrarySettings({ layer, onSet }: { layer: Layer; onSet: InspectorProps['onSet'] }) {
+  const { runtime, p5, locked } = layer;
+  const blockerOf = (l: Library) => libraryBlocker(l, runtime, p5);
+  const on = new Set(layer.libraries.filter(id => !blockerOf(libraryById(id)!)));
+  const toggle = (id: string, value: boolean) => onSet({ libraries: value ? [...layer.libraries, id] : layer.libraries.filter(x => x !== id) });
+  const missing = detectLibraries(layer.code)
+    .filter(id => !on.has(id))
+    .map(id => libraryById(id)!);
+  const offerable = missing.filter(l => !blockerOf(l));
+  // Only a p5 version can be switched from here; a library that needs another runtime just says so.
+  const needsP5 = missing.filter(l => blockerOf(l) && runtime === 'p5' && l.runtimes.includes('p5'));
+  const mentioned = new Set(missing.map(l => l.id));
+  const quietBlocked = LIBRARIES.filter(l => blockerOf(l) && !mentioned.has(l.id));
+  return (
+    <Section title={on.size ? `Libraries (${on.size})` : 'Libraries'} defaultOpen={on.size > 0 || missing.length > 0}>
+      {offerable.length > 0 && (
+        <Message
+          tone="info"
+          className="mb-2"
+          title={`This code uses ${names(offerable)}`}
+          actions={
+            <Button size="sm" disabled={locked} onClick={() => onSet({ libraries: [...layer.libraries, ...offerable.map(l => l.id)] })}>
+              Turn on
+            </Button>
+          }
+        >
+          {offerable.length === 1 ? 'It is off for this layer, so the sketch cannot find it.' : 'They are off for this layer, so the sketch cannot find them.'}
+        </Message>
+      )}
+      {needsP5.map(l => {
+        const major = l.p5![0]!;
+        return (
+          <Message
+            key={l.id}
+            tone="info"
+            className="mb-2"
+            title={`This code uses ${l.name}`}
+            actions={
+              <Button size="sm" disabled={locked} onClick={() => onSet({ p5: major, libraries: [...layer.libraries, l.id] })}>
+                Use p5 {major}.x
+              </Button>
+            }
+          >
+            {blockerOf(l)} The rest of the code may need changes for p5 {major}.x.
+          </Message>
+        );
+      })}
+      {LIBRARIES.map(l => {
+        const blocker = blockerOf(l);
+        return (
+          <PropertyRow key={l.id} label={l.name}>
+            <div className="flex items-center gap-2">
+              <Switch label={`${l.name}: ${l.description}`} hideLabel checked={on.has(l.id)} disabled={locked || !!blocker} onChange={v => toggle(l.id, v)} />
+              <code className="min-w-0 truncate text-caption text-fg-tertiary" title={`${l.name} defines the global ${l.global}`}>
+                {l.global}
+              </code>
+            </div>
+          </PropertyRow>
+        );
+      })}
+      {quietBlocked.length > 0 && <p className="pt-1 text-caption text-fg-tertiary">{quietBlocked.map(l => `${l.name}: ${blockerOf(l)}`).join(' ')}</p>}
+      <p className="pt-1 text-caption text-fg-tertiary">Each loads before the code, under the global shown. Turning one on or off restarts the layer.</p>
+    </Section>
+  );
 }

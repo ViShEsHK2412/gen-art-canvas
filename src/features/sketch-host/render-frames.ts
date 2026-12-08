@@ -1,10 +1,11 @@
+import { libraryUrls } from '@/lib/libraries';
 import { paramsAt } from '@/lib/animation';
 import { compose } from '@/lib/compose';
 import type { Layer } from '@/lib/document';
 import { RenderCancelled, RenderError, renderLayers, type RenderOptions } from '@/lib/render-types';
 import { FPS, type HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
-import { p5Url } from './host-pool';
+import { guestUrl } from './host-pool';
 
 function describe(status: HostStatus, name: string): string {
   if (status.kind === 'hung') return `${name} stopped responding during ${status.phase === 'setup' ? 'setup' : 'drawing'} (over ${Math.round(status.afterMs / 1000)} s for one step).`;
@@ -53,7 +54,8 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
         code: layer.runnable,
         params: () => layer.values,
         seed: layer.seed,
-        libraryUrl: p5Url(layer.p5),
+        libraryUrl: guestUrl(layer),
+        addonUrls: libraryUrls(layer.libraries, layer.runtime, layer.p5),
         frameMs: 1000 / FPS,
         density,
         // Rendering is not live, so a slow frame is allowed far longer than in the preview.

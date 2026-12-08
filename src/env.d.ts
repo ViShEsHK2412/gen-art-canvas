@@ -4,6 +4,12 @@
 declare const __P5_VERSION__: string;
 /** p5 1.x version (installed as p5-v1), injected by vite.config.ts. */
 declare const __P5_V1_VERSION__: string;
+/** Pixi version, for the vendored browser build the Pixi sketch runtime loads. */
+declare const __PIXI_VERSION__: string;
+/** q5 version, offered as a faster alternative to p5 on p5 layers. */
+declare const __Q5_VERSION__: string;
+/** Installed version of each add-on library package (src/lib/libraries.json), injected by vite.config.ts. */
+declare const __LIBRARY_VERSIONS__: Record<string, string>;
 
 /** gifenc ships without types: the parts the GIF export uses. */
 declare module 'gifenc' {

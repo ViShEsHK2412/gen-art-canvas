@@ -12,13 +12,14 @@ import { Inspector } from '@/components/inspector';
 import { AddLayerDialog, DeleteLayerDialog } from '@/components/layer-dialogs';
 import { LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
-import { SketchStatusLabel } from '@/components/sketch-status';
 import { Timecode } from '@/components/timecode';
 import { Timeline } from '@/components/timeline';
 import { createDocumentStore, emptyDocument, layerFromPreset, randomSeed, useDocument, useHistory, type DocumentState, type DocumentStore } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
 import { FPS, P5_VERSION, useHostPool } from '@/features/sketch-host/host-pool';
+import { useStableCallback } from './use-stable-callback';
+import { paceNote, StatusBar } from '@/components/status-bar';
 import { renderFrames } from '@/features/sketch-host/render-frames';
 import { ExportDialog } from '@/features/export/export-dialog';
 import { ProjectError } from '@/features/project-io/project-file';
@@ -64,6 +65,9 @@ interface Confirm {
   action: string;
   run: () => void;
 }
+
+/** Playing below this, the footer names the layer that sets the pace. */
+const SLOW_FPS = 55;
 
 function Editor({ initial, initialName }: { initial: DocumentState; initialName: string }) {
   const [store] = useState<DocumentStore>(() => createDocumentStore(initial));
@@ -162,11 +166,14 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   };
 
   // ---- derived view state ---------------------------------------------------------------------
+  // Per-layer status reads only playing and fps, never the frame: keyed on those, it stays the same
+  // object through playback, so the viewport and layer list do not re-render every frame.
+  const { playing, fps } = transport;
   const statuses = useMemo(() => {
     const out: Record<string, SketchStatus> = {};
-    for (const l of doc.layers) out[l.id] = sketchStatus(snapshot.statuses[l.id] ?? null, transport);
+    for (const l of doc.layers) out[l.id] = sketchStatus(snapshot.statuses[l.id] ?? null, { playing, fps, frame: 0 });
     return out;
-  }, [doc.layers, snapshot, transport]);
+  }, [doc.layers, snapshot, playing, fps]);
 
   const selected = doc.layers.find(l => l.id === doc.selectedId) ?? null;
   const selectedTracks = useMemo(() => doc.tracks.filter(t => t.layerId === selected?.id), [doc.tracks, selected?.id]);
@@ -246,20 +253,50 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     return () => window.removeEventListener('paste', onPaste);
   }, [adding]);
 
+  // Stable handlers for the memoized panels.
+  const onSelectLayer = useStableCallback((id: string) => dispatch({ type: 'select', id }));
+  const onRenameLayer = useStableCallback((id: string, nm: string) => dispatch({ type: 'rename', id, name: nm }));
+  const onMoveLayer = useStableCallback((id: string, to: number) => dispatch({ type: 'move', id, to }));
+  const onToggleLayer = useStableCallback((id: string, field: 'visible' | 'locked') => {
+    const l = store.getState().layers.find(x => x.id === id);
+    if (l) dispatch({ type: 'set', id, patch: { [field]: !l[field] } });
+  });
+  const onRemoveLayer = useStableCallback(askDelete);
+  const onAddLayer = useStableCallback(() => openAdd());
+  const onRestartLayer = useStableCallback((id: string) => dispatch({ type: 'restart', id }));
+  const onDraft = useStableCallback((draft: string) => selected && dispatch({ type: 'draft', id: selected.id, draft }));
+  const onRunCode = useStableCallback(() => selected && !selected.locked && dispatch({ type: 'run', id: selected.id }));
+  const onRevertCode = useStableCallback(() => selected && dispatch({ type: 'draft', id: selected.id, draft: selected.code }));
+
+  // Below 60 fps the slowest layer sets the pace (frames are never skipped): say which one and why.
+  const pace = (() => {
+    if (!transport.playing || transport.fps === 0 || transport.fps >= SLOW_FPS) return null;
+    let slowest: { name: string; ms: number; p5: boolean } | null = null;
+    for (const l of doc.layers) {
+      const ms = l.visible ? (snapshot.hosts.get(l.id)?.drawMs ?? 0) : 0;
+      if (ms > (slowest?.ms ?? 0)) slowest = { name: l.name, ms, p5: l.runtime === 'p5' && l.p5 !== 'q5' };
+    }
+    return paceNote(transport.fps, slowest);
+  })();
+
   const deletingLayer = doc.layers.find(l => l.id === deleting) ?? null;
   const { sizes } = layout;
   const vars = { '--left': `${sizes.left}px`, '--right': `${sizes.right}px`, '--bottom': `${sizes.bottom}px` } as CSSProperties;
   const frame = transport.frame;
-  const bottomTabs = (
-    <Tabs
-      label="Bottom panel"
-      items={[
-        { value: 'code', label: 'Code' },
-        { value: 'timeline', label: doc.tracks.length ? `Timeline (${doc.tracks.length})` : 'Timeline' },
-      ]}
-      value={bottomTab}
-      onChange={setBottomTab}
-    />
+  const trackCount = doc.tracks.length;
+  const bottomTabs = useMemo(
+    () => (
+      <Tabs
+        label="Bottom panel"
+        items={[
+          { value: 'code', label: 'Code' },
+          { value: 'timeline', label: trackCount ? `Timeline (${trackCount})` : 'Timeline' },
+        ]}
+        value={bottomTab}
+        onChange={setBottomTab}
+      />
+    ),
+    [bottomTab, trackCount],
   );
 
   return (
@@ -307,21 +344,18 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             layers={doc.layers}
             selectedId={doc.selectedId}
             statuses={statuses}
-            onSelect={id => dispatch({ type: 'select', id })}
-            onRename={(id, nm) => dispatch({ type: 'rename', id, name: nm })}
-            onMove={(id, to) => dispatch({ type: 'move', id, to })}
-            onToggle={(id, field) => {
-              const l = doc.layers.find(x => x.id === id);
-              if (l) dispatch({ type: 'set', id, patch: { [field]: !l[field] } });
-            }}
-            onRemove={askDelete}
-            onAdd={() => openAdd()}
+            onSelect={onSelectLayer}
+            onRename={onRenameLayer}
+            onMove={onMoveLayer}
+            onToggle={onToggleLayer}
+            onRemove={onRemoveLayer}
+            onAdd={onAddLayer}
           />
         ) : (
           <div />
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
-        <SketchViewport layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} onRestart={id => dispatch({ type: 'restart', id })} onNewLayer={() => openAdd()} />
+        <SketchViewport layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} />
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (
           <Inspector
@@ -349,9 +383,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           heading={bottomTabs}
           layer={selected}
           status={selected ? (statuses[selected.id] ?? null) : null}
-          onDraft={draft => selected && dispatch({ type: 'draft', id: selected.id, draft })}
-          onRun={() => selected && !selected.locked && dispatch({ type: 'run', id: selected.id })}
-          onRevert={() => selected && dispatch({ type: 'draft', id: selected.id, draft: selected.code })}
+          onDraft={onDraft}
+          onRun={onRunCode}
+          onRevert={onRevertCode}
         />
       ) : (
         <Panel label="Timeline">
@@ -375,18 +409,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         </Panel>
       )}
 
-      <footer className="flex h-6 min-w-0 items-center gap-4 border-t border-line-subtle px-3 text-caption text-fg-tertiary">
-        <SketchStatusLabel status={overall} className="shrink-0" />
-        <span className={note?.tone === 'error' ? 'min-w-0 truncate font-medium text-fg-primary' : 'min-w-0 truncate'} role="status" title={note?.text}>
-          {note?.text}
-        </span>
-        <span className="ms-auto shrink-0 tabular-nums">
-          Artboard {artboard.width} × {artboard.height}
-        </span>
-        <span className="shrink-0 tabular-nums">
-          {doc.layers.length} {doc.layers.length === 1 ? 'layer' : 'layers'}
-        </span>
-      </footer>
+      <StatusBar status={overall} pace={pace} note={note} artboard={artboard} layerCount={doc.layers.length} />
 
       <input
         ref={fileInput}

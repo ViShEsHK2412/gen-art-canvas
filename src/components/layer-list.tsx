@@ -1,5 +1,5 @@
 import { InlineField } from '@/design-system/components/inline-field';
-import { useState, type DragEvent, type KeyboardEvent } from 'react';
+import { memo, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { IconButton } from '@/design-system/components/button';
 import { EmptyState } from '@/design-system/components/feedback';
 import { List, ListRow, type DropEdge } from '@/design-system/components/list';
@@ -23,10 +23,13 @@ export interface LayerListProps {
 }
 
 /** Row meta: the runtime, with the p5 major version when it is not the current one. */
-const runtimeLabel = (l: Layer) => (l.runtime === 'canvas' ? 'canvas' : l.p5 === '1' ? 'p5 1' : 'p5');
+const runtimeLabel = (l: Layer) => (l.runtime === 'canvas' ? 'canvas' : l.runtime === 'pixi' ? 'pixi' : l.p5 === '1' ? 'p5 1' : l.p5 === 'q5' ? 'q5' : 'p5');
 
 /** The Layers panel. Drag, or Alt+Up and Alt+Down, to reorder; F2 or Enter renames; Delete removes. */
-export function LayerList({ layers, selectedId, statuses, onSelect, onRename, onMove, onToggle, onRemove, onAdd, className }: LayerListProps) {
+/** Memoized: playback and other panels' changes do not re-render the list. */
+export const LayerList = memo(LayerListView);
+
+function LayerListView({ layers, selectedId, statuses, onSelect, onRename, onMove, onToggle, onRemove, onAdd, className }: LayerListProps) {
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
   const [drag, setDrag] = useState<{ id: string; over: string | null; edge: DropEdge } | null>(null);
   // Polite note for actions the panel refused (Delete on a locked layer).
