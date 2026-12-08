@@ -634,6 +634,8 @@ A dialog (560px) with a 44px search field and a list of menu items with shortcut
 
 **Saving.** Every change autosaves in the browser (OPFS) and is restored on load. Save writes a project folder (`project.json` and `sketches/*.js`, readable and diffable); browsers without folder access download one `.gac.json` file. Undo and redo cover every document change; continuous gestures (a slider drag, a key drag) are one step; selection and unrun code drafts are not steps.
 
+**Export.** Export never records the screen. It starts fresh copies of every visible layer's sketch, steps them on the same fixed clock with the same seeds and keyframes, composites them with the preview's blend modes (2D canvas compositing, the same formulas Pixi uses) and encodes each frame: MP4 (H.264) and WebM (VP9) through WebCodecs and mediabunny, GIF through gifenc, PNG through the canvas. A frame in the file is byte-identical to that frame of the sketch. Larger sizes (2×, 4×) render the sketches themselves at that pixel density, so lines stay sharp instead of being upscaled. Frame rates divide 60 (video 60 or 30, GIF 20 or 10), so every exported frame is a real document frame. Video streams straight into the chosen file, so long exports do not have to fit in memory; a cancelled or failed export removes its unfinished file. The preview pauses while an export runs.
+
 **Destructive actions.** Prefer undo: delete, archive and move act at once and offer "Undo" in a toast. Confirm only when it cannot be undone, affects other layers, or removes many things; the dialog names the object and the consequence.
 
 **Empty project.** The canvas shows the artboard; the Layers panel shows the empty state with "New sketch" as the one primary action.

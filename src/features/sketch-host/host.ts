@@ -20,6 +20,8 @@ export interface SketchHostOptions {
   paramsAt?: (frame: number) => ParamValues | null;
   /** After each picture: lets the transport bring a layer the rest of the way to a seek target. */
   onFrame?: () => void;
+  /** Pixels per canvas unit (export at 2× or 4×). Default 1. */
+  density?: number;
 }
 
 /**
@@ -75,7 +77,7 @@ export class SketchHost implements FrameSource {
     this.arm(this.opts.bootMs ?? 10_000, 'setup');
     const { runtime, libraryUrl, code, params, seed, frameMs } = this.opts;
     // Frame 0 uses the animated values when there are any, so setup() sees what the timeline shows.
-    this.send({ type: 'init', runtime, libraryUrl, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs });
+    this.send({ type: 'init', runtime, libraryUrl, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs, density: this.opts.density });
   }
 
   /** Step toward `target`, at most `maxFrames` in one go. No-op while a frame is in flight. */

@@ -4,6 +4,8 @@ import { cn } from '../cn';
 export interface SelectOption<V extends string> {
   value: V;
   label: string;
+  /** Shown but not choosable, for an option that does not apply right now. */
+  disabled?: boolean;
 }
 
 export interface SelectProps<V extends string> {
@@ -27,7 +29,7 @@ export function Select<V extends string>({ label, hideLabel, options, value, onC
       </label>
       <select id={id} className="select" value={value} disabled={disabled} onChange={e => onChange(e.target.value as V)}>
         {options.map(o => (
-          <option key={o.value} value={o.value}>
+          <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.label}
           </option>
         ))}

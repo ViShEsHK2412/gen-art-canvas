@@ -837,8 +837,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
    Progress, spinner, skeleton
    ========================================================================= */
 .progress { position: relative; height: 2px; background: var(--color-line-subtle); overflow: hidden; }
-.progress__bar { position: absolute; inset: 0 auto 0 0; width: calc(var(--value, 0) * 100%); background: var(--color-fg-primary); transition: width var(--duration-move) var(--ease-out); }
-.progress[data-indeterminate] .progress__bar { width: 30%; animation: indeterminate 1.2s var(--ease-in-out) infinite; }
+.progress__bar { position: absolute; inset: 0; background: var(--color-fg-primary); transform-origin: left; transform: scaleX(var(--value, 0)); transition: transform var(--duration-move) var(--ease-out); }
+.progress[data-indeterminate] .progress__bar { transform: none; inset: 0 auto 0 0; width: 30%; animation: indeterminate 1.2s var(--ease-in-out) infinite; }
 
 .spinner {
   display: inline-block;

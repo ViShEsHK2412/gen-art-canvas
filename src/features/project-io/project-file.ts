@@ -1,4 +1,5 @@
 // The project format: what is saved, and how it becomes a document again. Pure: no browser APIs.
+import { slug } from '@/lib/text';
 import { DEFAULT_DURATION, emptyDocument, MAX_DURATION, type Artboard, type BlendMode, type DocumentState, type Layer } from '@/lib/document';
 import type { Ease, Key, Track } from '@/lib/animation';
 import { analyzeSketch, mergeValues, type ParamValues } from '@/lib/params';
@@ -34,15 +35,6 @@ export interface ProjectFile {
   layers: SavedLayer[];
   tracks: Track[];
 }
-
-const slug = (s: string) =>
-  s
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 40) || 'sketch';
 
 /** File name for a layer's code: readable, unique, stable for the layer. */
 export function sketchPath(layer: Pick<Layer, 'id' | 'name'>): string {
