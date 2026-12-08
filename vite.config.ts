@@ -4,7 +4,9 @@ import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 
-const p5Version = (JSON.parse(readFileSync('node_modules/p5/package.json', 'utf8')) as { version: string }).version;
+const versionOf = (dir: string) => (JSON.parse(readFileSync(`node_modules/${dir}/package.json`, 'utf8')) as { version: string }).version;
+const p5Version = versionOf('p5');
+const p5V1Version = versionOf('p5-v1');
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -14,5 +16,5 @@ export default defineConfig({
   worker: { format: 'iife' },
   server: { port: 5173, strictPort: true },
   // The vendored p5 lives at /vendor/p5@<version>/ (scripts/vendor.mjs); its version comes from node_modules.
-  define: { __P5_VERSION__: JSON.stringify(p5Version) },
+  define: { __P5_VERSION__: JSON.stringify(p5Version), __P5_V1_VERSION__: JSON.stringify(p5V1Version) },
 });

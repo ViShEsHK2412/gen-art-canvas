@@ -1,11 +1,19 @@
 # Design system index
 
-Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fails when a file is missing here or a line points at a file that is gone. Specs live in `DESIGN.md` §6.
+Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fails when a file is missing here or a line points at a file that is gone. Specs live in `DESIGN.md` §6. Import each primitive from its own file, never through a barrel.
 
 - Button: runs an action; also IconButton. `@/design-system/components/button`
+- CodeEditor: CodeMirror 6, themed, Ctrl+Enter runs, read-only for locked layers. `@/design-system/components/code-editor`
+- Dialog: native dialog with showModal, required title. `@/design-system/components/dialog`
 - Feedback: Status, Badge, Spinner, Message, EmptyState, Kbd. `@/design-system/components/feedback`
+- Fields: Switch, ColorField, TextField, TextArea. `@/design-system/components/fields`
 - Icon: a Lucide icon from the sprite, named by job. `@/design-system/components/icon`
+- List: single-select listbox and ListRow. `@/design-system/components/list`
+- NumberField: scrubbable number with letter handle. `@/design-system/components/number-field`
 - Panel: docked panel with header, title, actions and body. `@/design-system/components/panel`
+- ParamSlider: filled-bar parameter slider. `@/design-system/components/param-slider`
+- Section: collapsible inspector section and PropertyRow. `@/design-system/components/section`
 - Select: a native select with a required label. `@/design-system/components/select`
+- Splitter: resizable seam between panels (drag, collapse, double-click reset, keyboard). `@/design-system/components/splitter`
 - Tabs: APG tabs and TabPanel. `@/design-system/components/tabs`
 - Toolbar: toolbar, separator, spacer and Tool. `@/design-system/components/toolbar`

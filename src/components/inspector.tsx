@@ -1,0 +1,163 @@
+import { useId } from 'react';
+import { Button, IconButton } from '@/design-system/components/button';
+import { EmptyState } from '@/design-system/components/feedback';
+import { ColorField, Switch, TextField } from '@/design-system/components/fields';
+import { NumberField } from '@/design-system/components/number-field';
+import { Panel, PanelBody, PanelHeader, PanelTitle } from '@/design-system/components/panel';
+import { ParamSlider } from '@/design-system/components/param-slider';
+import { PropertyRow, Section } from '@/design-system/components/section';
+import { Select } from '@/design-system/components/select';
+import { BLEND_MODES, type BlendMode, type Layer } from '@/lib/document';
+import type { ParamSpec, ParamValue } from '@/lib/params';
+import type { P5Major } from '@/lib/presets';
+
+/** Version labels for the p5 choice, injected at build time. */
+const P5_LABELS: Record<P5Major, string> = { '2': __P5_VERSION__, '1': __P5_V1_VERSION__ };
+
+export interface InspectorProps {
+  layer: Layer | null;
+  onParam: (key: string, value: ParamValue) => void;
+  onSet: (patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5'>>) => void;
+  onResetParams: () => void;
+  onNewSeed: () => void;
+  onDelete: () => void;
+  className?: string;
+}
+
+const MAX_SEED = 999_999_999;
+
+/** The selected layer's settings and the parameters its code declares. */
+export function Inspector({ layer, onParam, onSet, onResetParams, onNewSeed, onDelete, className }: InspectorProps) {
+  return (
+    <Panel label="Inspector" className={className}>
+      <PanelHeader>
+        <PanelTitle>Inspector</PanelTitle>
+      </PanelHeader>
+      <PanelBody>
+        {!layer ? (
+          <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>
+        ) : (
+          <LayerSettings key={layer.id} layer={layer} onParam={onParam} onSet={onSet} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} />
+        )}
+      </PanelBody>
+    </Panel>
+  );
+}
+
+function LayerSettings({ layer, onParam, onSet, onResetParams, onNewSeed, onDelete }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
+  const id = useId();
+  const locked = layer.locked;
+  const changed = layer.params.some(p => layer.values[p.key] !== p.value);
+  return (
+    <>
+      {locked && <p className="border-b border-line-subtle px-3 py-2 text-caption text-fg-tertiary">{layer.name} is locked. Unlock it to change its settings.</p>}
+      <Section title="Layer">
+        <PropertyRow label="Visible">
+          <Switch label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
+        </PropertyRow>
+        <PropertyRow label="Locked">
+          <Switch label="Locked" hideLabel checked={layer.locked} onChange={v => onSet({ locked: v })} />
+        </PropertyRow>
+        <PropertyRow label="Opacity" htmlFor={`${id}-opacity`}>
+          <ParamSlider id={`${id}-opacity`} label="Opacity" value={Math.round(layer.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={locked} onChange={v => onSet({ opacity: v / 100 })} />
+        </PropertyRow>
+        <PropertyRow label="Blend">
+          <Select label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
+        </PropertyRow>
+        {layer.runtime === 'p5' && (
+          <PropertyRow label="Library">
+            <Select
+              label="p5 version"
+              hideLabel
+              options={[
+                { value: '2', label: `p5 ${P5_LABELS['2']}` },
+                { value: '1', label: `p5 ${P5_LABELS['1']}` },
+              ]}
+              value={layer.p5}
+              disabled={locked}
+              onChange={(v: P5Major) => onSet({ p5: v })}
+            />
+          </PropertyRow>
+        )}
+        <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
+          <div className="flex gap-1">
+            <NumberField id={`${id}-seed`} className="flex-1" label="Seed" letter="#" plain value={layer.seed} step={1} min={0} max={MAX_SEED} disabled={locked} onChange={v => onSet({ seed: v })} />
+            <IconButton size="sm" icon="seed" label="New seed" disabled={locked} onClick={onNewSeed} />
+          </div>
+        </PropertyRow>
+      </Section>
+      <Section
+        title="Parameters"
+        action={
+          changed && !locked ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={e => {
+                e.preventDefault(); // inside <summary>: do not toggle the section
+                onResetParams();
+              }}
+            >
+              Reset
+            </Button>
+          ) : undefined
+        }
+      >
+        {layer.params.length === 0 ? (
+          <p className="text-caption text-fg-tertiary">
+            This sketch has no parameters. Add <code className="text-fg-secondary">export const params = {'{ size: 200 }'}</code> to its code to get a slider.
+          </p>
+        ) : (
+          layer.params.map(spec => <ParamControl key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={layer.values[spec.key] ?? spec.value} disabled={locked} onChange={v => onParam(spec.key, v)} />)
+        )}
+      </Section>
+      <div className="p-3">
+        <Button variant="ghost" size="sm" icon="delete" disabled={locked} onClick={onDelete}>
+          Delete layer
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function ParamControl({ id, spec, value, disabled, onChange }: { id: string; spec: ParamSpec; value: ParamValue; disabled: boolean; onChange: (v: ParamValue) => void }) {
+  switch (spec.kind) {
+    case 'number': {
+      const v = typeof value === 'number' ? value : spec.value;
+      const ranged = spec.min !== undefined && spec.max !== undefined && spec.max > spec.min;
+      return (
+        <PropertyRow label={spec.label} htmlFor={id}>
+          {ranged ? (
+            <ParamSlider id={id} label={spec.label} value={v} min={spec.min!} max={spec.max!} step={spec.step} disabled={disabled} onChange={onChange} />
+          ) : (
+            <NumberField id={id} label={spec.label} letter={[...spec.label][0]?.toUpperCase() ?? '#'} value={v} step={spec.step} min={spec.min} max={spec.max} disabled={disabled || (spec.min !== undefined && spec.min === spec.max)} onChange={onChange} />
+          )}
+        </PropertyRow>
+      );
+    }
+    case 'boolean':
+      return (
+        <PropertyRow label={spec.label}>
+          <Switch label={spec.label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
+        </PropertyRow>
+      );
+    case 'color':
+      return (
+        <PropertyRow label={spec.label}>
+          <ColorField label={spec.label} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
+        </PropertyRow>
+      );
+    case 'select':
+      return (
+        <PropertyRow label={spec.label}>
+          <Select label={spec.label} hideLabel options={spec.options.map(o => ({ value: o, label: o }))} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
+        </PropertyRow>
+      );
+    case 'text':
+      return (
+        <PropertyRow label={spec.label}>
+          <TextField label={spec.label} hideLabel value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
+        </PropertyRow>
+      );
+  }
+}

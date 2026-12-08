@@ -2,17 +2,38 @@
 
 export type SketchPhase = 'load' | 'setup' | 'draw';
 
-/** Every state a running sketch can be in. The UI renders exactly these. */
+export type SketchProblem =
+  | { kind: 'error'; phase: SketchPhase; name: string; message: string; line?: number; column?: number }
+  | { kind: 'hung'; phase: 'setup' | 'draw'; afterMs: number };
+
+/** One layer's sketch, as its host sees it. */
+export type HostStatus = { kind: 'booting' } | { kind: 'ready' } | SketchProblem;
+
+/** The shared clock. */
+export interface TransportState {
+  playing: boolean;
+  /** The frame every in-step layer has reached. */
+  frame: number;
+  /** Frames advanced in the last second. */
+  fps: number;
+}
+
+/** What the UI shows for a layer: the host's status, with `ready` split by the transport into paused or running. */
 export type SketchStatus =
   | { kind: 'empty' }
   | { kind: 'booting' }
   | { kind: 'running'; fps: number }
   | { kind: 'paused' }
-  | { kind: 'error'; phase: SketchPhase; name: string; message: string; line?: number; column?: number }
-  | { kind: 'hung'; phase: 'setup' | 'draw'; afterMs: number };
+  | SketchProblem;
+
+export function sketchStatus(host: HostStatus | null, transport: TransportState): SketchStatus {
+  if (!host) return { kind: 'empty' };
+  if (host.kind !== 'ready') return host;
+  return transport.playing ? { kind: 'running', fps: transport.fps } : { kind: 'paused' };
+}
 
 export interface FrameInfo {
-  /** Our frame index: how many frames the host has advanced. */
+  /** Frames advanced. */
   frame: number;
   /** Document time in ms. */
   timeMs: number;

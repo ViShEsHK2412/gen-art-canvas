@@ -142,7 +142,12 @@
   padding: 0 var(--space-2);
   background: var(--color-surface-base);
   border-bottom: var(--border-width-hairline) solid var(--color-line-subtle);
+  /* A narrow window scrolls the toolbar sideways instead of widening the whole page. */
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.toolbar > * { flex-shrink: 0; }
 .toolbar__group { display: flex; align-items: center; gap: var(--space-1); }
 .toolbar__sep { width: 1px; height: 16px; background: var(--color-line-subtle); margin: 0 var(--space-2); }
 .toolbar__spacer { flex: 1; }
@@ -245,6 +250,7 @@
   color: var(--color-fg-disabled);
 }
 .input[readonly] { background: transparent; border-color: var(--color-line-subtle); }
+.textarea--code { font-feature-settings: var(--font-features-code); font-variant-numeric: tabular-nums slashed-zero; white-space: pre; overflow-wrap: normal; }
 textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); padding: var(--space-3) var(--space-4); line-height: var(--font-leading-normal); resize: vertical; }
 
 /* Search: leading icon inside the box */
@@ -486,6 +492,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   outline: var(--border-width-hairline) solid var(--color-overlay-image-outline);
   outline-offset: -1px;
 }
+.color-field[aria-disabled="true"] { background: transparent; border-style: dashed; border-color: var(--color-line-subtle); }
+.color-field[aria-disabled="true"] .color-field__hex { color: var(--color-fg-disabled); }
 .color-field__hex { flex: 1; min-width: 0; font-variant-numeric: tabular-nums slashed-zero; font-size: var(--font-size-ui); text-transform: uppercase; }
 .color-field__alpha { color: var(--color-fg-tertiary); font-variant-numeric: tabular-nums; font-size: var(--font-size-ui); }
 
@@ -523,6 +531,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
    Panel, section, inspector property row
    ========================================================================= */
 .panel {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-width: var(--size-panel-min);
@@ -581,7 +590,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 /* =========================================================================
    Tree row (layers)
    ========================================================================= */
-.tree { display: grid; padding: var(--space-2) 0; }
+.tree { display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--space-2) 0; }
 .row {
   --depth: 0;
   position: relative;
@@ -765,6 +774,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
    Dialog (native <dialog> with showModal)
    ========================================================================= */
 .dialog {
+  /* Centred in the top layer. Stated here because CSS resets (Tailwind preflight) zero every margin. */
+  margin: auto;
   width: min(var(--size-dialog-sm), calc(100vw - var(--space-8)));
   max-height: calc(100dvh - var(--space-9));
   padding: 0;
@@ -998,14 +1009,23 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 /* =========================================================================
    Splitter (panel resize)
    ========================================================================= */
-.splitter { position: relative; flex: none; background: var(--color-line-subtle); }
+.splitter { position: relative; z-index: var(--z-panel); flex: none; background: var(--color-line-subtle); touch-action: none; }
 .splitter[aria-orientation="vertical"] { width: 1px; cursor: col-resize; }
 .splitter[aria-orientation="horizontal"] { height: 1px; cursor: row-resize; }
-.splitter::before { content: ""; position: absolute; inset: -3px; }
+/* A 9px grab area around the 1px seam; the seam itself thickens to 3px while hovered or dragged. */
+.splitter::before { content: ""; position: absolute; }
+.splitter[aria-orientation="vertical"]::before { inset: 0 -4px; }
+.splitter[aria-orientation="horizontal"]::before { inset: -4px 0; }
+.splitter::after { content: ""; position: absolute; inset: 0; background: transparent; transition: background-color var(--duration-micro) var(--ease-hover); }
+.splitter[aria-orientation="vertical"]::after { inset: 0 -1px; }
+.splitter[aria-orientation="horizontal"]::after { inset: -1px 0; }
 @media (hover: hover) {
-  .splitter:hover { background: var(--color-line-strong); }
+  .splitter:hover::after { background: var(--color-line-strong); }
 }
-.splitter[data-dragging] { background: var(--color-line-selected); }
+.splitter[data-dragging]::after { background: var(--color-line-selected); }
+.splitter:focus-visible { outline-offset: 0; }
+/* While a splitter is dragged nothing gets text-selected. Pointer capture keeps its cursor on the whole page. */
+html[data-resizing] * { user-select: none; }
 
 /* =========================================================================
    Command palette

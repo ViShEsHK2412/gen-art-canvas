@@ -4,9 +4,14 @@
 import { copyFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-const GUESTS = [{ name: 'p5', files: ['lib/p5.min.js', 'license.txt'] }];
-for (const { name, files } of GUESTS) {
-  const dir = join('node_modules', name);
+// `dir` is the folder in node_modules; `name` is what the files are served as. p5 1.x is installed
+// under the alias p5-v1 so both major versions can be offered (many OpenProcessing sketches use 1.x).
+const GUESTS = [
+  { dir: 'p5', name: 'p5', files: ['lib/p5.min.js', 'license.txt'] },
+  { dir: 'p5-v1', name: 'p5', files: ['lib/p5.min.js', 'license.txt'] },
+];
+for (const { dir: pkg, name, files } of GUESTS) {
+  const dir = join('node_modules', pkg);
   const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   const out = join('public', 'vendor', `${name}@${version}`);
   mkdirSync(out, { recursive: true });
