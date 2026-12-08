@@ -8,7 +8,9 @@ import { Transport } from './transport';
 export const P5_VERSIONS = { '2': __P5_VERSION__, '1': __P5_V1_VERSION__ } as const;
 export const P5_VERSION = P5_VERSIONS['2'];
 export const p5Url = (major: '1' | '2') => `/vendor/p5@${P5_VERSIONS[major]}/p5.min.js`;
-export const FPS = 60;
+import { FPS } from '@/lib/sketch-types';
+
+export { FPS };
 
 interface Entry {
   host: SketchHost;

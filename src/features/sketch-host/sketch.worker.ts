@@ -175,8 +175,26 @@ function sketchGlobal(name: string): unknown {
 }
 let userDraw: ((a: object) => void) | null = null;
 
+/** Pixels per canvas unit. Above 1, sketches draw in their own units and come out sharper. */
+let density = 1;
+/** The canvas runtime's size in the sketch's own units. */
+let logical = { width: 0, height: 0 };
+
 function drawCanvas() {
-  userDraw!({ ctx: ctx2d, t: T / 1000, frame, width: cv!.width, height: cv!.height, params });
+  userDraw!({ ctx: ctx2d, t: T / 1000, frame, width: logical.width, height: logical.height, params });
+}
+
+/** Scales a 2D context by `d` so a sketch keeps drawing in its own units, even when it resets the transform. */
+function scaleContext(ctx: OffscreenCanvasRenderingContext2D, d: number) {
+  if (d === 1) return;
+  const set = ctx.setTransform.bind(ctx) as (...a: number[]) => void;
+  ctx.setTransform = ((...a: unknown[]) => {
+    if (a.length >= 6) return set(...(a.slice(0, 6) as number[]).map(v => v * d));
+    const m = (a[0] ?? {}) as DOMMatrix2DInit;
+    return set((m.a ?? 1) * d, (m.b ?? 0) * d, (m.c ?? 0) * d, (m.d ?? 1) * d, (m.e ?? 0) * d, (m.f ?? 0) * d);
+  }) as typeof ctx.setTransform;
+  ctx.resetTransform = () => set(d, 0, 0, d, 0, 0);
+  set(d, 0, 0, d, 0, 0);
 }
 
 async function initP5(libraryUrl: string) {
@@ -252,8 +270,10 @@ function startCanvas() {
     fail('load', new Error(`size must be two whole numbers from 1 to 16384, such as [1080, 1080]. It is [${size.join(', ')}].`));
     return;
   }
-  cv = deterministicCanvas(w, h);
+  logical = { width: w, height: h };
+  cv = deterministicCanvas(Math.min(16384, w * density), Math.min(16384, h * density));
   ctx2d = cv.getContext('2d');
+  if (ctx2d) scaleContext(ctx2d, density);
   try {
     if (typeof setup === 'function') setup({ ctx: ctx2d, width: w, height: h, params });
     drawCanvas();
@@ -266,6 +286,9 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   frameMs = m.frameMs;
   rngState = m.seed | 0;
   runtime = m.runtime;
+  // p5 takes its pixel density from devicePixelRatio when it starts, so set it before the library loads.
+  density = Math.max(1, Math.min(8, Math.round(m.density ?? 1)));
+  g.devicePixelRatio = density;
   setParams(m.params);
   if (runtime === 'p5' && !(await initP5(m.libraryUrl))) return;
   try {

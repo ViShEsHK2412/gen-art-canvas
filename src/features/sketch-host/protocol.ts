@@ -15,6 +15,8 @@ export interface InitMessage {
   seed: number;
   /** Document time step per frame, in ms. Fixed, so runs are deterministic. */
   frameMs: number;
+  /** Pixels per canvas unit: 2 renders a 1080 sketch at 2160 for export. Default 1. */
+  density?: number;
 }
 
 export interface StepMessage {

@@ -3,6 +3,7 @@
 import { CodePanelPage, InspectorPage, LayerListPage, ViewportLayersPage } from './phase1-pages';
 import { AddLayerDialogPage, LayoutPage } from './phase1b-pages';
 import { DriverPage, ProjectBarPage, TimelinePage } from './phase2-pages';
+import { ExportDialogPage } from './phase3-pages';
 import { SketchViewportStates } from './sketch-viewport/page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
@@ -16,6 +17,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/timeline': () => <TimelinePage />,
   'states/project-bar': () => <ProjectBarPage />,
   'states/keyframe-diamonds': () => <DriverPage />,
+  'states/export-dialog': () => <ExportDialogPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

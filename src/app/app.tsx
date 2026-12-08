@@ -19,6 +19,8 @@ import { createDocumentStore, emptyDocument, layerFromPreset, randomSeed, useDoc
 import { PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
 import { FPS, P5_VERSION, useHostPool } from '@/features/sketch-host/host-pool';
+import { renderFrames } from '@/features/sketch-host/render-frames';
+import { ExportDialog } from '@/features/export/export-dialog';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
 import { SketchViewport, type ViewLayer } from '@/features/viewport/sketch-viewport';
@@ -75,6 +77,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const [dialog, setDialog] = useState<{ key: number; code?: string }>({ key: 0 });
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>('code');
 
   // ---- project: name, folder, saved state, autosave ------------------------------------------
@@ -191,9 +194,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   };
 
   // ---- keyboard: Space, undo/redo, save/open ---------------------------------------------------
-  const actions = useRef({ toggle, save, open });
+  const actions = useRef({ toggle, save, open, exportOpen: () => {} });
   useEffect(() => {
-    actions.current = { toggle, save, open };
+    actions.current = { toggle, save, open, exportOpen: () => doc.layers.length > 0 && setExporting(true) };
   });
   useEffect(() => {
     const typing = (t: Element | null) => !!t?.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
@@ -206,6 +209,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       if (mod && k === 's') {
         e.preventDefault();
         void a.save(e.shiftKey);
+      } else if (mod && e.shiftKey && k === 'e') {
+        e.preventDefault();
+        a.exportOpen();
       } else if (mod && k === 'o') {
         e.preventDefault();
         void a.open();
@@ -260,6 +266,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_var(--bottom)_auto] overflow-hidden bg-surface-base text-fg-primary" style={vars}>
       <Toolbar label="Project">
         <ProjectBar name={name} folder={folderName} dirty={dirty} canUseFolders={canUseFolders()} onRename={setName} onNew={newProject} onOpen={() => void open()} onSave={() => void save(false)} onSaveAs={() => void save(true)} />
+        <Button variant="ghost" size="sm" icon="export" onClick={() => setExporting(true)} disabled={doc.layers.length === 0} title="Export a video, GIF or image (Ctrl+Shift+E)">
+          Export
+        </Button>
         <ToolbarSeparator />
         <IconButton variant="ghost" icon="undo" label="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={store.undo} />
         <IconButton variant="ghost" icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={store.redo} />
@@ -391,6 +400,16 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           e.target.value = '';
           if (f) void openProjectFile(f).then(r => loaded(r, f.name), err => report(err, 'Opening'));
         }}
+      />
+      <ExportDialog
+        open={exporting}
+        onClose={() => setExporting(false)}
+        doc={doc}
+        render={renderFrames}
+        artboard={artboard}
+        frame={frame}
+        projectName={name}
+        onBusy={busy => busy && pool.transport.pause()}
       />
       <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} onClose={() => setAdding(false)} onAdd={preset => dispatch({ type: 'add', preset })} />
       <DeleteLayerDialog

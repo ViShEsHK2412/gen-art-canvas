@@ -39,6 +39,8 @@
     "@codemirror/view": "6.44.2",
     "@lezer/highlight": "1.2.5",
     "acorn": "8.19.0",
+    "gifenc": "^1.0.3",
+    "mediabunny": "^1.66.5",
     "p5": "2.4.0",
     "p5-v1": "npm:p5@1.11.13",
     "pixi.js": "8.23.0",

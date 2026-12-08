@@ -26,6 +26,26 @@ export function Badge({ tone = 'neutral', icon, children, className }: { tone?: 
   );
 }
 
+/** A determinate progress bar with a required label. Leave `value` out while the amount is unknown. */
+export function Progress({ label, value, className }: { label: string; value?: number; className?: string }) {
+  const known = value !== undefined;
+  const v = known ? Math.max(0, Math.min(1, value)) : 0;
+  return (
+    <div
+      className={cn('progress', className)}
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={known ? 0 : undefined}
+      aria-valuemax={known ? 100 : undefined}
+      aria-valuenow={known ? Math.round(v * 100) : undefined}
+      data-indeterminate={known ? undefined : ''}
+      style={{ '--value': v } as React.CSSProperties}
+    >
+      <span className="progress__bar" />
+    </div>
+  );
+}
+
 export function Spinner({ label, className }: { label: string; className?: string }) {
   return <span className={cn('spinner', className)} role="status" aria-label={label} />;
 }

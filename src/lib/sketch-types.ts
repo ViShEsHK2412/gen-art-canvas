@@ -51,3 +51,6 @@ export interface FrameSource {
 export interface TickSource {
   onTick(fn: (info: FrameInfo) => void): () => void;
 }
+
+/** The document's fixed frame rate: every layer steps 1/60 s per frame. */
+export const FPS = 60;
