@@ -122,9 +122,24 @@ function report(phase: 'load' | 'setup' | 'draw', err: unknown) {
 // ---- 4. Lifecycle ------------------------------------------------------------------------------
 let frameMs = 1000 / 60;
 let failed = false;
+let runtime: 'p5' | 'canvas' = 'p5';
+let frame = 0;
+// The sketch reads this object; host updates are applied in place so references in the sketch stay live.
+const params: Record<string, unknown> = {};
+g.params = params;
 
-function canvas(): OffscreenCanvas | undefined {
-  return g.p5?.instance?.canvas ?? g._renderer?.canvas;
+// Canvas runtime state.
+let cv: OffscreenCanvas | null = null;
+let ctx2d: OffscreenCanvasRenderingContext2D | null = null;
+
+function canvas(): OffscreenCanvas | null {
+  if (runtime === 'canvas') return cv;
+  return g.p5?.instance?.canvas ?? g._renderer?.canvas ?? null;
+}
+
+function fail(phase: 'load' | 'setup' | 'draw', err: unknown) {
+  failed = true;
+  report(phase, err);
 }
 
 async function sendFrame() {
@@ -132,33 +147,51 @@ async function sendFrame() {
   if (!c) return;
   // createImageBitmap copies; transferToImageBitmap would clear a canvas that sketches accumulate on.
   const bitmap = await createImageBitmap(c);
-  const inst = g.p5?.instance;
-  post({ type: 'frame', bitmap, frameCount: inst?.frameCount ?? 0, millis: Math.round(inst?.millis?.() ?? T), width: c.width, height: c.height }, [bitmap]);
+  post({ type: 'frame', bitmap, width: c.width, height: c.height }, [bitmap]);
 }
 
-async function init(m: Extract<HostToWorker, { type: 'init' }>) {
-  frameMs = m.frameMs;
-  rngState = m.seed | 0;
+function setParams(values: Record<string, unknown>) {
+  for (const k of Object.keys(params)) if (!(k in values)) delete params[k];
+  Object.assign(params, values);
+}
+
+// A sketch's top-level `const size` or `const draw = () => {}` lives in the global lexical scope, not on
+// the global object, so read names the way the sketch itself would see them.
+function sketchGlobal(name: string): unknown {
+  // oxlint-disable-next-line no-eval
+  return (0, eval)(`typeof ${name} !== 'undefined' ? ${name} : undefined`);
+}
+let userDraw: ((a: object) => void) | null = null;
+
+function drawCanvas() {
+  userDraw!({ ctx: ctx2d, t: T / 1000, frame, width: cv!.width, height: cv!.height, params });
+}
+
+async function initP5(libraryUrl: string) {
   try {
-    importScripts(m.libraryUrl);
+    importScripts(libraryUrl);
   } catch (err) {
-    failed = true;
-    report('load', new Error(`Could not load ${m.libraryUrl.split('/').slice(-2).join('/')}. ${err instanceof Error ? err.message : ''}`.trim()));
-    return;
+    fail('load', new Error(`Could not load ${libraryUrl.split('/').slice(-2).join('/')}. ${err instanceof Error ? err.message : ''}`.trim()));
+    return false;
   }
-  try {
-    // Indirect eval: sloppy, global scope, so `function setup()` becomes a global the way p5 expects.
-    // It runs only inside this worker, never in the app.
-    // oxlint-disable-next-line no-eval
-    (0, eval)(`${m.code}\n//# sourceURL=${SOURCE}`);
-  } catch (err) {
-    failed = true;
-    report('load', err);
-    return;
+  // Compatibility: older p5 ignored extra createCanvas arguments, and golfed sketches rely on it
+  // (createCanvas(W, W, WEBGL, Z = stroke)). Newer p5 treats a 4th argument as a canvas to draw into
+  // and crashes; drop it unless it really is a canvas.
+  const proto = g.p5?.prototype;
+  const original = proto?.createCanvas;
+  if (typeof original === 'function') {
+    proto.createCanvas = function createCanvas(this: unknown, ...args: unknown[]) {
+      const fourth = args[3] as { getContext?: unknown } | undefined;
+      if (args.length > 3 && typeof fourth?.getContext !== 'function') args.length = 3;
+      return original.apply(this, args);
+    };
   }
+  return true;
+}
+
+async function startP5() {
   if (typeof g.setup !== 'function' && typeof g.draw !== 'function') {
-    failed = true;
-    report('load', new Error('No setup() or draw() found. A p5 sketch defines at least one of them.'));
+    fail('load', new Error('No setup() or draw() found. A p5 sketch defines at least one of them.'));
     return;
   }
   const userSetup = g.setup;
@@ -169,55 +202,106 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
         else g.createCanvas(400, 400);
         g.noLoop();
       } catch (err) {
-        failed = true;
-        report('setup', err);
+        fail('setup', err);
       }
       resolve();
     };
     try {
       new g.p5(); // global mode
     } catch (err) {
-      failed = true;
-      report('setup', err);
+      fail('setup', err);
       resolve();
     }
   });
   if (failed) return;
-  // Let p5 finish the first draw it schedules after setup.
-  await new Promise(r => setTimeout(r, 0));
+  await new Promise(r => setTimeout(r, 0)); // let p5 finish the first draw it schedules after setup
+}
+
+function startCanvas() {
+  const draw = sketchGlobal('draw');
+  const setup = sketchGlobal('setup');
+  const sizeValue = sketchGlobal('size');
+  if (typeof draw !== 'function') {
+    fail('load', new Error('No draw() found. A canvas sketch exports draw({ ctx, t, width, height, params }).'));
+    return;
+  }
+  userDraw = draw as (a: object) => void;
+  const size = Array.isArray(sizeValue) ? sizeValue : [1080, 1080];
+  const w = Math.round(Number(size[0]));
+  const h = Math.round(Number(size[1]));
+  if (!(w >= 1 && h >= 1 && w <= 16384 && h <= 16384)) {
+    fail('load', new Error(`size must be two whole numbers from 1 to 16384, such as [1080, 1080]. It is [${size.join(', ')}].`));
+    return;
+  }
+  cv = new OffscreenCanvas(w, h);
+  ctx2d = cv.getContext('2d');
+  try {
+    if (typeof setup === 'function') setup({ ctx: ctx2d, width: w, height: h, params });
+    drawCanvas();
+  } catch (err) {
+    fail(typeof setup === 'function' ? 'setup' : 'draw', err);
+  }
+}
+
+async function init(m: Extract<HostToWorker, { type: 'init' }>) {
+  frameMs = m.frameMs;
+  rngState = m.seed | 0;
+  runtime = m.runtime;
+  setParams(m.params);
+  if (runtime === 'p5' && !(await initP5(m.libraryUrl))) return;
+  try {
+    // Indirect eval: sloppy, global scope, so `function setup()` becomes a global the way p5 expects.
+    // It runs only inside this worker, never in the app.
+    // oxlint-disable-next-line no-eval
+    (0, eval)(`${m.code}\n//# sourceURL=${SOURCE}`);
+  } catch (err) {
+    fail('load', err);
+    return;
+  }
+  if (runtime === 'p5') await startP5();
+  else startCanvas();
+  if (failed) return;
   const c = canvas();
   post({ type: 'ready', width: c?.width ?? 0, height: c?.height ?? 0 });
   await sendFrame();
 }
 
-async function step(frames: number) {
-  if (failed) return;
-  const inst = g.p5?.instance;
-  if (!inst) return;
+async function advance(frames: number, moveTime: boolean) {
   try {
     for (let i = 0; i < frames; i++) {
-      T += frameMs;
-      await inst.redraw();
+      if (moveTime) {
+        T += frameMs;
+        frame += 1;
+      }
+      if (runtime === 'p5') await g.p5?.instance?.redraw();
+      else drawCanvas();
     }
   } catch (err) {
-    failed = true;
-    report('draw', err);
+    fail('draw', err);
     return;
   }
   await sendFrame();
 }
 
+// Messages are handled one at a time, in order, so a refresh never interleaves with a step.
+let queue = Promise.resolve();
 self.addEventListener('message', (e: MessageEvent<HostToWorker>) => {
   const m = e.data;
-  if (m.type === 'init') void init(m);
-  else if (m.type === 'step') void step(m.frames);
+  queue = queue.then(async () => {
+    if (m.type === 'init') return init(m);
+    if (failed) return;
+    if (m.type === 'step') return advance(m.frames, true);
+    if (m.type === 'params') return setParams(m.params);
+    if (m.type === 'refresh') return advance(1, false);
+  });
 });
 // A rejected promise counts only if it came from the user's sketch (p5's own housekeeping, such as
 // its friendly-error script lookup, can reject harmlessly in a worker).
 self.addEventListener('unhandledrejection', e => {
   const stack = e.reason instanceof Error ? (e.reason.stack ?? '') : '';
-  if (failed || !stack.includes(SOURCE)) return;
-  failed = true;
-  report('draw', e.reason);
+  if (!stack.includes(SOURCE)) return;
+  // The sketch's own error: report it once, and mark it handled so it is not logged a second time.
+  e.preventDefault();
+  if (!failed) fail('draw', e.reason);
 });
 })();

@@ -1,18 +1,30 @@
+import 'pixi.js/advanced-blend-modes';
 import { Application, Container, Graphics, ImageSource, Sprite, Texture } from 'pixi.js';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
-import type { FrameSource, SketchStatus } from '@/lib/sketch-types';
+import type { BlendMode } from '@/lib/document';
+import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
+
+export interface ViewLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  opacity: number;
+  blend: BlendMode;
+  status: SketchStatus;
+  frames: FrameSource | null;
+}
 
 export interface SketchViewportProps {
-  status: SketchStatus;
-  /** Pictures from the sketch. Null when nothing runs. */
-  frames: FrameSource | null;
-  /** The layer's name, shown above the artboard. */
-  name: string;
-  onRestart?: () => void;
-  onNewSketch?: () => void;
+  /** Bottom to top. */
+  layers: readonly ViewLayer[];
+  artboard: { width: number; height: number };
+  /** The layer whose problem is shown when several have one. */
+  selectedId: string | null;
+  onRestart?: (id: string) => void;
+  onNewLayer?: () => void;
   className?: string;
 }
 
@@ -22,15 +34,29 @@ interface Layout {
   w: number;
   h: number;
   zoom: number;
-  artW: number;
-  artH: number;
-  /** Room for the name label: at least LABEL_MIN wide, so a tiny artboard keeps its name. */
   labelW: number;
+}
+
+interface Slot {
+  sprite: Sprite | null;
+  w: number;
+  h: number;
+  off: () => void;
+  frames: FrameSource | null;
+}
+
+interface Scene {
+  app: Application;
+  board: Container;
+  slots: Map<string, Slot>;
+  relayout: () => void;
+  fit: (slot: Slot) => void;
 }
 
 const PAD = 48;
 const MAX_ZOOM = 8;
 const LABEL_MIN = 240;
+const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** 46%, 6.3%, 0.4%: whole numbers from 10% up, one decimal below, never a misleading 0%. */
 export function formatZoom(zoom: number): string {
@@ -38,52 +64,73 @@ export function formatZoom(zoom: number): string {
   if (pct >= 10) return `${Math.round(pct)}%`;
   return `${Math.max(0.1, Math.round(pct * 10) / 10)}%`;
 }
-const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-/** The canvas area: the artboard fitted to the panel, the sketch's frames on it, and status overlays. */
-export function SketchViewport({ status, frames, name, onRestart, onNewSketch, className }: SketchViewportProps) {
+function closeSprite(slot: Slot) {
+  if (!slot.sprite) return;
+  (slot.sprite.texture.source.resource as ImageBitmap | undefined)?.close();
+  slot.sprite.texture.destroy(true);
+  slot.sprite.destroy();
+  slot.sprite = null;
+}
+
+/** The canvas: the artboard fitted to the panel, every visible layer composited on it, and status overlays. */
+export function SketchViewport({ layers, artboard, selectedId, onRestart, onNewLayer, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const scene = useRef<Scene | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
+  const [ready, setReady] = useState(false);
+  const art = useRef(artboard);
+  useEffect(() => {
+    art.current = artboard;
+  }, [artboard]);
 
+  // The Pixi scene, created once per mount. Renders on demand: a new frame, a resize, a layer change.
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
     let disposed = false;
-    let app: Application | null = null;
-    let off: (() => void) | undefined;
     let ro: ResizeObserver | undefined;
-    const art = { w: 0, h: 0 };
-    let sprite: Sprite | null = null;
-    const stage = new Container();
+    let current: Layout | null = null;
+    const board = new Container();
+    const mask = new Graphics();
     const outline = new Graphics();
+    const slots = new Map<string, Slot>();
+
+    const fit = (slot: Slot) => {
+      const L = current;
+      if (!slot.sprite || !slot.w || !L) return;
+      const { width: AW, height: AH } = art.current;
+      // Each layer is fitted inside the artboard (contain) and centred.
+      const s = Math.min(AW / slot.w, AH / slot.h) * L.zoom;
+      slot.sprite.width = slot.w * s;
+      slot.sprite.height = slot.h * s;
+      slot.sprite.position.set(L.x + (L.w - slot.w * s) / 2, L.y + (L.h - slot.h * s) / 2);
+      // Smooth scaling: a 400 × 400 sketch on a 1080 artboard should look like artwork, not pixel art.
+      if (slot.sprite.texture.source.scaleMode !== 'linear') slot.sprite.texture.source.scaleMode = 'linear';
+    };
 
     const relayout = () => {
-      if (!app || !art.w) return;
+      const sc = scene.current;
+      if (!sc) return;
       const W = el.clientWidth;
       const H = el.clientHeight;
-      // Fit inside the panel with a margin. Small artboards scale up too (to 800%), drawn with nearest
-      // sampling past 100% so enlarged pixels stay crisp squares rather than blur.
-      const zoom = Math.max(0.0001, Math.min(MAX_ZOOM, (W - PAD * 2) / art.w, (H - PAD * 2) / art.h));
-      const w = Math.max(1, Math.round(art.w * zoom));
-      const h = Math.max(1, Math.round(art.h * zoom));
+      const { width: AW, height: AH } = art.current;
+      const zoom = Math.max(0.0001, Math.min(MAX_ZOOM, (W - PAD * 2) / AW, (H - PAD * 2) / AH));
+      const w = Math.max(1, Math.round(AW * zoom));
+      const h = Math.max(1, Math.round(AH * zoom));
       const x = Math.round((W - w) / 2);
       const y = Math.round((H - h) / 2);
-      if (sprite) {
-        sprite.position.set(x, y);
-        sprite.width = w;
-        sprite.height = h;
-        const mode = zoom > 1 ? 'nearest' : 'linear';
-        if (sprite.texture.source.scaleMode !== mode) sprite.texture.source.scaleMode = mode;
-      }
+      current = { x, y, w, h, zoom, labelW: Math.max(0, Math.min(Math.max(w, LABEL_MIN), W - x - 16)) };
+      mask.clear().rect(x, y, w, h).fill(0xffffff);
       outline.clear().rect(x - 0.5, y - 0.5, w + 1, h + 1).stroke({ width: 1, color: cssVar('--color-line-subtle') });
-      const labelW = Math.max(0, Math.min(Math.max(w, LABEL_MIN), W - x - 16));
-      setLayout({ x, y, w, h, zoom, artW: art.w, artH: art.h, labelW });
-      app.render();
+      for (const slot of slots.values()) fit(slot);
+      setLayout(current);
+      sc.app.render();
     };
 
     void (async () => {
-      const a = new Application();
-      await a.init({
+      const app = new Application();
+      await app.init({
         width: Math.max(1, el.clientWidth),
         height: Math.max(1, el.clientHeight),
         background: cssVar('--color-canvas-ground'),
@@ -91,108 +138,167 @@ export function SketchViewport({ status, frames, name, onRestart, onNewSketch, c
         autoDensity: true,
         autoStart: false,
         antialias: false,
+        useBackBuffer: true, // the advanced blend modes (overlay, difference, lighten, darken) read the back buffer
         preference: 'webgl',
       });
       if (disposed) {
-        a.destroy(true);
+        app.destroy(true);
         return;
       }
-      app = a;
-      a.canvas.setAttribute('aria-hidden', 'true');
-      a.canvas.classList.add('block', 'size-full');
-      el.prepend(a.canvas);
-      a.stage.addChild(stage, outline);
-
+      app.canvas.setAttribute('aria-hidden', 'true');
+      app.canvas.classList.add('block', 'size-full');
+      el.prepend(app.canvas);
+      board.mask = mask;
+      app.stage.addChild(board, mask, outline);
+      scene.current = { app, board, slots, relayout, fit };
       ro = new ResizeObserver(() => {
-        if (!app) return;
         app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight));
         relayout();
       });
       ro.observe(el);
-
-      off = frames?.subscribe((bitmap, info) => {
-        if (!app) {
-          bitmap.close();
-          return;
-        }
-        if (!sprite || info.width !== art.w || info.height !== art.h) {
-          sprite?.texture.destroy(true);
-          sprite?.destroy();
-          sprite = new Sprite(new Texture({ source: new ImageSource({ resource: bitmap, scaleMode: 'linear' }) }));
-          stage.addChild(sprite);
-          art.w = info.width;
-          art.h = info.height;
-          relayout();
-          return;
-        }
-        const source = sprite.texture.source;
-        const old = source.resource as ImageBitmap;
-        source.resource = bitmap;
-        source.update();
-        old.close();
-        app.render();
-      });
+      setReady(true);
     })();
 
     return () => {
       disposed = true;
-      off?.();
       ro?.disconnect();
-      if (app) {
-        (sprite?.texture.source.resource as ImageBitmap | undefined)?.close();
-        app.destroy(true, { children: true, texture: true });
+      for (const slot of slots.values()) {
+        slot.off();
+        closeSprite(slot);
       }
+      slots.clear();
+      scene.current?.app.destroy(true, { children: true, texture: true });
+      scene.current = null;
+      setReady(false);
     };
-  }, [frames]);
+  }, []);
 
-  const problem = status.kind === 'error' || status.kind === 'hung' ? status : null;
+  useEffect(() => {
+    scene.current?.relayout();
+  }, [artboard.width, artboard.height, ready]);
+
+  // One slot per layer: frames in, then order, visibility, opacity and blend applied to the board.
+  useEffect(() => {
+    const sc = scene.current;
+    if (!sc || !ready) return;
+    const applyOrder = () => {
+      sc.board.removeChildren();
+      for (const layer of layers) {
+        const sp = sc.slots.get(layer.id)?.sprite;
+        if (!sp) continue;
+        sp.visible = layer.visible;
+        sp.alpha = layer.opacity;
+        sp.blendMode = layer.blend;
+        sc.board.addChild(sp);
+      }
+      sc.app.render();
+    };
+    const subscribe = (slot: Slot, frames: FrameSource | null): (() => void) => {
+      if (!frames) return () => {};
+      return frames.subscribe((bitmap, info) => {
+        if (scene.current !== sc) {
+          bitmap.close();
+          return;
+        }
+        if (!slot.sprite || info.width !== slot.w || info.height !== slot.h) {
+          closeSprite(slot);
+          slot.sprite = new Sprite(new Texture({ source: new ImageSource({ resource: bitmap, scaleMode: 'linear' }) }));
+          slot.w = info.width;
+          slot.h = info.height;
+          sc.fit(slot);
+          applyOrder();
+          return;
+        }
+        const src = slot.sprite.texture.source;
+        const old = src.resource as ImageBitmap;
+        src.resource = bitmap;
+        src.update();
+        old.close();
+        sc.app.render();
+      });
+    };
+
+    const ids = new Set(layers.map(l => l.id));
+    for (const [id, slot] of sc.slots) {
+      if (ids.has(id)) continue;
+      slot.off();
+      closeSprite(slot);
+      sc.slots.delete(id);
+    }
+    for (const layer of layers) {
+      const slot = sc.slots.get(layer.id);
+      if (!slot) {
+        const fresh: Slot = { sprite: null, w: 0, h: 0, off: () => {}, frames: layer.frames };
+        fresh.off = subscribe(fresh, layer.frames);
+        sc.slots.set(layer.id, fresh);
+      } else if (slot.frames !== layer.frames) {
+        // A restarted layer keeps showing its last picture until the new run sends one.
+        slot.off();
+        slot.frames = layer.frames;
+        slot.off = subscribe(slot, layer.frames);
+      }
+    }
+    applyOrder();
+  }, [layers, ready]);
+
+  const problemLayer = layers.find(l => l.id === selectedId && isProblem(l.status)) ?? layers.find(l => isProblem(l.status));
+  const problem = problemLayer && isProblem(problemLayer.status) ? problemLayer.status : null;
+  const failing = layers.filter(l => isProblem(l.status)).length;
+  const booting = layers.length > 0 && layers.every(l => l.status.kind === 'booting');
+
   return (
     <div className={cn('grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] bg-canvas-ground', className)}>
-      {/* The problem docks above the canvas instead of floating over it, so it never hides the art. */}
-      {problem && (
+      {/* A problem docks above the canvas instead of floating over it, so it never hides the art. */}
+      {problem && problemLayer && (
         <div className="border-b border-line-subtle p-3">
-          <SketchProblem status={problem} onRestart={onRestart} />
+          <SketchProblemMessage layerName={problemLayer.name} status={problem} others={failing - 1} onRestart={onRestart && (() => onRestart(problemLayer.id))} />
         </div>
       )}
       <div ref={hostRef} className="relative row-start-2 min-h-0 min-w-0 overflow-hidden">
-        {layout && status.kind !== 'empty' && (
+        {layout && layers.length > 0 && (
           <span
             className="absolute start-(--x) top-(--y) flex w-(--w) -translate-y-full gap-2 pb-2 text-caption text-fg-tertiary"
             style={{ '--x': `${layout.x}px`, '--y': `${layout.y}px`, '--w': `${layout.labelW}px` } as CSSProperties}
           >
-            <span className="truncate" title={name}>
-              {name}
-            </span>
+            <span className="truncate">Artboard</span>
             <span className="shrink-0 tabular-nums">
-              {layout.artW} × {layout.artH}
+              {artboard.width} × {artboard.height}
             </span>
           </span>
         )}
 
         {layout && <Badge className="absolute end-4 bottom-4">{formatZoom(layout.zoom)}</Badge>}
 
-        {status.kind === 'empty' && (
+        {layers.length === 0 && (
           <div className="absolute inset-0 grid place-items-center">
             <EmptyState
-              title="No sketch on the artboard"
+              title="The artboard is empty"
               action={
-                onNewSketch && (
-                  <Button variant="primary" icon="plus" onClick={onNewSketch}>
-                    New sketch
+                onNewLayer && (
+                  <Button variant="primary" icon="plus" onClick={onNewLayer}>
+                    Add layer
                   </Button>
                 )
               }
             >
-              Paste p5 or canvas code into a new sketch and it runs here.
+              Add a layer from a preset and shape it with sliders, or start from a blank p5 or canvas sketch.
             </EmptyState>
           </div>
         )}
 
-        {status.kind === 'booting' && (
+        {layers.length > 0 && layers.every(l => !l.visible) && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <span className="text-ui text-fg-secondary">
+              {layers.length === 1 ? 'The only layer is hidden.' : `All ${layers.length} layers are hidden.`} Show one in the Layers panel.
+            </span>
+          </div>
+        )}
+
+        {booting && (
           <div className="absolute inset-0 grid place-items-center">
             <span className="flex items-center gap-3 text-ui text-fg-secondary">
               <Spinner label="Starting sketch" />
-              Starting sketch
+              Starting {layers.length === 1 ? 'sketch' : `${layers.length} sketches`}
             </span>
           </div>
         )}
@@ -201,36 +307,55 @@ export function SketchViewport({ status, frames, name, onRestart, onNewSketch, c
   );
 }
 
+/** The failing layer's name, on one line: long names never stretch the banner. */
+function LayerName({ name }: { name: string }) {
+  return (
+    <span className="block truncate text-fg-tertiary" title={name}>
+      Layer <bdi className="text-fg-secondary">{name}</bdi>
+    </span>
+  );
+}
+
+function isProblem(s: SketchStatus): s is SketchProblem {
+  return s.kind === 'error' || s.kind === 'hung';
+}
+
 const NEXT: Record<'load' | 'setup' | 'draw', string> = {
-  load: 'Fix the code, then restart the sketch.',
-  setup: 'Nothing was drawn. Fix the code, then restart the sketch.',
-  draw: 'The last good frame stays on the artboard. Fix the code, then restart the sketch.',
+  load: 'Fix the code, then run it again.',
+  setup: 'Nothing was drawn. Fix the code, then run it again.',
+  draw: 'The last good frame stays on the artboard. Fix the code, then run it again.',
 };
 
-function SketchProblem({ status, onRestart }: { status: Extract<SketchStatus, { kind: 'error' | 'hung' }>; onRestart?: () => void }) {
+export function SketchProblemMessage({ layerName, status, others = 0, onRestart }: { layerName: string; status: SketchProblem; others?: number; onRestart?: () => void }) {
   const restart = onRestart && (
     <Button size="sm" icon="loop" onClick={onRestart}>
-      Restart sketch
+      Restart layer
     </Button>
   );
-  const seconds = status.kind === 'hung' ? Math.round(status.afterMs / 1000) : 0;
+  const more = others > 0 ? ` ${others === 1 ? 'One other layer also has' : `${others} other layers also have`} a problem.` : '';
   if (status.kind === 'hung') {
+    const seconds = Math.round(status.afterMs / 1000);
     return (
-      <Message tone="error" announce="alert" title="The sketch stopped responding" actions={restart}>
+      <Message tone="error" announce="alert" title="Stopped responding" actions={restart}>
+        <LayerName name={layerName} />
         {status.phase === 'setup'
-          ? `setup() ran for ${seconds} s without finishing, so it was stopped. Look for a loop that never ends, then restart the sketch.`
-          : `A frame took longer than ${seconds} s, so the sketch was stopped. The last good frame stays on the artboard. Look for a loop that never ends, then restart the sketch.`}
+          ? `setup() ran for ${seconds} s without finishing, so it was stopped. Look for a loop that never ends, then restart the layer.`
+          : `A frame took longer than ${seconds} s, so the layer was stopped. The last good frame stays on the artboard. Look for a loop that never ends, then restart the layer.`}
+        {more}
       </Message>
     );
   }
   const where = status.phase === 'load' ? 'while loading' : `in ${status.phase}()`;
   const line = status.line ? ` on line ${status.line}` : '';
-  // Engines append stack lines to some messages; the first line is the error, the line number is above.
   const first = status.message.split(/\r?\n/)[0]?.trim() || status.name;
   return (
     <Message tone="error" announce="alert" title={`${status.name} ${where}${line}`} actions={restart}>
+      <LayerName name={layerName} />
       <code className="block text-fg-primary wrap-anywhere">{first}</code>
-      <span className="mt-1 block">{NEXT[status.phase]}</span>
+      <span className="mt-1 block">
+        {NEXT[status.phase]}
+        {more}
+      </span>
     </Message>
   );
 }

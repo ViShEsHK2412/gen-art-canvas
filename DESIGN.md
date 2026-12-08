@@ -370,48 +370,48 @@ Easings: `ease.out` = `cubic-bezier(0.23, 1, 0.32, 1)`, `ease.in-out` = `cubic-b
 
 ## 6. Components
 
-All components are implemented in `design-system/css/components.css` and shown, in every state, in the showcase. The React primitives are built in Phase 0 against these specs (§10).
+All components are implemented in `design-system/css/components.css` and shown, in every state, in the showcase. "React ready" means a typed primitive exists in `src/design-system/components/` (listed in its INDEX.md); the rest are CSS only until a phase needs them (§10). TreeRow ships as `ListRow`, Field as `TextField`, CodeSurface as `CodeEditor` (CodeMirror 6).
 
 ### 6.0 Registry
 
 | Component | Class | Variants (closed) | Sizes | Status |
 |---|---|---|---|---|
-| Text | `.text-{micro,caption,ui,body,title,heading,display}` | role | — | css ready |
-| Icon | `.icon` | — | sm, md, lg | css ready |
-| Kbd | `.kbd` | — | — | css ready |
-| Button | `.button` | primary, secondary, ghost | sm, md, lg | css ready |
-| IconButton | `.button[data-icon-only]` | primary, secondary, ghost | sm, md, lg | css ready |
-| Tool | `.tool` | — | — | css ready |
-| Toolbar | `.toolbar` | — | — | css ready |
+| Text | `.text-{micro,caption,ui,body,title,heading,display}` | role | — | React ready |
+| Icon | `.icon` | — | sm, md, lg | React ready |
+| Kbd | `.kbd` | — | — | React ready |
+| Button | `.button` | primary, secondary, ghost | sm, md, lg | React ready |
+| IconButton | `.button[data-icon-only]` | primary, secondary, ghost | sm, md, lg | React ready |
+| Tool | `.tool` | — | — | React ready |
+| Toolbar | `.toolbar` | — | — | React ready |
 | SegmentedControl | `.segmented` | — | — | css ready |
-| Field | `.field` (label, control, help, error) | — | — | css ready |
-| TextInput / TextArea / Search | `.input`, `.input-wrap` | — | — | css ready |
-| Select | `.select` (native) | — | — | css ready |
-| NumberField | `.number` | — | — | css ready |
+| Field | `.field` (label, control, help, error) | — | — | React ready |
+| TextInput / TextArea / Search | `.input`, `.input-wrap` | — | — | React ready |
+| Select | `.select` (native) | — | — | React ready |
+| NumberField | `.number` | — | — | React ready |
 | VecField | `.vec` of NumberFields | — | — | css ready |
-| ParamSlider | `.slider` | — | — | css ready |
+| ParamSlider | `.slider` | — | — | React ready |
 | DriverMark | `.driver` | const, keys, expr, link, live | — | css ready |
 | Checkbox | `.check` | — | — | css ready |
-| Switch | `.check.switch` | — | — | css ready |
-| ColorField | `.color-field` + `.swatch` | — | — | css ready |
-| Tabs | `.tabs` / `.tab` | — | — | css ready |
-| Panel | `.panel` (header, title, actions, body) | — | — | css ready |
-| Section | `details.section` | — | — | css ready |
-| PropertyRow | `.prop` | — | — | css ready |
-| TreeRow | `.row` | — | — | css ready |
-| Badge | `.badge` | neutral, strong, inverse | — | css ready |
-| Status | `.status` | idle, running, ok, warning, error | — | css ready |
-| Message | `.message` | info, error | — | css ready |
+| Switch | `.check.switch` | — | — | React ready |
+| ColorField | `.color-field` + `.swatch` | — | — | React ready |
+| Tabs | `.tabs` / `.tab` | — | — | React ready |
+| Panel | `.panel` (header, title, actions, body) | — | — | React ready |
+| Section | `details.section` | — | — | React ready |
+| PropertyRow | `.prop` | — | — | React ready |
+| TreeRow | `.row` | — | — | React ready |
+| Badge | `.badge` | neutral, strong, inverse | — | React ready |
+| Status | `.status` | idle, running, ok, warning, error | — | React ready |
+| Message | `.message` | info, error | — | React ready |
 | Tooltip | `.tooltip` | — | — | css ready |
 | Menu | `.menu` | — | — | css ready |
 | Popover | `.popover` | — | — | css ready |
-| Dialog | `dialog.dialog` | — | sm, md | css ready |
+| Dialog | `dialog.dialog` | — | sm, md | React ready |
 | Toast | `.toast` | — | — | css ready |
 | Progress | `.progress` | determinate, indeterminate | — | css ready |
-| Spinner | `.spinner` | — | — | css ready |
+| Spinner | `.spinner` | — | — | React ready |
 | Skeleton | `.skeleton` | — | — | css ready |
-| EmptyState | `.empty` | — | — | css ready |
-| CodeSurface | `.code` | — | — | css ready (CodeMirror theme in Phase 0) |
+| EmptyState | `.empty` | — | — | React ready |
+| CodeSurface | `.code` | — | — | React ready (CodeMirror theme in Phase 0) |
 | Timeline parts | `.timeline`, `.key`, `.playhead`, `.timecode` | key ease: bezier, linear, hold | — | css ready |
 | Graph parts | `.graph`, `.node`, `.port`, `.wire` | node state: normal, selected, error, bypassed; port type: value, geometry, field | — | css ready |
 | Canvas overlays | `.selection`, `.handle`, `.size-label`, `.guide` | — | — | css ready |
@@ -623,6 +623,10 @@ A dialog (560px) with a 44px search field and a list of menu items with shortcut
 **Errors in user code.** A sketch that throws keeps its last good frame on the canvas, shows a Message in the Code panel with the line, the error and the fix, marks its row and node with the error status, and keeps everything else running. Nothing else in the app turns into an error state because one sketch failed.
 
 **Loading.** Under 300ms: show nothing. Over 300ms: a skeleton at the content's geometry, or the spinner inside the control that started the work. Long work (export, baking) shows determinate progress with a text twin and a Cancel action.
+
+**Pasting a sketch.** Ctrl+V anywhere outside a text field (or Add layer, then Paste code) opens the dialog with the code filled in. Pasted code becomes the layer's code exactly as pasted, never merged into a template. p5 1.x is the default for pasted p5 (most published sketches target it) and can be switched to 2.x per layer. Code that does not parse is still added: the problem shows in the Code panel and nothing runs until it is fixed.
+
+**Resizable layout.** Every panel seam is a Splitter (§6.26): drag 1:1, drag past half the minimum to collapse, double-click to reset, arrows to resize, Enter to collapse or restore. Toolbar toggles show and hide each panel. Sizes persist between sessions; on a small window the panels give way so the viewport keeps at least 320 × 200, and an unusably narrow inspector collapses instead of being crushed.
 
 **Destructive actions.** Prefer undo: delete, archive and move act at once and offer "Undo" in a toast. Confirm only when it cannot be undone, affects other layers, or removes many things; the dialog names the object and the consequence.
 

@@ -1,0 +1,77 @@
+import type { DragEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import { cn } from '../cn';
+import type { IconName } from '../icon-names';
+import { Icon } from './icon';
+
+export interface ListProps {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}
+
+/** A single-select listbox: Up and Down move focus between rows, the selected row is the tab stop. */
+export function List({ label, className, children }: ListProps) {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End')) return;
+    if ((e.target as HTMLElement).closest('input, textarea')) return;
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
+    const i = rows.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : i + (e.key === 'ArrowDown' ? 1 : -1);
+    const row = rows[Math.max(0, Math.min(rows.length - 1, next))];
+    if (!row) return;
+    e.preventDefault();
+    row.focus();
+    row.click();
+  };
+  return (
+    <div role="listbox" aria-label={label} className={cn('tree', className)} onKeyDown={onKeyDown}>
+      {children}
+    </div>
+  );
+}
+
+export type DropEdge = 'before' | 'after' | null;
+
+export interface ListRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'title'> {
+  selected: boolean;
+  icon: IconName;
+  /** The visible name, or an input while renaming. */
+  name: ReactNode;
+  /** Full name for the tooltip when it truncates. */
+  title: string;
+  meta?: ReactNode;
+  /** Hidden or otherwise inactive: name and icon dimmed. */
+  dimmed?: boolean;
+  /** Trailing actions; hidden until hover, focus or selection unless pressed. */
+  actions?: ReactNode;
+  drop?: DropEdge;
+  depth?: number;
+  onDragStart?: (e: DragEvent<HTMLDivElement>) => void;
+}
+
+/** One row of a list or tree: icon, name, meta and trailing actions. */
+export function ListRow({ selected, icon, name, title, meta, dimmed, actions, drop, depth = 0, className, ...rest }: ListRowProps) {
+  return (
+    <div
+      {...rest}
+      role="option"
+      aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
+      title={title}
+      className={cn('row', className)}
+      data-hidden={dimmed || undefined}
+      data-drop={drop ?? undefined}
+      data-focus="inset"
+      style={{ '--depth': depth } as React.CSSProperties}
+    >
+      <span className="row__kind grid">
+        <Icon name={icon} />
+      </span>
+      <span className="row__name">
+        <bdi>{name}</bdi>
+      </span>
+      {meta && <span className="row__meta">{meta}</span>}
+      {actions && <span className="row__actions">{actions}</span>}
+    </div>
+  );
+}

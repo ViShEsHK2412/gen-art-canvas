@@ -1,12 +1,17 @@
+import type { ParamValues } from '@/lib/params';
+import type { Runtime } from '@/lib/presets';
 import type { SketchPhase } from '@/lib/sketch-types';
 
 /** Messages between the app (host) and a sketch worker. Data only: no functions, no DOM. */
 
 export interface InitMessage {
   type: 'init';
-  /** URL of the unmodified guest library, served from /vendor. */
+  runtime: Runtime;
+  /** URL of the unmodified guest library, served from /vendor. Only for the p5 runtime. */
   libraryUrl: string;
+  /** Code with `export` removed (see analyzeSketch), line numbers unchanged. */
   code: string;
+  params: ParamValues;
   seed: number;
   /** Document time step per frame, in ms. Fixed, so runs are deterministic. */
   frameMs: number;
@@ -18,8 +23,18 @@ export interface StepMessage {
   frames: number;
 }
 
-export type HostToWorker = InitMessage | StepMessage;
+/** New parameter values, applied in place to the sketch's `params` object. */
+export interface ParamsMessage {
+  type: 'params';
+  params: ParamValues;
+}
 
+/** Draw the current frame again without advancing time (shows a parameter change while paused). */
+export interface RefreshMessage {
+  type: 'refresh';
+}
+
+export type HostToWorker = InitMessage | StepMessage | ParamsMessage | RefreshMessage;
 
 export interface ReadyMessage {
   type: 'ready';
@@ -30,9 +45,6 @@ export interface ReadyMessage {
 export interface FrameMessage {
   type: 'frame';
   bitmap: ImageBitmap;
-  /** p5's own counter; not assumed equal to our frame index (p5 1.x and 2.x differ). */
-  frameCount: number;
-  millis: number;
   width: number;
   height: number;
 }

@@ -53,6 +53,8 @@ export const ICONS = {
   'unlock': 'lock-open',
   'grip': 'grip-vertical',
   'more': 'ellipsis',
+  'delete': 'trash-2',
+  'paste': 'clipboard-paste',
   // navigation
   'chevron-right': 'chevron-right',
   'chevron-down': 'chevron-down',
@@ -77,6 +79,9 @@ export const ICONS = {
   'export': 'download',
   'code': 'code',
   'sliders': 'sliders-horizontal',
+  'panel-left': 'panel-left',
+  'panel-right': 'panel-right',
+  'panel-bottom': 'panel-bottom',
   // status
   'check': 'check',
   'alert': 'triangle-alert',
