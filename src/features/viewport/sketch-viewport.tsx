@@ -56,7 +56,16 @@ interface Scene {
 const PAD = 48;
 const MAX_ZOOM = 8;
 const LABEL_MIN = 240;
-const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+/** A token as a hex colour for Pixi: tokens are authored in OKLCH, so let the browser resolve them. */
+const cssVar = (name: string): string => {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const c = new OffscreenCanvas(1, 1).getContext('2d');
+  if (!c || !raw) return '#000000';
+  c.fillStyle = raw;
+  c.fillRect(0, 0, 1, 1);
+  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map(v => v!.toString(16).padStart(2, '0')).join('')}`;
+};
 
 /** 46%, 6.3%, 0.4%: whole numbers from 10% up, one decimal below, never a misleading 0%. */
 export function formatZoom(zoom: number): string {

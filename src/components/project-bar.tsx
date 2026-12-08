@@ -1,3 +1,4 @@
+import { InlineField } from '@/design-system/components/inline-field';
 import { useState } from 'react';
 import { Button } from '@/design-system/components/button';
 
@@ -34,20 +35,7 @@ export function ProjectBar({ name, folder, dirty, canUseFolders, onRename, onNew
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-1">
       {editing !== null ? (
-        <input
-          className="h-7 w-48 border border-line-selected bg-control-rest px-2 text-ui text-fg-primary outline-none"
-          aria-label="Project name"
-          autoFocus
-          maxLength={80}
-          value={editing}
-          onChange={e => setEditing(e.target.value)}
-          onFocus={e => e.currentTarget.select()}
-          onBlur={commit}
-          onKeyDown={e => {
-            if (e.key === 'Enter') commit();
-            if (e.key === 'Escape') setEditing(null);
-          }}
-        />
+        <InlineField className="w-48" size="toolbar" label="Project name" maxLength={80} value={editing} onChange={setEditing} onCommit={commit} onCancel={() => setEditing(null)} />
       ) : (
         <Button variant="ghost" size="sm" className="max-w-56" onClick={() => setEditing(name)} aria-label={`Project ${name}. Rename`}>
           <span className="block max-w-48 truncate" title={name}>

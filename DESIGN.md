@@ -143,10 +143,10 @@ design-system/
 | gray.5 | 0.290 | `#2b2b2b` | control pressed, selected row |
 | gray.6 | 0.340 | `#383838` | decorative separator |
 | gray.7 | 0.450 | `#555555` | disabled text, idle wires |
-| gray.8 | 0.550 | `#717171` | input boundary (3:1) |
-| gray.9 | 0.660 | `#929292` | tertiary text, muted icons |
-| gray.10 | 0.760 | `#b1b1b1` | secondary text, default icons, strong line |
-| gray.11 | 0.860 | `#d1d1d1` | solid pressed |
+| gray.8 | 0.57 | `#777777` | input boundary (3:1) |
+| gray.9 | 0.68 | `#989898` | muted icons |
+| gray.10 | 0.78 | `#b7b7b7` | tertiary text, default icons, strong line |
+| gray.11 | 0.87 | `#d4d4d4` | secondary text, solid pressed |
 | gray.12 | 0.970 | `#f5f5f5` | primary text, solid rest, inverse surface |
 | gray.13 | 1.000 | `#ffffff` | focus ring, selection, solid hover |
 
@@ -166,7 +166,7 @@ The canvas ground is darker than the panels, so the artboard sits in the deepest
 | `color.line.control` | gray.8 | Boundary that identifies an input |
 | `color.line.strong` | gray.10 | Hovered input, drag-over |
 | `color.line.selected` | gray.13 | Selected object, node, keyframe; invalid input |
-| `color.fg.primary / secondary / tertiary` | gray.12 / 10 / 9 | The three text levels |
+| `color.fg.primary / secondary / tertiary` | gray.12 / 11 / 10 | The three text levels: APCA Lc 100 / 75+ / 60+ |
 | `color.fg.disabled` | gray.7 | Disabled text (exempt from 1.4.3) |
 | `color.fg.inverse` | gray.1 | Text on inverse and solid surfaces |
 | `color.icon.default / muted / active / disabled` | gray.10 / 9 / 12 / 7 | Icon states |
@@ -175,20 +175,20 @@ The canvas ground is darker than the panels, so the artboard sits in the deepest
 | `color.overlay.scrim` | black 60% | Behind modal dialogs |
 | `color.overlay.image-outline` | white 10% | 1px inset outline on thumbnails and previews |
 
-**Measured contrast** (from `npm run tokens`; every pair the UI renders is listed in tokens.json and fails the build under its minimum):
+**Measured contrast** (from `npm run tokens`; every pair the UI renders is listed in tokens.json and fails the build under its minimum, in WCAG 2 and, for text, APCA: secondary text is most of this UI at 12 to 14px, so it needs |Lc| 75, and captions |Lc| 60):
 
 | Pair | Ratio | Needs |
 |---|---|---|
 | fg.primary on surface.base | 17.71 | 4.5 |
-| fg.secondary on control.selected | 6.60 | 4.5 |
-| fg.tertiary on surface.base | 6.20 | 4.5 |
-| fg.tertiary on control.hover | 5.05 | 4.5 |
-| fg.tertiary on control.selected | 4.55 | 4.5 |
-| fg.inverse on solid.pressed | 12.64 | 4.5 |
-| line.control on control.rest | 3.49 | 3 |
-| line.control on surface.base | 3.96 | 3 |
+| fg.secondary on control.selected | 9.55 (APCA Lc 76) | 4.5 (Lc 75) |
+| fg.tertiary on surface.base | 9.63 (APCA Lc 63) | 4.5 (Lc 60) |
+| fg.tertiary on control.hover | 7.84 | 4.5 |
+| fg.tertiary on control.selected | 7.06 | 4.5 |
+| fg.inverse on solid.pressed | 13.02 | 4.5 |
+| line.control on control.rest | 3.81 | 3 |
+| line.control on surface.base | 4.31 | 3 |
 | focus.ring on control.selected | 14.16 | 3 |
-| graph.wire-active on canvas.ground | 9.39 | 3 |
+| graph.wire-active on canvas.ground | 10.04 | 3 |
 
 Tertiary text is the lowest step that clears 4.5:1 on every surface it sits on. Never place tertiary text on a surface lighter than `control.selected`.
 
@@ -281,8 +281,10 @@ Dark interfaces show depth by getting lighter, not by casting shadows. Three lev
 | Level | Surface | Edge | Shadow | Examples |
 |---|---|---|---|---|
 | 0 flush | surface.base | 1px seam | none | Docked panels |
-| 1 floating | surface.raised | 1px line.subtle | shadow.floating `0 8px 24px rgba(0,0,0,.5)` | Menus, popovers, tooltips (inverse), toasts (inverse) |
-| 2 modal | surface.raised | 1px line.subtle | shadow.modal `0 16px 48px rgba(0,0,0,.6)` + scrim 60% | Dialogs, command palette |
+| 1 floating | surface.raised | 1px white ring at 10%, inside the shadow | shadow.floating `0 0 0 1px oklch(1 0 0 / 0.1), 0 8px 24px oklch(0 0 0 / 0.5)` | Menus, popovers, tooltips (inverse), toasts (inverse) |
+| 2 modal | surface.raised | 1px white ring at 10%, inside the shadow | shadow.modal `0 0 0 1px oklch(1 0 0 / 0.1), 0 16px 48px oklch(0 0 0 / 0.6)` + scrim 60% | Dialogs, command palette |
+
+Floating edges are a translucent ring rather than a solid `line.subtle` border, so the same edge works over any surface or artwork; the soft black layer stays because these float over bright generative art, where it is visible. Seams and dividers stay real 1px borders, also on high-density screens: `line.subtle` is only 1.6:1 against the surface, and at 0.5px the seams this line-built UI depends on would vanish.
 
 Inverse surfaces (tooltip, toast) are the lightest thing on screen, so they separate from any artwork without a heavier shadow. Never stack a raised surface on another raised surface without a line between them.
 
@@ -386,11 +388,12 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | SegmentedControl | `.segmented` | — | — | css ready |
 | Field | `.field` (label, control, help, error) | — | — | React ready |
 | TextInput / TextArea / Search | `.input`, `.input-wrap` | — | — | React ready |
+| InlineField | `.inline-field` | — | row, toolbar | React ready |
 | Select | `.select` (native) | — | — | React ready |
 | NumberField | `.number` | — | — | React ready |
 | VecField | `.vec` of NumberFields | — | — | css ready |
 | ParamSlider | `.slider` | — | — | React ready |
-| DriverMark | `.driver` | const, keys, expr, link, live | — | css ready |
+| DriverMark | `.driver` | const, keys, expr, link, live | — | React ready (const, keys) |
 | Checkbox | `.check` | — | — | css ready |
 | Switch | `.check.switch` | — | — | React ready |
 | ColorField | `.color-field` + `.swatch` | — | — | React ready |
@@ -407,15 +410,15 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | Popover | `.popover` | — | — | css ready |
 | Dialog | `dialog.dialog` | — | sm, md | React ready |
 | Toast | `.toast` | — | — | css ready |
-| Progress | `.progress` | determinate, indeterminate | — | css ready |
+| Progress | `.progress` | determinate, indeterminate | — | React ready |
 | Spinner | `.spinner` | — | — | React ready |
 | Skeleton | `.skeleton` | — | — | css ready |
 | EmptyState | `.empty` | — | — | React ready |
 | CodeSurface | `.code` | — | — | React ready (CodeMirror theme in Phase 0) |
-| Timeline parts | `.timeline`, `.key`, `.playhead`, `.timecode` | key ease: bezier, linear, hold | — | css ready |
+| Timeline parts | `.timeline`, `.key`, `.playhead`, `.timecode` | key ease: smooth, linear, hold | — | React ready (Timeline, TimelineKey) |
 | Graph parts | `.graph`, `.node`, `.port`, `.wire` | node state: normal, selected, error, bypassed; port type: value, geometry, field | — | css ready |
 | Canvas overlays | `.selection`, `.handle`, `.size-label`, `.guide` | — | — | css ready |
-| Splitter | `.splitter` | vertical, horizontal | — | css ready |
+| Splitter | `.splitter` | vertical, horizontal | — | React ready |
 | CommandPalette | `.command` inside a dialog | — | — | css ready |
 
 State order for every interactive component, strongest first: **disabled, invalid, focus, pressed, hover, selected, rest.** Hover never overrides focus or invalid, and disabled controls ignore hover and press.
@@ -438,6 +441,8 @@ States: hover lifts the fill one step (120ms colour); pressed goes one step furt
 
 **Destructive actions** use the secondary look until their confirmation, where the destructive button is the primary.
 
+**When not to use.** A command shown only as an icon (toolbars, row actions): use IconButton, which requires the accessible name. Two primaries in one view: one of them is not the main action; make it secondary. Mutually exclusive dialog states (Export, then Done) may each have one.
+
 Keyboard: Enter and Space activate. Accessibility: icon-only buttons require `aria-label` naming the action ("Hide layer", not "Eye"); tooltips repeat the label and the shortcut.
 
 ### 6.2 Tool and toolbar
@@ -446,7 +451,7 @@ Tools are 32px square icon toggles in a `role="toolbar"`. Exactly one tool in a 
 
 ### 6.3 Segmented control
 
-A `role="radiogroup"` of `role="radio"` buttons. The checked item takes the selected fill. Arrow keys move and select (roving tabindex); only the checked item is in the tab order. Use for 2 to 4 mutually exclusive options that are all visible (renderer, input source). More than four: use a Select.
+A `role="radiogroup"` of `role="radio"` buttons. The checked item takes the selected fill. Arrow keys move and select (roving tabindex); only the checked item is in the tab order. Use for 2 to 4 mutually exclusive options that are all visible (renderer, input source). **When not to use:** five or more options, or labels longer than about 12 characters: use a Select, which keeps the panel width.
 
 ### 6.4 Field, text input, select
 
@@ -462,6 +467,8 @@ A `role="radiogroup"` of `role="radio"` buttons. The checked item takes the sele
 | read-only | 1px line.subtle | transparent fill, primary text |
 
 Validation runs on blur and submit, never by disabling the submit button. The error sentence says how to fix it: "Enter a whole number from 1 to 240, such as 60." Required fields are marked in the label with the word "required", not an asterisk alone. Selects are native `<select>` elements, restyled, so their keyboard behaviour and pickers stay the platform's.
+
+**InlineField** edits a name where it is shown (a layer row, the project name). It has no visible label, because it replaces the text it renames; its accessible name says what is being named. It opens with the text selected, commits on Enter or blur and cancels on Escape, and keys stay inside it so a row's shortcuts do not fire while typing. **When not to use:** any value entered in a form or dialog: use TextField, which has a visible label, help and error text.
 
 ### 6.5 NumberField and VecField
 
@@ -543,7 +550,7 @@ Badges are 18px, caption weight 500, tabular. Tones: neutral (hairline), strong 
 
 ### 6.14 Message (inline banner)
 
-Sits inside a panel. Leading icon, bold title, body, optional actions, optional dismiss. The info tone has a 2px strong-grey leading edge; the error tone has a 2px white edge and the alert icon, and uses `role="alert"` only when it appears in response to the user's own action. The body names the fix and links to the cause: "`noise is not defined` on line 18. Import it from `@app/noise` or call `random()`, then press Run." with a "Show line 18" action.
+Sits inside a panel. Leading icon, bold title, body, optional actions, optional dismiss. **When not to use:** a passing confirmation of something that already worked ("Saved") belongs in a Toast or the status bar; a Message stays until its cause is gone. The info tone has a 2px strong-grey leading edge; the error tone has a 2px white edge and the alert icon, and uses `role="alert"` only when it appears in response to the user's own action. The body names the fix and links to the cause: "`noise is not defined` on line 18. Import it from `@app/noise` or call `random()`, then press Run." with a "Show line 18" action.
 
 ### 6.15 Tooltip
 
