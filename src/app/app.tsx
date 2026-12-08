@@ -21,6 +21,7 @@ import { FPS, P5_VERSION, useHostPool } from '@/features/sketch-host/host-pool';
 import { useStableCallback } from './use-stable-callback';
 import { paceNote, StatusBar } from '@/components/status-bar';
 import { renderFrames } from '@/features/sketch-host/render-frames';
+import { renderSvg } from '@/features/sketch-host/render-svg';
 import { ExportDialog } from '@/features/export/export-dialog';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
@@ -429,6 +430,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         onClose={() => setExporting(false)}
         doc={doc}
         render={renderFrames}
+        renderSvg={renderSvg}
         artboard={artboard}
         frame={frame}
         projectName={name}

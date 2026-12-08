@@ -38,6 +38,18 @@
       "runtimes": ["p5", "canvas", "pixi"]
     },
     {
+      "id": "clipper",
+      "name": "Clipper",
+      "package": "clipper-lib",
+      "file": "clipper.js",
+      "license": "BSL-1.0",
+      "licenseFile": "clipper.js",
+      "global": "ClipperLib",
+      "description": "Polygon booleans (union, difference, intersection) and offsets; powers geo.union, geo.offset and geo.outline.",
+      "detect": "\\bClipperLib\\.|\\bgeo\\.(union|difference|intersection|xor|offset|outline)\\(",
+      "runtimes": ["p5", "canvas", "pixi"]
+    },
+    {
       "id": "chroma",
       "name": "chroma.js",
       "package": "chroma-js",

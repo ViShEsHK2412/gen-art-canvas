@@ -21,6 +21,10 @@ export interface InitMessage {
   density?: number;
   /** Where 2D canvases draw (see raster.ts). Default 'gpu'. */
   raster?: 'gpu' | 'cpu';
+  /** Source of the geo toolkit (src/geo/geo.js, export removed), defined as the global `geo`. */
+  geo?: string;
+  /** Record drawing as SVG (export only). */
+  record?: boolean;
 }
 
 /** Sent to a spare worker before it is needed: loads the guest library so a later init starts fast. */
@@ -55,7 +59,12 @@ export interface RedrawMessage {
   params: ParamValues;
 }
 
-export type HostToWorker = PreloadMessage | InitMessage | StepMessage | ParamsMessage | RedrawMessage;
+/** Asks for the recording so far as SVG (only when init had record: true). */
+export interface SvgRequest {
+  type: 'svg';
+}
+
+export type HostToWorker = PreloadMessage | InitMessage | StepMessage | ParamsMessage | RedrawMessage | SvgRequest;
 
 export interface ReadyMessage {
   type: 'ready';
@@ -86,4 +95,14 @@ export interface ProgressMessage {
   type: 'progress';
 }
 
-export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage;
+export interface SvgMessage {
+  type: 'svg';
+  /** Null when the sketch has no recordable 2D canvas. */
+  svg: string | null;
+  /** What could not be drawn as vectors, such as "images and other canvases". */
+  notes: string[];
+  /** The element limit was reached; later shapes are missing. */
+  truncated: boolean;
+}
+
+export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage | SvgMessage;

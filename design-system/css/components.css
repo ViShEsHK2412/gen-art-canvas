@@ -606,6 +606,11 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
    Tree row (layers)
    ========================================================================= */
 .tree { display: grid; grid-template-columns: minmax(0, 1fr); padding: var(--space-2) 0; }
+/* A long picker list scrolls inside its frame instead of growing the dialog past the window. */
+.tree[data-scroll] { max-height: min(calc(var(--size-control-md) * 12), 45dvh); overflow-y: auto; overscroll-behavior: contain; }
+.tree__group { display: grid; grid-template-columns: minmax(0, 1fr); }
+.tree__group + .tree__group { margin-top: var(--space-3); }
+.tree__group-label { padding: var(--space-2) var(--space-4) var(--space-1); font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
 .row {
   --depth: 0;
   position: relative;

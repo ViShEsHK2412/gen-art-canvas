@@ -2,11 +2,18 @@ import type { ParamValues } from '@/lib/params';
 import type { Runtime } from '@/lib/presets';
 import type { FrameInfo, FrameListener, FrameSource, HostStatus } from '@/lib/sketch-types';
 import type { HostToWorker, WorkerToHost } from './protocol';
+import { GEO_SCRIPT } from '@/geo/source';
 import { rasterFor } from './raster';
 import { takeWorker } from './spares';
 
 /** One frame taking longer than this means the sketch is stuck (an endless loop), not slow. */
 const WATCHDOG_MS = 5_000;
+
+export interface SvgResult {
+  svg: string | null;
+  notes: string[];
+  truncated: boolean;
+}
 
 export interface SketchHostOptions {
   runtime: Runtime;
@@ -31,6 +38,8 @@ export interface SketchHostOptions {
   density?: number;
   /** Start from a warm spare worker (the preview). Never for density above 1. */
   spare?: boolean;
+  /** Record drawing as vectors, read with svg() (SVG export). */
+  record?: boolean;
 }
 
 /**
@@ -58,6 +67,7 @@ export class SketchHost implements FrameSource {
   size = { width: 0, height: 0 };
   /** Real ms per frame this layer costs while playing (draw, copy, transfer), smoothed. 0 until measured. */
   drawMs = 0;
+  private svgWaiters: Array<(r: SvgResult) => void> = [];
   private sentAt = 0;
 
   constructor(private readonly opts: SketchHostOptions) {}
@@ -101,7 +111,7 @@ export class SketchHost implements FrameSource {
     this.arm(this.opts.bootMs ?? 10_000, 'setup');
     const { runtime, libraryUrl, code, params, seed, frameMs } = this.opts;
     // Frame 0 uses the animated values when there are any, so setup() sees what the timeline shows.
-    this.send({ type: 'init', runtime, libraryUrl, addonUrls: this.opts.addonUrls, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs, density: this.opts.density, raster: rasterFor(code) });
+    this.send({ type: 'init', runtime, libraryUrl, addonUrls: this.opts.addonUrls, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs, density: this.opts.density, raster: rasterFor(code), geo: GEO_SCRIPT, record: this.opts.record });
   }
 
   /** Step toward `target`, at most `maxFrames` in one go. No-op while a frame is in flight. */
@@ -150,11 +160,20 @@ export class SketchHost implements FrameSource {
 
   stop(): void {
     clearTimeout(this.watchdog);
+    for (const w of this.svgWaiters.splice(0)) w({ svg: null, notes: ['the sketch stopped'], truncated: false });
     this.worker?.terminate();
     this.worker = null;
     this.waiting = false;
     this.pendingRedraw = null;
     this.dropKept();
+  }
+
+  /** The SVG recording of the current frame (only for hosts made with record: true). */
+  svg(): Promise<SvgResult> {
+    return new Promise(resolve => {
+      this.svgWaiters.push(resolve);
+      this.send({ type: 'svg' });
+    });
   }
 
   dispose(): void {
@@ -208,6 +227,11 @@ export class SketchHost implements FrameSource {
       case 'progress':
         if (this.waiting) this.arm(this.opts.watchdogMs ?? WATCHDOG_MS, 'draw');
         break;
+      case 'svg': {
+        const w = this.svgWaiters.shift();
+        w?.({ svg: m.svg, notes: m.notes, truncated: m.truncated });
+        break;
+      }
       case 'error':
         this.fail({ kind: 'error', phase: m.phase, name: m.name, message: m.message, line: m.line, column: m.column });
         break;

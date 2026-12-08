@@ -60,7 +60,9 @@ function deterministicCanvas(w: number, h: number): OffscreenCanvas {
   (c as unknown as { getContext: typeof getContext }).getContext = (id: string, o?: object) => {
     if (id !== '2d') return getContext(id, o);
     canvases2d.add(c);
-    return getContext(id, GPU_2D ? o : { ...o, willReadFrequently: true });
+    const ctx = getContext(id, GPU_2D ? o : { ...o, willReadFrequently: true });
+    if (RECORD && ctx && !recordings.has(c)) record(c, ctx as OffscreenCanvasRenderingContext2D);
+    return ctx;
   };
   return c;
 }
@@ -74,6 +76,242 @@ async function flush2d() {
     if (c.width === 0 || c.height === 0) continue;
     (await createImageBitmap(c)).close();
   }
+}
+
+// ---- 2b. Vector recording, for SVG export ----------------------------------------------------
+// With `record` on, every 2D context also writes what it draws as SVG elements, in canvas pixels.
+// Paths and text become vectors; images, clipping and gradients cannot, and are listed in a note.
+// A clear or an opaque fill over the whole canvas starts the drawing again, so a sketch that clears
+// every frame yields that frame, and one that never clears yields everything since it started.
+let RECORD = false;
+const MAX_ITEMS = 400_000;
+type Mat = { a: number; b: number; c: number; d: number; e: number; f: number };
+type Op = [string, number[]];
+interface Recording {
+  items: string[];
+  path: string[];
+  notes: Set<string>;
+  truncated: boolean;
+}
+const recordings = new Map<OffscreenCanvas, Recording>();
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const P = (m: Mat, x: number, y: number) => `${r2(m.a * x + m.c * y + m.e)} ${r2(m.b * x + m.d * y + m.f)}`;
+
+/** An elliptical arc as cubic Béziers, following the canvas rules for the sweep. */
+function arcD(m: Mat, x: number, y: number, rx: number, ry: number, rot: number, a0: number, a1: number, ccw: boolean, joined: boolean): string {
+  const TAU = Math.PI * 2;
+  let sweep: number;
+  if (!ccw && a1 - a0 >= TAU) sweep = TAU;
+  else if (ccw && a0 - a1 >= TAU) sweep = -TAU;
+  else if (!ccw) sweep = (((a1 - a0) % TAU) + TAU) % TAU;
+  else sweep = -((((a0 - a1) % TAU) + TAU) % TAU);
+  const cr = Math.cos(rot), sr = Math.sin(rot);
+  const at = (a: number, s = 1, dx = 0, dy = 0) => {
+    const ux = Math.cos(a) * s + dx, uy = Math.sin(a) * s + dy;
+    const px = ux * rx, py = uy * ry;
+    return P(m, x + px * cr - py * sr, y + px * sr + py * cr);
+  };
+  let d = `${joined ? 'L' : 'M'}${at(a0)}`;
+  const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+  const step = sweep / n;
+  const k = (4 / 3) * Math.tan(step / 4);
+  for (let i = 0; i < n; i++) {
+    const s = a0 + i * step, e = s + step;
+    const c1 = `${at(s, 1, -Math.sin(s) * k, Math.cos(s) * k)}`;
+    const c2 = `${at(e, 1, Math.sin(e) * k, -Math.cos(e) * k)}`;
+    d += `C${c1} ${c2} ${at(e)}`;
+  }
+  return d;
+}
+
+/** One path command as SVG path data under matrix m. `joined`: the path already has a current point. */
+function opD(m: Mat, [op, a]: Op, joined: boolean, notes: Set<string>): string {
+  switch (op) {
+    case 'moveTo': return `M${P(m, a[0]!, a[1]!)}`;
+    case 'lineTo': return `L${P(m, a[0]!, a[1]!)}`;
+    case 'bezierCurveTo': return `C${P(m, a[0]!, a[1]!)} ${P(m, a[2]!, a[3]!)} ${P(m, a[4]!, a[5]!)}`;
+    case 'quadraticCurveTo': return `Q${P(m, a[0]!, a[1]!)} ${P(m, a[2]!, a[3]!)}`;
+    case 'closePath': return 'Z';
+    case 'rect':
+    case 'roundRect': {
+      if (op === 'roundRect') notes.add('rounded rectangle corners (drawn square)');
+      const [x, y, w, h] = a as [number, number, number, number];
+      return `M${P(m, x, y)}L${P(m, x + w, y)}L${P(m, x + w, y + h)}L${P(m, x, y + h)}Z`;
+    }
+    case 'arc': return arcD(m, a[0]!, a[1]!, a[2]!, a[2]!, 0, a[3]!, a[4]!, !!a[5], joined);
+    case 'ellipse': return arcD(m, a[0]!, a[1]!, a[2]!, a[3]!, a[4]!, a[5]!, a[6]!, !!a[7], joined);
+    case 'arcTo':
+      notes.add('arcTo corners (drawn sharp)');
+      return `${joined ? 'L' : 'M'}${P(m, a[0]!, a[1]!)}`;
+    default: return '';
+  }
+}
+
+/** Path data whose every subpath is a single straight segment: no area to fill. */
+const FLAT = /^(M[-\d. ]+L[-\d. ]+)+$/;
+
+const PATH_OPS = ['moveTo', 'lineTo', 'bezierCurveTo', 'quadraticCurveTo', 'closePath', 'rect', 'roundRect', 'arc', 'ellipse', 'arcTo'];
+
+/** Path2D that remembers its commands, so p5 2.x shapes (built as Path2D) can be recorded. */
+function recordPath2D() {
+  const Base = g.Path2D as typeof Path2D;
+  class RecordedPath2D extends Base {
+    ops: Op[] | null = [];
+    constructor(from?: Path2D | string) {
+      super(from as Path2D);
+      if (typeof from === 'string') this.ops = null;
+      else if (from) this.ops = (from as RecordedPath2D).ops ? [...(from as RecordedPath2D).ops!] : null;
+    }
+    addPath(p: Path2D, t?: DOMMatrix2DInit) {
+      super.addPath(p, t);
+      const o = (p as RecordedPath2D).ops;
+      if (!this.ops) return;
+      if (!o || (t && (t.a !== 1 || t.b || t.c || t.d !== 1 || t.e || t.f))) this.ops = null;
+      else this.ops.push(...o);
+    }
+  }
+  for (const name of PATH_OPS) {
+    const base = (Base.prototype as unknown as Record<string, (...a: unknown[]) => void>)[name]!;
+    (RecordedPath2D.prototype as unknown as Record<string, unknown>)[name] = function (this: RecordedPath2D, ...a: number[]) {
+      base.apply(this, a);
+      this.ops?.push([name, a.map(v => (typeof v === 'number' ? v : 0))]);
+    };
+  }
+  g.Path2D = RecordedPath2D;
+}
+
+function record(c: OffscreenCanvas, ctx: OffscreenCanvasRenderingContext2D) {
+  const rec: Recording = { items: [], path: [], notes: new Set(), truncated: false };
+  recordings.set(c, rec);
+  const proto = Object.getPrototypeOf(ctx) as Record<string, (...a: unknown[]) => unknown>;
+  const self_ = ctx as unknown as Record<string, unknown>;
+  const mat = () => ctx.getTransform() as Mat;
+  const push = (s: string) => {
+    if (rec.items.length >= MAX_ITEMS) rec.truncated = true;
+    else rec.items.push(s);
+  };
+  const paint = (style: unknown): [string, number] => {
+    if (typeof style !== 'string') {
+      rec.notes.add('gradients and patterns (drawn grey)');
+      return ['#808080', 1];
+    }
+    const m = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(style);
+    return m ? [`rgb(${m[1]},${m[2]},${m[3]})`, Number(m[4])] : [style, 1];
+  };
+  const extra = () => {
+    const op = ctx.globalCompositeOperation;
+    if (op === 'source-over') return '';
+    const css = op === 'lighter' ? 'plus-lighter' : ['multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity'].includes(op) ? op : null;
+    if (!css) {
+      rec.notes.add(`the ${op} composite mode`);
+      return '';
+    }
+    return ` style="mix-blend-mode:${css}"`;
+  };
+  const opacity = (attr: string, a: number) => (a < 1 ? ` ${attr}="${Math.round(a * 1000) / 1000}"` : '');
+  const fillEl = (d: string, rule?: unknown) => {
+    // Lines with no area (p5 fills its line paths too) fill nothing: leave them out.
+    if (!d || FLAT.test(d)) return;
+    const [col, a] = paint(ctx.fillStyle);
+    push(`<path d="${d}" fill="${esc(col)}"${opacity('fill-opacity', a * ctx.globalAlpha)}${rule === 'evenodd' ? ' fill-rule="evenodd"' : ''}${extra()}/>`);
+  };
+  const strokeEl = (d: string) => {
+    if (!d) return;
+    const m = mat();
+    const k = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) || 1;
+    const [col, a] = paint(ctx.strokeStyle);
+    const dash = ctx.getLineDash();
+    push(
+      `<path d="${d}" fill="none" stroke="${esc(col)}" stroke-width="${r2(ctx.lineWidth * k)}"${opacity('stroke-opacity', a * ctx.globalAlpha)}` +
+        `${ctx.lineCap !== 'butt' ? ` stroke-linecap="${ctx.lineCap}"` : ''}${ctx.lineJoin !== 'miter' ? ` stroke-linejoin="${ctx.lineJoin}"` : ''}` +
+        `${dash.length ? ` stroke-dasharray="${dash.map(v => r2(v * k)).join(' ')}"${ctx.lineDashOffset ? ` stroke-dashoffset="${r2(ctx.lineDashOffset * k)}"` : ''}` : ''}${extra()}/>`,
+    );
+  };
+  const pathOf = (p: unknown): string | null => {
+    const ops = (p as { ops?: Op[] | null }).ops;
+    if (!ops) {
+      rec.notes.add('Path2D shapes made from SVG strings');
+      return null;
+    }
+    const m = mat();
+    let d = '';
+    for (const o of ops) d += opD(m, o, d.length > 0, rec.notes);
+    return d;
+  };
+  /** Whether rect x, y, w, h covers the whole canvas under the current transform. */
+  const covers = (x: number, y: number, w: number, h: number) => {
+    const m = mat();
+    if (Math.abs(m.b) > 1e-9 || Math.abs(m.c) > 1e-9) return false;
+    const x0 = Math.min(m.a * x + m.e, m.a * (x + w) + m.e), x1 = Math.max(m.a * x + m.e, m.a * (x + w) + m.e);
+    const y0 = Math.min(m.d * y + m.f, m.d * (y + h) + m.f), y1 = Math.max(m.d * y + m.f, m.d * (y + h) + m.f);
+    return x0 <= 0.5 && y0 <= 0.5 && x1 >= c.width - 0.5 && y1 >= c.height - 0.5;
+  };
+  const wrap = (name: string, fn: (...a: never[]) => void) => {
+    const base = proto[name]!;
+    self_[name] = function (...a: unknown[]) {
+      (fn as (...a: unknown[]) => void)(...a);
+      return base.apply(ctx, a);
+    };
+  };
+  wrap('beginPath', () => (rec.path = []));
+  for (const name of PATH_OPS) wrap(name, (...a: number[]) => rec.path.push(opD(mat(), [name, a], rec.path.length > 0, rec.notes)));
+  wrap('fill', (a?: unknown, b?: unknown) => {
+    if (a && typeof a === 'object') {
+      const d = pathOf(a);
+      if (d !== null) fillEl(d, b);
+    } else fillEl(rec.path.join(''), a);
+  });
+  wrap('stroke', (a?: unknown) => {
+    if (a && typeof a === 'object') {
+      const d = pathOf(a);
+      if (d !== null) strokeEl(d);
+    } else strokeEl(rec.path.join(''));
+  });
+  const rectD = (x: number, y: number, w: number, h: number) => opD(mat(), ['rect', [x, y, w, h]], false, rec.notes);
+  wrap('fillRect', (x: number, y: number, w: number, h: number) => {
+    const [, a] = paint(ctx.fillStyle);
+    if (covers(x, y, w, h) && a * ctx.globalAlpha >= 1 && ctx.globalCompositeOperation === 'source-over') {
+      rec.items = [];
+      rec.truncated = false;
+    }
+    fillEl(rectD(x, y, w, h));
+  });
+  wrap('strokeRect', (x: number, y: number, w: number, h: number) => strokeEl(rectD(x, y, w, h)));
+  wrap('clearRect', (x: number, y: number, w: number, h: number) => {
+    if (covers(x, y, w, h)) {
+      rec.items = [];
+      rec.truncated = false;
+    } else rec.notes.add('partial clears');
+  });
+  const text = (kind: 'fill' | 'stroke') => (s: unknown, x: number, y: number) => {
+    const m = mat();
+    const anchor = { center: 'middle', right: 'end', end: 'end' }[ctx.textAlign as string] ?? '';
+    const base = { top: 'text-before-edge', middle: 'central', bottom: 'text-after-edge', hanging: 'hanging' }[ctx.textBaseline as string] ?? '';
+    const [col, a] = paint(kind === 'fill' ? ctx.fillStyle : ctx.strokeStyle);
+    const look = kind === 'fill' ? `fill="${esc(col)}"${opacity('fill-opacity', a * ctx.globalAlpha)}` : `fill="none" stroke="${esc(col)}" stroke-width="${r2(ctx.lineWidth)}"${opacity('stroke-opacity', a * ctx.globalAlpha)}`;
+    push(
+      `<text transform="matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].map(r2).join(' ')})" x="${r2(x)}" y="${r2(y)}" style="font:${esc(ctx.font)}"${anchor ? ` text-anchor="${anchor}"` : ''}${base ? ` dominant-baseline="${base}"` : ''} ${look}${extra()}>${esc(String(s))}</text>`,
+    );
+  };
+  wrap('fillText', text('fill'));
+  wrap('strokeText', text('stroke'));
+  wrap('drawImage', () => rec.notes.add('images and other canvases'));
+  wrap('putImageData', () => rec.notes.add('pixel edits'));
+  wrap('clip', () => rec.notes.add('clipping (shapes drawn unclipped)'));
+}
+
+/** The main canvas's recording as one SVG document, sized in sketch units. */
+function svgOf(): { svg: string | null; notes: string[]; truncated: boolean } {
+  const c = canvas();
+  const rec = c ? recordings.get(c) : undefined;
+  if (!c || !rec) {
+    const why = runtime === 'pixi' ? 'PixiJS draws with WebGL' : c && !canvases2d.has(c) ? 'it draws with WebGL' : 'it drew nothing';
+    return { svg: null, notes: [why], truncated: false };
+  }
+  const w = c.width / density, h = c.height / density;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${c.width} ${c.height}">${rec.items.join('')}</svg>`;
+  return { svg, notes: [...rec.notes], truncated: rec.truncated };
 }
 
 // ---- 2. Minimal DOM so p5 1.x and 2.x load in a worker (from research spike P2) ---------------
@@ -422,6 +660,11 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   density = Math.max(1, Math.min(8, Math.round(m.density ?? 1)));
   g.devicePixelRatio = density;
   setParams(m.params);
+  RECORD = m.record === true;
+  if (RECORD) recordPath2D();
+  // geo: the geometry toolkit (src/geo/geo.js), a global in every sketch, its noise seeded per layer.
+  if (m.geo) g.geo = new Function(`${m.geo}
+return createGeo;`)()(m.seed);
   if (runtime === 'p5' && !(await initP5(m.libraryUrl))) return;
   if (runtime === 'pixi') {
     try {
@@ -539,6 +782,7 @@ self.addEventListener('message', (e: MessageEvent<HostToWorker>) => {
     if (m.type === 'step') return advance(m.frames, true, m.params, m.picture);
     if (m.type === 'params') return setParams(m.params);
     if (m.type === 'redraw') return redraw(m.params);
+    if (m.type === 'svg') post({ type: 'svg', ...svgOf() });
   });
 });
 // A rejected promise counts only if it came from the user's sketch (p5's own housekeeping, such as

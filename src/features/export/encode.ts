@@ -3,7 +3,7 @@ import type { Background } from '@/lib/compose';
 import { RenderError, type RenderDocument, type RenderFrames } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 
-export type ExportFormat = 'mp4' | 'webm' | 'gif' | 'png' | 'png-sequence' | 'html';
+export type ExportFormat = 'mp4' | 'webm' | 'gif' | 'png' | 'png-sequence' | 'svg' | 'html';
 export type VideoQuality = 'medium' | 'high' | 'best';
 
 export const FORMATS: ReadonlyArray<{ value: ExportFormat; label: string; ext: string; mime: string }> = [
@@ -12,6 +12,7 @@ export const FORMATS: ReadonlyArray<{ value: ExportFormat; label: string; ext: s
   { value: 'gif', label: 'GIF', ext: 'gif', mime: 'image/gif' },
   { value: 'png', label: 'PNG image (one frame)', ext: 'png', mime: 'image/png' },
   { value: 'png-sequence', label: 'PNG sequence (a folder of frames)', ext: 'png', mime: 'image/png' },
+  { value: 'svg', label: 'SVG (vectors, one frame)', ext: 'svg', mime: 'image/svg+xml' },
   { value: 'html', label: 'Web page (HTML)', ext: 'html', mime: 'text/html' },
 ];
 
@@ -26,8 +27,8 @@ const quality = async (q: VideoQuality): Promise<Quality> => {
 };
 
 export const isVideo = (f: ExportFormat) => f === 'mp4' || f === 'webm';
-/** Formats rendered frame by frame (everything but the live web page). */
-export const isAnimated = (f: ExportFormat) => f !== 'png' && f !== 'html';
+/** Formats rendered frame by frame (not one frame, an SVG or the live web page). */
+export const isAnimated = (f: ExportFormat) => f !== 'png' && f !== 'svg' && f !== 'html';
 export const formatInfo = (f: ExportFormat) => FORMATS.find(x => x.value === f)!;
 
 /** Document frames sampled at `fps` from `from` to `to` (inclusive, in document frames). */
@@ -75,6 +76,9 @@ export interface ExportResult {
   name: string;
   bytes: number;
   frames: number;
+  /** SVG only: shapes in the file, and what could not be saved as vectors. */
+  shapes?: number;
+  notes?: string[];
 }
 
 export async function save(dest: Destination, blob: Blob): Promise<string> {
