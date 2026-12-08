@@ -51,7 +51,7 @@ This document is the specification for the editor's interface. The tokens, the C
 | Monochrome | Chrome uses only the `gray` ramp through semantic tokens. | **User content** may carry any colour: the artwork, colour swatches, thumbnails, image and node previews. The field around a swatch stays grey. |
 | Dark only | One theme. `color-scheme: dark` is set at the root. | None. |
 | Inter only | Every element, including `code`, `kbd`, `pre` and the code editor, uses Inter. | None. Code uses Inter's Disambiguation set (ss02), tabular figures and a slashed zero instead of a monospace face. |
-| No radius | `border-radius` is 0 everywhere; base.css sets it on `*`. | None in chrome. Lucide icons keep their own drawn geometry (round caps), which is the icon library's design and is not redrawn. Circles in user content are content. |
+| No radius | `border-radius` is 0 everywhere; base.css sets it on `*`. | The **spinner** (in `.spinner` and pending buttons): a rotating arc only reads as loading when it is round. Lucide icons keep their own drawn geometry (round caps), which is the icon library's design and is not redrawn. Circles in user content are content. |
 
 Why these work for this product: a monochrome, square UI reads as a precise instrument (in the spirit of Blender, TouchDesigner and hardware tools), keeps attention on the canvas, and makes generated colour easy to judge because nothing nearby is tinted.
 
@@ -570,7 +570,7 @@ Inverse surface, bottom-right, in a polite live region that exists before any to
 ### 6.20 Progress, Spinner, Skeleton
 
 - **Progress:** a 2px bar, white on line.subtle, `role="progressbar"` with a value and a text twin ("Exporting frame 384 of 600"). Indeterminate slides a 30% segment.
-- **Spinner:** 12px square with one bright side, rotating at 900ms linear; `role="status"` with a label. Static under reduced motion.
+- **Spinner:** a 12px round arc (1.5px, three quarters of a circle, the one allowed radius), rotating at 900ms linear and centred in its box; `role="status"` with a label. Static under reduced motion.
 - **Skeleton:** flat control-rest blocks at the content's real geometry; a slow opacity pulse that stops under reduced motion. No shimmer gradients.
 
 ### 6.21 Empty state
@@ -712,7 +712,7 @@ Option names above are taken from outtrue's OPTIONS.md (2026-12-06 revision). Ve
 | tokens up to date | tokens.css or theme.css differs from what tokens.json generates |
 | contrast | any listed pair is under its minimum |
 | icons up to date | sprite.svg differs from the Lucide map, or a mapped icon is missing |
-| `no-radius` | any border-radius other than 0 |
+| `no-radius` | any border-radius other than 0 (the spinner carries a `ds-allow`) |
 | `no-raw-color` | hex, rgb, hsl or oklch in a component stylesheet |
 | `semantic-tokens-only` | a `--gray-*` or `--alpha-*` primitive read outside tokens.css |
 | `known-tokens` | a `var(--…)` that is not a token (with a did-you-mean) |
