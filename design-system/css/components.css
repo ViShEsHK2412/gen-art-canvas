@@ -114,10 +114,13 @@
 .button[aria-busy="true"]::after {
   content: "";
   position: absolute;
-  width: 10px;
-  height: 10px;
-  border: var(--border-width-thick) solid currentColor;
+  inset: 0;
+  margin: auto;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
   border-right-color: transparent;
+  border-radius: 50%; /* ds-allow: no-radius (spinner: a rotating arc must be round) */
   animation: spin var(--duration-loader) var(--ease-linear) infinite;
 }
 
@@ -825,10 +828,12 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 
 .spinner {
   display: inline-block;
+  flex: none;
   width: 12px;
   height: 12px;
-  border: var(--border-width-thick) solid var(--color-line-subtle);
-  border-top-color: var(--color-fg-primary);
+  border: 1.5px solid var(--color-fg-primary);
+  border-right-color: transparent;
+  border-radius: 50%; /* ds-allow: no-radius (spinner: a rotating arc must be round) */
   animation: spin var(--duration-loader) var(--ease-linear) infinite;
 }
 
