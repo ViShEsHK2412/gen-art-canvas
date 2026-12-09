@@ -2,7 +2,7 @@
 
 This is the one plan to build from. It brings together [15](15-how-everything-connects.md), [16](16-drawing-tools-and-phases.md), [17](17-modifiers-presets-style.md) and [18](18-best-picks-and-reuse-audit.md), plus the research notes J–AA. **Where those documents disagree, this one wins.** Notes Y, Z and AA are the newest, so they override 18. The detail stays in the source documents, and each item below names its source.
 
-Two independent audits on 2026-12-09 checked this plan, item by item, against 15–18 and notes U–AA. Every adopted item they found is now included, either in a phase or in §4, "Deferred and cut".
+Two independent audits on 2026-12-09 checked this plan, item by item, against 15–18 and notes U–AA. Every adopted item they found is now included, either in a phase or in §5, "Deferred and cut". Speed and complexity (notes AB, AC, AD) were researched last and are in §3 and in each phase.
 
 **The rules this plan follows:**
 - **Reuse proven work.** One pick per topic. Mature, reusable code beats writing our own. GPL, AGPL, non-commercial and proprietary code are ideas only.
@@ -96,11 +96,12 @@ The full library register is in [AA](notes/AA-library-register.md); licences and
 - **Move from dev to runtime:** culori, simplex-noise, d3-delaunay.
 - **Already present, import directly:** earcut@^3 (through Pixi), d3-zoom (through xyflow), acorn.
 - **Dev:**
-  - vitest, @vitest/browser, @playwright/test, pixelmatch, fast-check;
+  - vitest, @vitest/browser, @playwright/test, pixelmatch, fast-check, rollup-plugin-visualizer;
   - the `@types/*` packages listed in AA §5;
   - local `.d.ts` files for fastnoise-lite and adaptive-bezier-curve.
   - Later: resvg-wasm (MPL, unmodified) for SVG golden tests.
 - **Add with their phase:**
+  - use-sync-external-store (Phase 1); @tanstack/react-virtual (Phase 3); dagre (Phase 7, node auto layout);
   - harfbuzzjs, linebreak, wawoff2 (Phase 8);
   - pica, pdfjs-dist, the vtracer wasm built from the official repo, path-bool after a maturity re-check (Phase 9).
 - **Only if needed:**
@@ -142,7 +143,98 @@ The full library register is in [AA](notes/AA-library-register.md); licences and
 
 ---
 
-## 3. The phases
+## 3. Speed and complexity
+
+Researched last, comparing Figma, tldraw, Excalidraw, Graphite, Blender, Houdini, TouchDesigner, Unity/Godot, Pixi, React Flow, Unreal, After Effects and Photoshop. One method was chosen per topic. Detail: [AB](notes/AB-performance-render-eval.md) (rendering and computing), [AC](notes/AC-performance-app-ui.md) (interface), [AD](notes/AD-complexity-when-to-show.md) (when to show what).
+
+### 3.1 Rendering and computing (AB)
+
+| Topic | The method | Phase |
+|---|---|---|
+| What gets computed | Only what is drawn and on screen, what it references, open previews and export. Off-screen animated objects compute shape only | 1 |
+| Caching | Per-object stage versions; a picture cache capped at 256 MB; no LRU for node results | 1 |
+| Staying responsive | Latest request wins; stale answers dropped; long jobs check in every 8 ms; draft while dragging, sharp 150 ms after | 1 |
+| Level of detail | Curve smoothness by zoom step; effects at half resolution only while dragging; never fewer copies | 1, 6 |
+| Culling and hit testing | One rbush index of objects and whole copy sets, updated only when bounds move | 2, 4 |
+| GPU | Pixi on WebGL2, GPU instancing, shaders warmed at idle, ≤ 4 WebGL contexts, no WebGPU yet | 1, 4 |
+| Workers | Fixed jobs: settled art, export, one per sketch; encoding off the main thread | 1 |
+| Playback and export | Skip late frames by default ("Play every frame" option); frame cache for scrubbing; ≤ 2 export frames in flight | 5, 6 |
+| Memory | Undo ≤ 500 steps or 64 MB; images decoded at shown size; leak test | 1, 9 |
+| Measuring | Reference documents S, M, L; Playwright perf tests fail on a breach or a regression over 20%; per-object compute times in the app | 0, 7 |
+
+### 3.2 Interface (AC)
+
+What the research found in today's app:
+- dragging a number re-renders the whole editor on every pixel;
+- undo keeps full copies;
+- the layer list draws every row;
+- the first download is 523 KB gzip.
+
+| Topic | The method | Phase |
+|---|---|---|
+| React work | Panels subscribe to their own slice (`use-sync-external-store`); ≤ 1 dispatch per frame; per-frame values written straight to the screen | 1 |
+| Long lists | Layer tree virtualised (@tanstack/react-virtual); timeline lanes on one canvas | 3, 5 |
+| Node graph | React Flow, collapsed groups, plain boxes below 0.4 zoom, only on-screen nodes above 300 | 7 |
+| Inspector | Closed sections unmount; `content-visibility: auto`; scrub through refs | 2 |
+| Startup | Heavy panels load when opened, prefetch at idle; first-load JS ≤ 250 KB gzip | 0 |
+| Main thread | Heavy work in workers; `yieldToMain` in long loops; no task over 50 ms | 1 |
+| Saving | Worker-side autosave and load; assets as separate files; fflate only for zips | 1, 6 |
+| Memory | Every resource has an owner that frees it; heap-growth test | 0, 9 |
+
+### 3.3 Speed budgets
+
+Measured in Chromium on your machine. The interface rows are also tested at 4× CPU slow-down.
+
+| Interaction | Budget |
+|---|---|
+| Main-thread work per frame during any drag, pan or zoom | ≤ 8 ms |
+| Dragged object follows the pointer | 1 frame |
+| Any single task | ≤ 50 ms |
+| Hover hit test | ≤ 1 ms |
+| Selecting a layer (all views update) | ≤ 100 ms |
+| Scrubbing a number or slider | 60 fps |
+| Typing in the code editor | ≤ 16 ms per key |
+| Slider on a modifier | draft ≤ 50 ms, sharp ≤ 250 ms after release |
+| Sharp again after zooming | starts at 150 ms, done ≤ 400 ms |
+| Undo / redo | ≤ 100 ms to the settled picture |
+| Playback | 60 fps with 5,000 animated copies (Phase 4); 100,000 GPU copies (Phase 5) |
+| Layer tree with 10,000 rows | 60 fps scrolling, ≤ 60 rows in the page |
+| Node graph | 1,500 nodes open in ≤ 300 ms; panning 1,000 nodes ≥ 50 fps |
+| Opening a panel (after first load) | ≤ 150 ms |
+| Cold start to first edit | ≤ 1.5 s; first-load JS ≤ 250 KB gzip |
+| Open a project | ≤ 1 s to the first picture |
+| Autosave | ≤ 5 ms of main-thread time |
+| PNG export 4K | ≤ 3 s |
+| Video export 1080p60 | at least real time; no long tasks during export |
+| Memory | picture cache ≤ 256 MB; heap growth ≤ 10% after 10 open/close cycles; ≤ 4 WebGL contexts |
+
+### 3.4 When to show what (AD)
+
+The principle: **show what you are working on, and never hide anything you changed.**
+
+| Topic | The method | Phase |
+|---|---|---|
+| Settings | Two levels only: up to 5 core rows per section, then one More fold. Changed or driven values always visible. "Changed only" filter and search | 1, 2, 4 |
+| Context | The inspector follows the selection (Figma); a next-step bar under the selection with ≤ 4 actions (Photoshop) | 2, 4 |
+| Panels | Toolbar, layers, canvas, inspector. The bottom panel (Timeline, Nodes, Code) opens itself the first time it is needed (first key, "Open Nodes", a code error). Ctrl+\ is focus mode. No workspaces yet | 0, 5, 7 |
+| Node graph | Scoped to the selection; objects as closed frames; dagre auto layout; unused sockets hidden; 3 zoom detail levels; no minimap | 7 |
+| Code view | One file; the selected object's block unfolded, others folded to one line | 7 |
+| Timeline | Only animated values; selected object expanded; curve editor on demand | 5 |
+| Finding things | Command search (Ctrl+K / F3) as the safety net; tooltips with shortcuts; "See an example"; an empty canvas that says what to do; no tour | 1, 2, 4, 5 |
+| Defaults | Start blank; anything you add looks good in its first frame; presets behind "Start from an example" | 0, 2, 4 |
+| Cost | Quiet until it matters: time badge only over 8 ms; warning at 20,000 copies with Draft; errors where they happen | 1, 4, 7 |
+| Naming | One plain word per idea, verb-first commands, one glossary | All |
+
+**Complexity checks in every phase's break-ui pass:**
+- with nothing selected, at most 4 screen regions show: toolbar, layers, canvas, inspector;
+- no inspector section shows more than 5 rows plus More, unless rows were changed.
+
+AD's "Default screen by phase" table shows what you see on screen at the end of each phase.
+
+---
+
+
+## 4. The phases
 
 ### How every phase is run
 
@@ -153,7 +245,8 @@ The full library register is in [AA](notes/AA-library-register.md); licences and
    - the phase's "done when" rules: S1–S12 for drawing (16 §1), V1–V12 for the canvas (X §4), and per-tool lists (16 §3.x);
    - a pixel test that **preview equals export** for PNG, video, GIF, SVG and the web page, run on SwiftShader, and failing if skipped;
    - a test that every old project still opens and renders the same;
-   - a performance trace.
+   - **the speed budgets in §3.3** for everything the phase touches (Playwright perf tests; fail on a budget breach or a regression over 20%);
+   - **the complexity checks in §3.4.**
 4. **Break-ui stress pass:**
    - huge counts, empty documents, very long names;
    - tiny and huge zoom, a 1×1 and a 16384×16384 artboard;
@@ -203,6 +296,12 @@ A phase never starts before the previous one is signed off.
 - **Fixes:**
   - one colour palette for all GIF frames (no more flicker);
   - DESIGN.md §10 is now Base UI (done); Tweakpane also comes off the wrapped-libraries list.
+
+- **Speed and complexity (§3):**
+  - the perf harness: `perf.ts`, reference documents S, M and L, Playwright tests reading long frames (LoAF), Event Timing and heap use; a leak test; rollup-plugin-visualizer;
+  - a WebGL context counter, and cache and context lines in the HUD;
+  - heavy panels (CodeMirror, node graph, export) load only when opened, then prefetch at idle; Inter italic loads on demand; first-load JS checked at ≤ 250 KB gzip;
+  - the bottom panel stays closed; Ctrl+\ is focus mode.
 
 **Uses:** d3-zoom, Pixi, vitest, @playwright/test, pixelmatch, fast-check, idb-keyval, vendored chromotome, Wada and riso data.
 
@@ -258,6 +357,19 @@ A phase never starts before the previous one is signed off.
   - tinykeys shortcuts;
   - the cmdk command search (Ctrl+K and F3).
 
+- **Speed (§3.1–3.2):**
+  - **compute only what is needed:** objects that are drawn and on screen, what they reference, open previews and export; off-screen animated objects compute their shape but skip style, drawing and effects;
+  - each object's stages (shape, modifiers, style) carry their own version, so a style change never recomputes the shape;
+  - **latest wins:** one evaluation request at a time, each with a generation id; stale answers are dropped; long jobs check in every 8 ms so a newer request can cancel them;
+  - **draft then sharp:** a quick draft while dragging, the sharp version 150 ms after you stop;
+  - curve smoothness follows zoom in steps, so small zoom changes don't redraw everything;
+  - a **picture cache** capped at 256 MB (settable 128 MB–1 GB), dropping the least recently used picture first;
+  - **workers with fixed jobs:** one evaluates and draws settled art, one exports (video and GIF encoding move off the main thread, fixing `encode.ts`), one per sketch layer; at most 4 WebGL contexts;
+  - the evaluator reports each object's compute time;
+  - **interface:** panels subscribe to the slice of the document they show (`use-sync-external-store`); at most one dispatch per frame; values that change every frame are written straight to the screen, not through React; `yieldToMain` in long loops;
+  - **undo and saving:** undo capped at 500 steps or 64 MB; autosave and load run in the worker; images and assets stored as separate files, never inside the JSON;
+  - Param metadata marks which rows are core and which go under More (§3.4).
+
 **Uses:** immer, zod, comlink, browser-fs-access, paper, clipper2-ts, bezier-js, adaptive-bezier-curve, rbush, earcut, fastnoise-lite, simplex-noise, tinykeys, cmdk.
 
 **You can then:**
@@ -311,6 +423,13 @@ A phase never starts before the previous one is signed off.
 - **Export:** SVG export of drawn shapes with our document writer. Live shapes, point modes and ids are stored as `data-gac-*`, and the document JSON goes in `<metadata>`, so our own SVGs re-import exactly.
 - **Start screen:** the app opens on an empty artboard, and presets move to "Start from an example".
 
+- **Speed and complexity:**
+  - rbush also decides what is on screen (culling), updated only when an object's bounds move; Pixi render groups for the camera and the overlay;
+  - the inspector follows the selection; with nothing selected it shows the artboard;
+  - inspector sections hold up to 5 core rows, then one More fold; closed sections unmount; `content-visibility: auto`; scrubbing writes through refs;
+  - changed or driven values are never folded away; a "Changed only" filter and a search field;
+  - the empty artboard shows one hint line and "Start from an example"; tooltips show the shortcut.
+
 **Uses:** Base UI, react-colorful, culori, rbush, the Graphite and Excalidraw ports.
 
 **You can then:** draw, arrange and style a precise poster, and export it as SVG.
@@ -353,6 +472,10 @@ A phase never starts before the previous one is signed off.
   - a short import report;
   - clipboard support checked (Firefox; Chrome 147 fallback).
 - **Copy and paste of our own shapes** through a custom clipboard format.
+
+- **Speed and complexity:**
+  - the layer tree draws only visible rows (@tanstack/react-virtual), ≤ 60 rows in the page even with 10,000 layers;
+  - the falloff ring shows only while editing points.
 
 **Uses:** the Graphite and Penpot ports, Paper.js, svgpath.
 
@@ -406,6 +529,14 @@ A phase never starts before the previous one is signed off.
   - presets wave 1 (R §6), now meeting all 12 preset rules (R §3);
   - one "See an example" for each modifier.
 
+- **Speed and complexity:**
+  - GPU instancing through Pixi's instanced Mesh; shaders warmed up at idle;
+  - a per-modifier "Viewport off" switch (Blender);
+  - each copy set is one entry in the index, never one per copy; level of detail never reduces the number of copies;
+  - a **next-step bar** under the selection with at most 4 actions (Repeat · Drive · Style · Boolean);
+  - a time badge on a layer row only when the object costs over 8 ms; a warning at 20,000 copies with Draft one click away;
+  - the Affect section starts collapsed.
+
 **Uses:** ports of thi.ng, vpype, Godot Curve2D and canvas-sketch-util; fastnoise-lite, d3-shape, d3-contour, d3-delaunay, roughjs, polylabel, concaveman.
 
 **You can then:** draw a shape, then make a grid, ring, spiral, scatter or Voronoi of it, applied to all of it or just part.
@@ -450,6 +581,13 @@ A phase never starts before the previous one is signed off.
 - **Shared assets:** Palette, Gradient and Curve assets that many objects use.
 - **Variations grid gains Mutate:** each unlocked value is jittered ±10%, seeded.
 - **Presets:** presets wave 2, and one "See an example" for each controller.
+
+- **Speed and complexity:**
+  - playback skips late frames by default, with a "Play every frame" option;
+  - a frame cache for scrubbing, shown as a band on the timeline;
+  - timeline key lanes drawn on one canvas, with no React work during scrub or playback;
+  - the **timeline opens itself at the first key**, shows only animated values with the selected object expanded, and opens the curve editor on demand;
+  - 100,000 GPU copies with GPU controllers hold 60 fps.
 
 **Uses:** d3-ease, bezier-easing, d3-interpolate, d3-scale-chromatic, simplex-noise, flubber, acorn, the popmotion port.
 
@@ -514,6 +652,12 @@ A phase never starts before the previous one is signed off.
   - drop a PNG to restore its seed and settings;
   - zip with fflate, for PNG sequences when the folder picker is unavailable, and for project bundles.
 
+- **Speed and complexity:**
+  - effects drop to half resolution only while you are dragging (Draft), sharp when you stop;
+  - the pencil uses coalesced and predicted pointer events;
+  - export keeps at most 2 frames in flight;
+  - the Style section shows fill, stroke and width first, with offset, soften and masks under More; the pressure curve is under More.
+
 **Uses:** pixi-filters, lazy-brush, Paper.js, clipper2-ts, d3-shape, riso-colors, png-chunks, fflate; the vpype, hatched, occult, deduplicate and Godot ports; curve_fit_nd if needed.
 
 **You can then:**
@@ -556,6 +700,14 @@ A phase never starts before the previous one is signed off.
 - **Generators:** physics relax and packing (d3-force, d3-hierarchy).
 - **Presets:** presets wave 3.
 
+- **Speed and complexity:**
+  - the node graph opens **scoped to the selection** and its direct links, with Whole document as a toggle;
+  - each object is a closed frame you open (Tab); automatic layout with **dagre** (Tidy, L); unused sockets hidden; no minimap;
+  - three zoom detail levels: plain boxes below 0.4 zoom; only on-screen nodes are drawn above 300 nodes (`onlyRenderVisibleElements`); groups collapsed by default;
+  - the code view unfolds the selected object's block and folds every other object to one line;
+  - the timings overlay shows each node's and object's compute time;
+  - a React Compiler re-check.
+
 **Uses:** @xyflow/react, astring, d3-force, d3-hierarchy.
 
 **You can then:** build the flower-hill example end to end; bending the hill moves every flower.
@@ -587,6 +739,8 @@ A phase never starts before the previous one is signed off.
   - a fixed time step from frame 0, with checkpoints, so particles scrub exactly;
   - shaders cached per feature set.
 - **Presets:** text and particle presets.
+
+- **Speed and complexity:** fonts and HarfBuzz load on first Text use; each particle chip stack shows up to 5 core rows plus More.
 
 **Uses:** harfbuzzjs, linebreak, wawoff2, the troika port, Fontsource, the Godot particles port.
 
@@ -627,6 +781,8 @@ A phase never starts before the previous one is signed off.
   - image tracing (vtracer; compare with craft-trace's ideas: sub-pixel edges, shared curves).
 - **GPU simulation presets:** reaction-diffusion, physarum.
 
+- **Speed:** images are decoded at the size shown; the leak test covers images, ImageBitmaps and object URLs.
+
 **Uses:** pica, pdfjs-dist, vtracer (wasm), path-bool.
 
 **You can then:** take any generated piece and hand-adjust any single copy, trace images, and import PDFs.
@@ -637,7 +793,7 @@ A phase never starts before the previous one is signed off.
 
 ---
 
-## 4. Deferred and cut
+## 5. Deferred and cut
 
 **Cut (16 §8):**
 - **Collaboration work:** ops are kept for undo and the evaluator only.
@@ -648,7 +804,11 @@ A phase never starts before the previous one is signed off.
 
 **Not planned (X §3.7):** minimap, multiple artboards, canvas rotation, pan inertia.
 
-**Only if measured slow:** tiled settled-art rendering, and flatbush or kdbush.
+**Only if measured slow:** tiled settled-art rendering (horizontal bands, above 16 MP), and flatbush or kdbush (when an index update takes over 2 ms).
+
+**Stays cut, re-checked (AB §2):** the LRU cache of node results. Trigger: if undoing an expensive node takes over 100 ms, add a 2-entry previous-result slot. The byte-capped picture cache in §3 is a different thing, and is required.
+
+**Not now:** WebGPU (WebGL2 everywhere for now); workspaces (Draw / Animate / Nodes / Code layouts); an onboarding tour; React Compiler (re-checked in Phase 7).
 
 **Later, when artwork needs them:**
 - **More modifiers and simulations:**
@@ -673,7 +833,7 @@ A phase never starts before the previous one is signed off.
 
 ---
 
-## 5. Decisions
+## 6. Decisions
 
 | # | Decision | Status | Built in |
 |---|---|---|---|
@@ -689,7 +849,7 @@ A phase never starts before the previous one is signed off.
 | UI | Base UI with our tokens; no panel kits | Decided by you | 0, 2 |
 | Reuse | One mature pick per topic | Decided by you | All |
 
-## 6. Where everything is written
+## 7. Where everything is written
 
 | Topic | Document |
 |---|---|
@@ -701,6 +861,9 @@ A phase never starts before the previous one is signed off.
 | Engine, code view, exports, tests | [notes/Y](notes/Y-reuse-core-engine-export.md) |
 | Effects, text, interface | [notes/Z](notes/Z-reuse-effects-text-ui.md) |
 | Canvas, rules V1–V12 | [notes/X](notes/X-canvas-viewport.md) |
+| Speed: rendering and computing | [notes/AB](notes/AB-performance-render-eval.md) |
+| Speed: interface | [notes/AC](notes/AC-performance-app-ui.md) |
+| Complexity: when to show what, default screen by phase | [notes/AD](notes/AD-complexity-when-to-show.md) |
 | Presets | [notes/R](notes/R-presets.md) |
 | Style and effects | [notes/S](notes/S-style-effects.md) |
 | SVG import | [notes/T](notes/T-svg-import-paste.md) |

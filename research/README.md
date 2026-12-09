@@ -46,4 +46,5 @@ Research started 2026-12-08. **Build from [19 — Master plan](19-master-plan.md
 - **Drawing tools (M–O):** M select/transform/snap, N pen/path/pencil, O geometry/text/rendering
 - **Content (P–T):** P modifier catalogue (286 items), Q modifier code sources, R presets, S style and effects, T SVG import and paste
 - **Cross-checks (U–X):** U storytold vs plan, V Blender vs plan, W Unity/Godot/Unreal, X canvas and viewport
+- **Speed and complexity (AB–AD):** AB rendering and computing speed, AC interface speed, AD when to show what
 - **Reuse audit (Y–AA):** Y engine/code view/exports, Z effects/text/interface, **AA library register** (every library: licence, age, usage, verdict)
