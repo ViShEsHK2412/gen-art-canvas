@@ -23,6 +23,7 @@ Research started 2026-12-08. **Build from [19 — Master plan](19-master-plan.md
 | 17 | [Modifiers, presets, style](17-modifiers-presets-style.md) | Core modifiers, preset library, style stack, effect blocks, SVG import |
 | 18 | [Best picks and reuse audit](18-best-picks-and-reuse-audit.md) | One mature pick per topic; model changes D1–D8 |
 | 19 | [**Master plan**](19-master-plan.md) | **The plan to build from:** parts, libraries, phases 0–9, decisions |
+| 20 | [**Build plans**](20-build-plans/README.md) | Every phase, step by step: files, tests, done-when, commits; [DECISIONS](20-build-plans/DECISIONS.md), [CONSISTENCY](20-build-plans/CONSISTENCY.md) |
 
 `notes/` holds the raw evidence (source file paths, symbols, traced code paths, URLs):
 - **Architecture passes (A–H):**
