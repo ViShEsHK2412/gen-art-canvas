@@ -1,7 +1,7 @@
 import type { ParamValues } from '@/lib/params';
 import type { Runtime } from '@/lib/presets';
 import type { FrameInfo, FrameListener, FrameSource, HostStatus } from '@/lib/sketch-types';
-import type { HostToWorker, NodeInfo, NodeReport, WorkerToHost } from './protocol';
+import type { HostToWorker, LogLine, NodeInfo, NodeReport, WorkerToHost } from './protocol';
 import { GEO_SCRIPT } from '@/geo/source';
 import { rasterFor } from './raster';
 import { takeWorker } from './spares';
@@ -36,6 +36,8 @@ export interface SketchHostOptions {
   onFrame?: () => void;
   /** A node layer's per-node results changed. */
   onNodes?: (info: NodeInfo, report: NodeReport) => void;
+  /** The sketch printed something with console. */
+  onLog?: (lines: LogLine[], dropped: number) => void;
   /** Pixels per canvas unit (export at 2× or 4×). Default 1. */
   density?: number;
   /** Start from a warm spare worker (the preview). Never for density above 1. */
@@ -236,6 +238,9 @@ export class SketchHost implements FrameSource {
       }
       case 'nodes':
         this.opts.onNodes?.(m.info, m.report);
+        break;
+      case 'log':
+        this.opts.onLog?.(m.lines, m.dropped);
         break;
       case 'error':
         this.fail({ kind: 'error', phase: m.phase, name: m.name, message: m.message, line: m.line, column: m.column });

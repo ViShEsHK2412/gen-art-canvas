@@ -588,6 +588,12 @@ Says what the place is, how to fill it, and offers one next action: title (ui, 6
 
 The CodeMirror 6 theme is built from these tokens. Inter with `ss02`, tabular figures and slashed zero; 13px on a 20px line. Gutter numbers are disabled text; the current line number is secondary and its line gets the control-rest band; an error line number is primary and bold, and the error span gets a wavy underline in primary text. Syntax uses one hue: keywords primary 600, functions and numbers primary 400, properties secondary, strings secondary italic, comments tertiary.
 
+Completion is a raised list (surface.raised, hairline line.subtle, no icons) in caption size: the matched letters are primary 600, the signature tertiary after the name, the chosen row control-selected. Brackets and quotes close as you type.
+
+The console sits under the editor, collapsed to a 28px bar ("Console", the line count, how many were left out, Clear) until something is printed. Lines are caption size, at most 132px tall then scrolling, and stay scrolled to the newest unless you scroll up. Plain logs have no mark; warnings get the info icon and errors the alert icon, both on an overlay-hover band, because colour is not used for status. A Code node's lines start with its name in tertiary text; the frame number sits at the right in tabular figures.
+
+When a Code node is selected, the Code tab edits it: the header says "Node: name", and Run, Revert and the problem message behave as for a layer. A runtime failure is titled "This node failed on line N" (never the node's name, which can be a sentence) with the message capped at 96px and scrolling.
+
 ### 6.23 Timeline parts
 
 - Track headers on the left (200px), tracks on the right, a 24px ruler with micro tick labels.

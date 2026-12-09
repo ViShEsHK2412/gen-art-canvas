@@ -1,3 +1,4 @@
+import { sketchCompletions } from '@/lib/completions';
 import { RUNTIME_LABEL } from '@/lib/presets';
 import { memo, type ReactNode } from 'react';
 import { Button } from '@/design-system/components/button';
@@ -15,6 +16,8 @@ export interface CodePanelProps {
   onDraft: (code: string) => void;
   onRun: () => void;
   onRevert: () => void;
+  /** The console under the editor. */
+  console?: ReactNode;
   className?: string;
 }
 
@@ -29,13 +32,14 @@ const same = (a: CodePanelProps, b: CodePanelProps) =>
   a.onDraft === b.onDraft &&
   a.onRun === b.onRun &&
   a.onRevert === b.onRevert &&
+  a.console === b.console &&
   a.className === b.className &&
   (a.layer === b.layer || (!!a.layer && !!b.layer && SHOWN.every(k => a.layer![k] === b.layer![k])));
 
 /** Memoized on the fields it shows: a slider move changes the layer's values, not its code. */
 export const CodePanel = memo(CodePanelView, same);
 
-function CodePanelView({ heading, layer, status, onDraft, onRun, onRevert, className }: CodePanelProps) {
+function CodePanelView({ heading, layer, status, onDraft, onRun, onRevert, console: log, className }: CodePanelProps) {
   const title = heading ?? <PanelTitle>Code</PanelTitle>;
   if (!layer) {
     return (
@@ -82,7 +86,8 @@ function CodePanelView({ heading, layer, status, onDraft, onRun, onRevert, class
           </Message>
         </div>
       )}
-      <CodeEditor key={layer.id} className="min-h-0 flex-1" label={`Code for ${layer.name}`} value={layer.draft} onChange={onDraft} onRun={onRun} errorLine={errorLine} readOnly={layer.locked} />
+      <CodeEditor key={layer.id} className="min-h-0 flex-1" label={`Code for ${layer.name}`} value={layer.draft} onChange={onDraft} onRun={onRun} errorLine={errorLine} readOnly={layer.locked} completions={sketchCompletions(layer.runtime)} />
+      {log}
     </Panel>
   );
 }

@@ -8,6 +8,8 @@ import { Splitter } from '@/design-system/components/splitter';
 import { Tabs } from '@/design-system/components/tabs';
 import { Toolbar, ToolbarSeparator, ToolbarSpacer } from '@/design-system/components/toolbar';
 import { CodePanel } from '@/components/code-panel';
+import { ConsoleLog } from '@/components/console-log';
+import { NodeCodePanel } from '@/components/node-code-panel';
 import { Inspector } from '@/components/inspector';
 import { AddLayerDialog, DeleteLayerDialog } from '@/components/layer-dialogs';
 import { LayerList } from '@/components/layer-list';
@@ -17,11 +19,11 @@ import { Timeline } from '@/components/timeline';
 import { createDocumentStore, emptyDocument, layerFromPreset, randomSeed, useDocument, useHistory, type DocumentState, type DocumentStore } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
-import { FPS, P5_VERSION, useHostPool, useNodeView } from '@/features/sketch-host/host-pool';
+import { FPS, P5_VERSION, useHostPool, useLayerLog, useNodeView } from '@/features/sketch-host/host-pool';
 import { NodeEditor } from '@/components/node-editor';
 import { NodeProperties } from '@/components/node-properties';
 import { paramsAt } from '@/lib/animation';
-import { graphOf, isNodeLayer, NODE_PRESET } from '@/nodes/node-layer';
+import { graphOf, isCodeNode, isNodeLayer, NODE_PRESET } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
 import { paceNote, StatusBar } from '@/components/status-bar';
@@ -188,6 +190,11 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const graph = useMemo(() => (nodeValue === undefined ? null : graphOf({ values: { graph: nodeValue } })), [nodeValue]);
   const [nodePick, setNodePick] = useState<{ layer: string; node: string | null } | null>(null);
   const selectedNode = nodeLayer && nodePick?.layer === nodeLayer.id && graph?.nodes.some(n => n.id === nodePick.node) ? nodePick.node : null;
+  // A selected Code node takes the Code tab: its code is what there is to edit.
+  const codeNode = (selectedNode && graph?.nodes.find(n => n.id === selectedNode && isCodeNode(n))) || null;
+  const layerLog = useLayerLog(pool, selected?.id ?? null);
+  const clearLog = useCallback(() => selected && pool.clearLog(selected.id), [pool, selected]);
+  const consoleLog = useMemo(() => (selected ? <ConsoleLog lines={layerLog.lines} dropped={layerLog.dropped} onClear={clearLog} /> : null), [selected, layerLog, clearLog]);
   const nodeView = useNodeView(pool, nodeLayer?.id ?? null);
   const nodeInfo = nodeView?.info;
   const onGraph = (g: GraphDef, merge?: string) => nodeLayer && dispatch({ type: 'graph', id: nodeLayer.id, graph: g, merge });
@@ -400,7 +407,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             onResetParams={() => selected && dispatch({ type: 'resetParams', id: selected.id })}
             onNewSeed={() => selected && dispatch({ type: 'set', id: selected.id, patch: { seed: randomSeed() } })}
             onDelete={() => selected && askDelete(selected.id)}
-            nodes={nodeLayer && graph ? <NodeProperties graph={graph} nodeId={selectedNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} /> : undefined}
+            nodes={nodeLayer && graph ? <NodeProperties graph={graph} nodeId={selectedNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} onEditCode={() => setBottomTab('code')} /> : undefined}
           />
         ) : (
           <div />
@@ -410,6 +417,8 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       <Splitter label="Resize bottom panel" orientation="horizontal" grows="backward" value={sizes.bottom} min={LIMITS.bottom.min} max={layout.max.bottom} onChange={v => layout.set('bottom', v)} onReset={() => layout.reset('bottom')} />
       {sizes.bottom === 0 ? (
         <div />
+      ) : bottomTab === 'code' && nodeLayer && graph && codeNode ? (
+        <NodeCodePanel heading={bottomTabs} layerId={nodeLayer.id} graph={graph} node={codeNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} console={consoleLog} />
       ) : bottomTab === 'code' ? (
         <CodePanel
           heading={bottomTabs}
@@ -418,6 +427,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           onDraft={onDraft}
           onRun={onRunCode}
           onRevert={onRevertCode}
+          console={consoleLog}
         />
       ) : bottomTab === 'nodes' ? (
         <NodeEditor

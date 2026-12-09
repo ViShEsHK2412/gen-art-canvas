@@ -1,4 +1,5 @@
 // CodeMirror 6, wrapped: the rest of the app never imports @codemirror (outtrue wrapped-libraries).
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language';
@@ -19,8 +20,37 @@ export interface CodeEditorProps {
   errorLine?: number | null;
   /** Shows the code but refuses edits (a locked layer). */
   readOnly?: boolean;
+  /** Names to offer as you type, besides JavaScript's own: globals, and members as "geo.circle". */
+  completions?: readonly CodeCompletion[];
   className?: string;
 }
+
+export interface CodeCompletion {
+  /** The name, or a dotted member such as geo.circle. */
+  label: string;
+  /** Shown after the name, such as a signature. */
+  detail?: string;
+  /** A sentence about it, shown beside the list. */
+  info?: string;
+  type?: 'function' | 'variable' | 'constant' | 'namespace' | 'property';
+}
+
+/** Completes globals, and after a dot the members of a known global (geo., nodes., ctx.). */
+function completeFrom(list: readonly CodeCompletion[]) {
+  return (cx: CompletionContext): CompletionResult | null => {
+    const word = cx.matchBefore(/[\w$]+(?:\.[\w$]*)*/);
+    if (!word || (word.from === word.to && !cx.explicit)) return null;
+    const dot = word.text.lastIndexOf('.');
+    const owner = dot < 0 ? '' : word.text.slice(0, dot + 1);
+    const options = list
+      .filter(c => (owner ? c.label.startsWith(owner) && !c.label.slice(owner.length).includes('.') : !c.label.includes('.')))
+      .map(c => ({ label: owner ? c.label.slice(owner.length) : c.label, detail: c.detail, info: c.info, type: c.type }));
+    if (!options.length) return null;
+    return { from: word.from + (dot < 0 ? 0 : dot + 1), options, validFor: /^[\w$]*$/ };
+  };
+}
+
+const NO_COMPLETIONS: readonly CodeCompletion[] = [];
 
 const setErrorLine = StateEffect.define<number | null>();
 const errorLineField = StateField.define<DecorationSet>({
@@ -59,23 +89,31 @@ const theme = EditorView.theme(
     '.cm-activeLine': { backgroundColor: 'var(--color-control-rest)' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--color-control-selected)' },
     '.cm-matchingBracket': { backgroundColor: 'transparent', outline: '1px solid var(--color-line-strong)' },
+    '.cm-tooltip': { backgroundColor: 'var(--color-surface-raised)', border: 'var(--border-width-hairline) solid var(--color-line-subtle)', color: 'var(--color-fg-secondary)' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-family-sans)', fontSize: 'var(--font-size-caption)', maxHeight: '220px' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px var(--space-3)', lineHeight: '18px' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--color-control-selected)', color: 'var(--color-fg-primary)' },
+    '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--color-fg-primary)', fontWeight: '600' },
+    '.cm-completionDetail': { marginInlineStart: 'var(--space-3)', fontStyle: 'normal', color: 'var(--color-fg-tertiary)' },
+    '.cm-completionInfo': { padding: 'var(--space-2) var(--space-3)', maxWidth: '320px', fontSize: 'var(--font-size-caption)' },
     '.cm-errorLine': { textDecoration: 'underline wavy var(--color-fg-primary) 1px', textUnderlineOffset: '4px', backgroundColor: 'var(--color-control-rest)' },
   },
   { dark: true },
 );
 
 /** The code editor: Inter with code features, one-hue syntax, Ctrl+Enter runs, Escape then Tab leaves. */
-export function CodeEditor({ label, value, onChange, onRun, errorLine = null, readOnly = false, className }: CodeEditorProps) {
+export function CodeEditor({ label, value, onChange, onRun, errorLine = null, readOnly = false, completions = NO_COMPLETIONS, className }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const editable = useRef(new Compartment());
-  const latest = useRef({ onChange, onRun });
+  const latest = useRef({ onChange, onRun, completions });
   useEffect(() => {
-    latest.current = { onChange, onRun };
+    latest.current = { onChange, onRun, completions };
   });
 
   useEffect(() => {
     if (!host.current) return;
+    const appSource = (cx: CompletionContext) => completeFrom(latest.current.completions)(cx);
     const runKey = keymap.of([{ key: 'Mod-Enter', preventDefault: true, run: () => (latest.current.onRun?.(), true) }]);
     const extensions: Extension[] = [
       lineNumbers(),
@@ -86,9 +124,14 @@ export function CodeEditor({ label, value, onChange, onRun, errorLine = null, re
       indentOnInput(),
       bracketMatching(),
       javascript(),
+      closeBrackets(),
+      // JavaScript's own completions (keywords, names in the file) plus the app's globals.
+      autocompletion({ icons: false }),
+      // One source for the editor's life: completion matches results to sources by identity.
+      EditorState.languageData.of(() => [{ autocomplete: appSource }]),
       syntaxHighlighting(highlight),
       runKey,
-      keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+      keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
       errorLineField,
       editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
       theme,
@@ -110,9 +153,13 @@ export function CodeEditor({ label, value, onChange, onRun, errorLine = null, re
     if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
   }, [value]);
 
+  const marked = useRef<number | null>(null);
   useEffect(() => {
     const v = view.current;
     if (!v) return;
+    // Nothing to mark and nothing marked: no transaction, so typing is not interrupted (completion).
+    if (errorLine === null && marked.current === null) return;
+    marked.current = errorLine;
     const effects: StateEffect<unknown>[] = [setErrorLine.of(errorLine)];
     if (errorLine && errorLine >= 1 && errorLine <= v.state.doc.lines) effects.push(EditorView.scrollIntoView(v.state.doc.line(errorLine).from, { y: 'center' }));
     v.dispatch({ effects });

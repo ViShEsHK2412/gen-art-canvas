@@ -6,7 +6,7 @@ import { NumberField } from '@/design-system/components/number-field';
 import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
-import { defOf, EXPOSABLE, exposedLabel, exposeKey, isGroup, isUnknown, membersOf, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
+import { defOf, EXPOSABLE, exposedLabel, exposeKey, forkNode, isCodeNode, isGroup, isUnknown, membersOf, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
 import type { GraphDef, InputDef, NodeInfo } from '@/nodes/nodes';
 import { formatValue, inputLabel, setFlag } from './node-editor';
 import type { ReactNode } from 'react';
@@ -17,10 +17,12 @@ export interface NodePropertiesProps {
   info: NodeInfo | undefined;
   locked: boolean;
   onGraph: (graph: GraphDef, merge?: string) => void;
+  /** Opens the Code tab on the selected Code node. */
+  onEditCode?: () => void;
 }
 
 /** The inspector's section for a node layer: the selected node's inputs, its result and its error. */
-export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePropertiesProps) {
+export function NodeProperties({ graph, nodeId, info, locked, onGraph, onEditCode }: NodePropertiesProps) {
   const base = useId();
   const node = nodeId ? graph.nodes.find(n => n.id === nodeId) : undefined;
   if (node && isGroup(node)) return <GroupProperties graph={graph} groupId={node.id} locked={locked} onGraph={onGraph} />;
@@ -46,7 +48,7 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePro
   const sourceOf = (key: string) => {
     const e = graph.edges.find(x => x.to === node.id && x.toPort === key);
     const from = e && graph.nodes.find(n => n.id === e.from);
-    return from ? (NODES.BY_TYPE.get(from.type)?.label ?? from.type) : null;
+    return from ? (NODES.typeOf(from)?.label ?? from.type) : null;
   };
 
   return (
@@ -68,6 +70,25 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePro
       }
     >
       <p className="text-caption text-fg-tertiary">{def.help}</p>
+      {isCodeNode(node) && (
+        <>
+          <PropertyRow label="Name" htmlFor={`${base}-name`}>
+            <TextField id={`${base}-name`} label="Name" hideLabel value={node.label ?? ''} placeholder="Code" disabled={locked} onChange={label => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? { ...n, label } : n)) }, `label:${node.id}`)} />
+          </PropertyRow>
+          <div>
+            <Button size="sm" icon="code" onClick={onEditCode}>
+              Edit code
+            </Button>
+          </div>
+        </>
+      )}
+      {!isCodeNode(node) && !isUnknown(def) && !def.sink && (
+        <div>
+          <Button size="sm" variant="ghost" icon="code" disabled={locked} title="Turn this node into a Code node that does the same, to change how it works" onClick={() => { onGraph(forkNode(graph, node.id)); onEditCode?.(); }}>
+            Fork to code
+          </Button>
+        </div>
+      )}
       {!isUnknown(def) && def.outputs.length > 0 && (
         <PropertyRow label="Bypass">
           <Switch label={`Bypass ${def.label} (B)`} hideLabel checked={!!node.bypass} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'bypass', on) : n)) })} />
@@ -81,8 +102,11 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePro
       )}
       {isUnknown(def) && <Message tone="error" title="Unknown node">{def.help}</Message>}
       {result?.error && !isUnknown(def) && (
-        <Message tone="error" title={`${def.label} failed`}>
-          {result.error}
+        // A Code node's name can be a sentence: its title stays short, and the line goes in the title.
+        <Message tone="error" title={isCodeNode(node) ? `Failed${/^Line (\d+):/.exec(result.error) ? ` on line ${/^Line (\d+):/.exec(result.error)![1]}` : ''}` : `${def.label} failed`}>
+          <span className="line-clamp-6 wrap-anywhere" title={result.error}>
+            {isCodeNode(node) ? result.error.replace(/^Line \d+: /, '') : result.error}
+          </span>
         </Message>
       )}
       {def.inputs.map(input => {

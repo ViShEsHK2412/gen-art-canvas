@@ -3,7 +3,7 @@ import { paramsAt, type Track } from '@/lib/animation';
 import type { DocumentState, Layer } from '@/lib/document';
 import type { HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
-import type { NodeInfo, NodeReport } from './protocol';
+import type { LogLine, NodeInfo, NodeReport } from './protocol';
 
 /** What a node layer's last runs reported, for the node editor. */
 export interface NodeView {
@@ -17,6 +17,16 @@ export interface NodeView {
 
 /** How long wires stay lit after the last change. */
 const LIT_MS = 300;
+
+/** A layer's console: its latest lines, oldest first, and how many were left out. */
+export interface LayerLog {
+  lines: readonly LogLine[];
+  dropped: number;
+}
+
+/** Lines kept per layer; older ones scroll away. */
+const LOG_KEEP = 300;
+const EMPTY_LOG: LayerLog = { lines: [], dropped: 0 };
 import { onRasterChange, probeRaster } from './raster';
 import { Transport } from './transport';
 
@@ -198,6 +208,9 @@ export class HostPool {
         }
         this.onNodeReport(entry.layer.id, info, report);
       },
+      onLog: (lines, dropped) => {
+        if (host === entry.host) this.onLog(entry.layer.id, lines, dropped);
+      },
     });
     return host;
   }
@@ -300,6 +313,25 @@ export class HostPool {
     return this.nodeViews.get(layerId);
   }
 
+  private logs = new Map<string, LayerLog>();
+
+  private onLog(layerId: string, lines: LogLine[], dropped: number) {
+    const old = this.logs.get(layerId) ?? EMPTY_LOG;
+    const all = old.lines.length + lines.length > LOG_KEEP ? [...old.lines, ...lines].slice(-LOG_KEEP) : [...old.lines, ...lines];
+    this.logs.set(layerId, { lines: all, dropped: old.dropped + dropped });
+    this.emitNodes();
+  }
+
+  logOf(layerId: string): LayerLog {
+    return this.logs.get(layerId) ?? EMPTY_LOG;
+  }
+
+  clearLog(layerId: string) {
+    if (!this.logs.has(layerId)) return;
+    this.logs.delete(layerId);
+    this.emitNodes();
+  }
+
   private emitNodes() {
     for (const fn of this.nodeListeners) fn();
   }
@@ -351,6 +383,11 @@ export class HostPool {
 /** A node layer's latest per-node results (counts, values, errors). */
 export function useNodeInfo(pool: HostPool, layerId: string | null): NodeInfo | undefined {
   return useSyncExternalStore(pool.subscribeNodes, () => (layerId ? pool.nodeInfoOf(layerId) : undefined));
+}
+
+/** What a layer printed with console, for the console under the code. */
+export function useLayerLog(pool: HostPool, layerId: string | null): LayerLog {
+  return useSyncExternalStore(pool.subscribeNodes, () => (layerId ? pool.logOf(layerId) : EMPTY_LOG));
 }
 
 /** A node layer's info, lit wires, viewer and thumbnails. */

@@ -421,6 +421,60 @@ let frame = 0;
 const params: Record<string, unknown> = {};
 g.params = params;
 
+// ---- Console: what the sketch prints shows in the app's console, batched and capped --------------
+type LogLine = import('./protocol').LogLine;
+const LOG_PER_SECOND = 200;
+const LOG_TEXT = 500;
+let logLines: LogLine[] = [];
+let logDropped = 0;
+let logWindow = { at: 0, count: 0 };
+let logTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** A value as one readable line: strings as they are, the rest as short JSON-like text. */
+function show(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (v instanceof Error) return `${v.name}: ${v.message}`;
+  if (typeof v === 'function') return `[function ${v.name || 'anonymous'}]`;
+  try {
+    const seen = new WeakSet();
+    const s = JSON.stringify(v, (_, x: unknown) => {
+      if (typeof x === 'bigint') return `${x}n`;
+      if (typeof x === 'number' && !Number.isFinite(x)) return String(x);
+      if (x && typeof x === 'object') {
+        if (seen.has(x)) return '[circular]';
+        seen.add(x);
+      }
+      return x;
+    });
+    return s === undefined ? String(v) : s;
+  } catch {
+    return String(v);
+  }
+}
+
+function capture(level: LogLine['level'], args: unknown[]) {
+  const now = Date.now();
+  if (now - logWindow.at > 1000) logWindow = { at: now, count: 0 };
+  if (++logWindow.count > LOG_PER_SECOND) {
+    logDropped++;
+  } else {
+    let text = args.map(show).join(' ');
+    if (text.length > LOG_TEXT) text = `${text.slice(0, LOG_TEXT)}…`;
+    const source = typeof g.__logSource === 'string' ? g.__logSource : undefined;
+    logLines.push({ level, text, source, frame });
+  }
+  logTimer ??= setTimeout(() => {
+    logTimer = null;
+    post({ type: 'log', lines: logLines, dropped: logDropped });
+    logLines = [];
+    logDropped = 0;
+  }, 100);
+}
+
+for (const [name, level] of [['log', 'log'], ['info', 'log'], ['debug', 'log'], ['warn', 'warn'], ['error', 'error']] as const) {
+  console[name] = (...args: unknown[]) => capture(level, args);
+}
+
 // What the last drawn frame started from, so `redraw` can draw it again the same way.
 let before = { rng: 0, frameCount: 0 };
 
