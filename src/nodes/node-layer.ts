@@ -1,7 +1,8 @@
 import { createGeo } from '@/geo/geo';
 import type { Layer } from '@/lib/document';
 import type { Preset } from '@/lib/presets';
-import { createNodes, type GraphDef, type GraphNode, type NodeType } from './nodes';
+import { labelFromKey } from '@/lib/params';
+import { createNodes, type ExposedInput, type GraphDef, type GraphNode, type InputDef, type NodeType, type PortType } from './nodes';
 
 /**
  * A node layer is a Canvas 2D layer whose code is this fixed template: the graph lives in its `graph`
@@ -15,11 +16,69 @@ export const NODES = createNodes(createGeo(1));
 
 export const EMPTY_GRAPH: GraphDef = { nodes: [], edges: [] };
 
+export const inputLabel = (i: InputDef) => i.label ?? labelFromKey(i.key);
+
+/** Input types that can be layer parameters: the ones a slider, switch, colour, choice or text field sets. */
+export const EXPOSABLE: ReadonlySet<PortType> = new Set(['number', 'bool', 'color', 'select', 'text']);
+
+/** The node and input an exposed parameter points at, when both still exist. */
+export function exposedTarget(graph: GraphDef, x: ExposedInput): { node: GraphNode; def: NodeType; input: InputDef } | null {
+  const node = graph.nodes.find(n => n.id === x.node);
+  const def = node && NODES.BY_TYPE.get(node.type);
+  const input = def?.inputs.find(i => i.key === x.input);
+  return node && def && input && EXPOSABLE.has(input.type) ? { node, def, input } : null;
+}
+
+/** A slider's name: the input's own ("Count"), or with its node's ("Repeat radial count") when two share it. */
+export function exposedLabel(graph: GraphDef, x: ExposedInput): string {
+  if (x.label?.trim()) return x.label.trim();
+  const t = exposedTarget(graph, x);
+  if (!t) return x.key;
+  const own = inputLabel(t.input);
+  const shared = (graph.exposed ?? []).some(o => o !== x && o.key !== x.key && (() => {
+    const u = exposedTarget(graph, o);
+    return !!u && inputLabel(u.input) === own;
+  })());
+  return shared ? `${t.def.label} ${own.toLowerCase()}` : own;
+}
+
+/** A parameter key for a node input: readable (polygon_radius), an identifier, unique in the layer. */
+export function exposeKey(graph: GraphDef, nodeId: string, input: string): string {
+  const node = graph.nodes.find(n => n.id === nodeId);
+  const base = `${node?.type ?? 'node'}_${input}`.replace(/[^a-z0-9_]+/gi, '_').replace(/^(\d)/, '_$1');
+  const taken = new Set([...(graph.exposed ?? []).map(x => x.key), 'graph']);
+  let key = base;
+  for (let i = 2; taken.has(key); i++) key = `${base}_${i}`;
+  return key;
+}
+
+/** The `params` lines for a graph's exposed inputs, defaulting to each input's current value. */
+function exposedParams(graph: GraphDef): string[] {
+  return (graph.exposed ?? []).flatMap(x => {
+    const t = exposedTarget(graph, x);
+    if (!t) return [];
+    const { node, input } = t;
+    const value = node.values[input.key] ?? input.value;
+    const fields = [`value: ${JSON.stringify(value)}`, `label: ${JSON.stringify(exposedLabel(graph, x))}`];
+    if (input.type === 'number') {
+      if (input.min !== undefined) fields.push(`min: ${input.min}`);
+      if (input.max !== undefined) fields.push(`max: ${input.max}`);
+      if (input.step !== undefined) fields.push(`step: ${input.step}`);
+    }
+    if (input.type === 'select') fields.push(`options: ${JSON.stringify(input.options ?? [])}`);
+    return [`  ${x.key}: { ${fields.join(', ')} },`];
+  });
+}
+
+/** What of a graph shapes the layer's code: only its exposed parameters. */
+export const exposureOf = (graph: GraphDef) => exposedParams(graph).join('\n');
+
 export function nodeLayerCode(graph: GraphDef): string {
   return `${NODE_MARKER} this layer is drawn by its nodes. Edit them in the Nodes tab.
 // nodes, the graph engine, is a global in every sketch, like geo.
 export const params = {
   graph: ${JSON.stringify(JSON.stringify(graph))},
+${exposedParams(graph).join('\n')}
 };
 
 export const size = [1080, 1080];
@@ -27,7 +86,7 @@ export const size = [1080, 1080];
 const graph = nodes.runner();
 
 export function draw({ ctx, t, frame, width, height, params }) {
-  const result = graph.run(params.graph, { t, frame, width, height });
+  const result = graph.run(params.graph, { t, frame, width, height, params });
   nodes.draw(ctx, result, width, height);
   nodes.report(result);
 }
@@ -44,7 +103,9 @@ export function graphOf(layer: Pick<Layer, 'values'>): GraphDef {
   if (typeof raw !== 'string') return EMPTY_GRAPH;
   try {
     const g = JSON.parse(raw) as Partial<GraphDef>;
-    return { nodes: Array.isArray(g.nodes) ? g.nodes : [], edges: Array.isArray(g.edges) ? g.edges : [] };
+    const graph: GraphDef = { nodes: Array.isArray(g.nodes) ? g.nodes : [], edges: Array.isArray(g.edges) ? g.edges : [] };
+    if (Array.isArray(g.exposed) && g.exposed.length) graph.exposed = g.exposed;
+    return graph;
   } catch {
     return EMPTY_GRAPH;
   }
@@ -89,6 +150,48 @@ export function newEdgeId(): string {
 /** A node of `type` with no values of its own (so it follows the type's defaults). */
 export function makeNode(graph: GraphDef, type: string, x: number, y: number): GraphNode {
   return { id: newNodeId(graph, type), type, x: Math.round(x), y: Math.round(y), values: {} };
+}
+
+// ---- groups ---------------------------------------------------------------------------------------
+/**
+ * A group is a named frame around nodes: a node of type `group` that the engine never runs. Its members
+ * carry its id in `group`; the frame's box follows them, and dragging it moves them together.
+ */
+export const GROUP_TYPE = 'group';
+export const isGroup = (n: GraphNode) => n.type === GROUP_TYPE;
+export const membersOf = (graph: GraphDef, groupId: string) => graph.nodes.filter(n => n.group === groupId && !isGroup(n));
+
+/** Puts nodes in a new group (leaving any group they were in) and returns the graph and the group's id. */
+export function groupNodes(graph: GraphDef, ids: readonly string[], label = 'Group'): { graph: GraphDef; id: string } {
+  const pick = new Set(graph.nodes.filter(n => ids.includes(n.id) && !isGroup(n)).map(n => n.id));
+  const id = newNodeId(graph, GROUP_TYPE);
+  if (!pick.size) return { graph, id };
+  const frame: GraphNode = { id, type: GROUP_TYPE, x: 0, y: 0, values: {}, label };
+  const nodes = graph.nodes.map(n => (pick.has(n.id) ? { ...n, group: id } : n));
+  return { graph: tidyGroups({ ...graph, nodes: [frame, ...nodes] }), id };
+}
+
+/** Takes a group's frame away; its nodes stay where they are. */
+export function ungroup(graph: GraphDef, groupId: string): GraphDef {
+  return tidyGroups({ ...graph, nodes: graph.nodes.filter(n => n.id !== groupId).map(n => (n.group === groupId ? withoutGroup(n) : n)) });
+}
+
+function withoutGroup(n: GraphNode): GraphNode {
+  const { group: _, ...rest } = n;
+  return rest;
+}
+
+/** Drops groups with no nodes left and group marks that point at no group. */
+export function tidyGroups(graph: GraphDef): GraphDef {
+  const used = new Set(graph.nodes.filter(n => !isGroup(n) && n.group).map(n => n.group));
+  const groups = new Set(graph.nodes.filter(n => isGroup(n) && used.has(n.id)).map(n => n.id));
+  let changed = false;
+  const nodes = graph.nodes.flatMap(n => {
+    if (isGroup(n) && !groups.has(n.id)) return (changed = true), [];
+    if (n.group && !groups.has(n.group)) return (changed = true), [withoutGroup(n)];
+    return [n];
+  });
+  return changed ? { ...graph, nodes } : graph;
 }
 
 /** A hexagon, rounded, wobbling with noise over time and repeated around the centre. */

@@ -60,7 +60,9 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
   // What the artwork shows now: animated parameters at the playhead, the rest as set.
   const shown = paramsAt(layer.params, layer.values, tracks, frame);
   const at = `${Math.round((frame / fps) * 10) / 10} s`;
-  const changed = layer.params.some(p => layer.values[p.key] !== p.value) || tracks.some(t => t.keys.length > 0);
+  // A node layer's graph is edited in the Nodes tab; its other parameters are the inputs it exposes.
+  const params = nodes ? layer.params.filter(p => p.key !== 'graph') : layer.params;
+  const changed = params.some(p => layer.values[p.key] !== p.value) || tracks.some(t => t.keys.length > 0);
   return (
     <>
       {locked && <p className="border-b border-line-subtle px-3 py-2 text-caption text-fg-tertiary">{layer.name} is locked. Unlock it to change its settings.</p>}
@@ -100,7 +102,8 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </div>
         </PropertyRow>
       </Section>
-{nodes ?? (
+      {nodes}
+      {(!nodes || params.length > 0) && (
       <Section
         title="Parameters"
         action={
@@ -118,12 +121,12 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           ) : undefined
         }
       >
-        {layer.params.length === 0 ? (
+        {params.length === 0 ? (
           <p className="text-caption text-fg-tertiary">
             This sketch has no parameters. Add <code className="text-fg-secondary">export const params = {'{ size: 200 }'}</code> to its code to get a slider.
           </p>
         ) : (
-          layer.params.map(spec => {
+          params.map(spec => {
             const track = tracks.find(t => t.param === spec.key && t.keys.length > 0);
             const state: DriverState = !track ? 'none' : keyAt(track, frame) ? 'key' : 'animated';
             const label =

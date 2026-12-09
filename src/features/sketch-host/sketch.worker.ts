@@ -6,6 +6,7 @@
 type HostToWorker = import('./protocol').HostToWorker;
 type WorkerToHost = import('./protocol').WorkerToHost;
 type NodeInfo = import('./protocol').NodeInfo;
+type NodeReport = import('./protocol').NodeReport;
 
 // Everything lives in this closure: the global scope belongs to p5 global mode and the user's sketch,
 // so a sketch that declares `function init()` or `step` never collides with the worker's own names.
@@ -671,7 +672,7 @@ return [createGeo, createNodes];`)();
     g.geo = createGeo(m.seed);
     g.nodes = createNodes(g.geo);
     // Node layers report each node's result (a count, a value or an error) for the editor.
-    g.__reportNodes = (info: NodeInfo) => post({ type: 'nodes', info });
+    g.__reportNodes = (info: NodeInfo, report: NodeReport) => post({ type: 'nodes', info, report }, Object.values(report.previews ?? {}));
   }
   if (runtime === 'p5' && !(await initP5(m.libraryUrl))) return;
   if (runtime === 'pixi') {

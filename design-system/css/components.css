@@ -992,6 +992,14 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
 .node[data-state="error"] .node__header { background: var(--color-surface-inverse); color: var(--color-fg-inverse); border-bottom-color: var(--color-surface-inverse); }
 .node[data-state="error"] .node__header .icon { color: var(--color-fg-inverse); }
 .node[data-state="bypassed"] { opacity: 0.5; border-style: dashed; }
+/* An input set by a layer slider: a sliders mark after its name, and the slider's value. */
+.port__exposed { display: grid; flex: none; color: var(--color-icon-muted); }
+/* A group's frame: behind its nodes, a quiet outline with its name on top. */
+.node-frame { width: 100%; height: 100%; background: var(--color-overlay-hover); border: var(--border-width-hairline) dashed var(--color-line-strong); }
+.node-frame[aria-selected="true"] { border-style: solid; border-color: var(--color-line-selected); }
+.node-frame__header { display: flex; align-items: center; gap: var(--space-3); height: 28px; padding: 0 var(--space-4); color: var(--color-fg-secondary); font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); }
+.node-frame__header .icon { color: var(--color-icon-muted); }
+.node-frame__header .status { flex: none; margin-inline-start: auto; font-weight: var(--font-weight-regular); color: var(--color-fg-tertiary); white-space: nowrap; }
 .wires { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .wire { fill: none; stroke: var(--color-graph-wire); stroke-width: 1.5; }
 .wire[data-active] { stroke: var(--color-graph-wire-active); }
@@ -1011,9 +1019,12 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
 /* xyflow sizes its wire layers from a zero-size viewport and relies on overflow: the base rule's max-width would hide them. */
 .graph svg { max-width: none; }
 .graph .react-flow__edge.selected .react-flow__edge-path { stroke-width: 2; }
+/* Data along this wire changed this frame (DESIGN.md §6.24); selection still wins. */
+.graph .react-flow__edge.is-active:not(.selected) .react-flow__edge-path { stroke: var(--color-graph-wire-active); }
+.graph canvas.node__preview { display: block; width: 100%; }
 .graph .react-flow__node { cursor: default; }
 .graph .react-flow__node:focus-visible { outline: none; }
-.graph .react-flow__node:focus-visible .node { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: var(--space-1); }
+.graph .react-flow__node:focus-visible .node, .graph .react-flow__node:focus-visible .node-frame { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: var(--space-1); }
 .graph .react-flow__node .node { position: relative; }
 .node__count { color: var(--color-fg-tertiary); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
 .node[data-state="error"] .node__count { color: var(--color-fg-inverse); }
@@ -1045,6 +1056,8 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
 .graph .port:has(.port__handle.valid)::before { background: var(--color-fg-primary); border-color: var(--color-fg-primary); }
 .graph__empty { position: absolute; inset: 0; display: grid; place-items: center; z-index: var(--z-canvas-overlay); pointer-events: none; }
 .graph__empty > * { pointer-events: auto; }
+.graph__notice { position: absolute; top: var(--space-4); left: var(--space-4); right: 96px; z-index: var(--z-canvas-overlay); display: flex; align-items: center; gap: var(--space-3); width: fit-content; max-width: calc(100% - 112px); padding: var(--space-2) var(--space-4); background: var(--color-surface-raised); border: var(--border-width-hairline) solid var(--color-line-strong); color: var(--color-fg-primary); font-size: var(--font-size-caption); }
+.graph__notice .icon { flex: none; color: var(--color-icon-default); }
 .graph__tools { position: absolute; top: var(--space-4); right: var(--space-4); z-index: var(--z-canvas-overlay); background: var(--color-surface-raised); border: var(--border-width-hairline) solid var(--color-line-subtle); }
 
 /* =========================================================================

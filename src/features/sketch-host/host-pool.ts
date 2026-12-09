@@ -3,7 +3,20 @@ import { paramsAt, type Track } from '@/lib/animation';
 import type { DocumentState, Layer } from '@/lib/document';
 import type { HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
-import type { NodeInfo } from './protocol';
+import type { NodeInfo, NodeReport } from './protocol';
+
+/** What a node layer's last runs reported, for the node editor. */
+export interface NodeView {
+  info: NodeInfo;
+  /** Nodes whose result changed lately: the wires out of them light up. Empty once nothing changes. */
+  changed: ReadonlySet<string>;
+  viewing: string | null;
+  /** Each previewed node's latest thumbnail. */
+  previews: ReadonlyMap<string, ImageBitmap>;
+}
+
+/** How long wires stay lit after the last change. */
+const LIT_MS = 300;
 import { onRasterChange, probeRaster } from './raster';
 import { Transport } from './transport';
 
@@ -55,7 +68,8 @@ export class HostPool {
   private listeners = new Set<() => void>();
   private snapshot: PoolSnapshot = { hosts: new Map(), statuses: {}, refining: new Set() };
   /** Node layers' latest per-node results, by layer id, for the node editor. */
-  private nodeInfo = new Map<string, NodeInfo>();
+  private nodeViews = new Map<string, NodeView>();
+  private unlight = new Map<string, ReturnType<typeof setTimeout>>();
   private nodeListeners = new Set<() => void>();
   readonly transport = new Transport(1000 / FPS);
 
@@ -176,10 +190,13 @@ export class HostPool {
       spare: true,
       paramsAt: f => (entry.tracks.length ? paramsAt(entry.layer.params, entry.layer.values, entry.tracks, f) : null),
       onFrame: () => this.onHostFrame(entry, host),
-      onNodes: info => {
-        if (host !== entry.host) return; // a background replay reports the same graph
-        this.nodeInfo.set(entry.layer.id, info);
-        for (const fn of this.nodeListeners) fn();
+      onNodes: (info, report) => {
+        if (host !== entry.host) {
+          // A background replay reports the same graph: drop its thumbnails.
+          for (const b of Object.values(report.previews ?? {})) b.close();
+          return;
+        }
+        this.onNodeReport(entry.layer.id, info, report);
       },
     });
     return host;
@@ -261,6 +278,13 @@ export class HostPool {
     this.transport.remove(e.host);
     e.host.dispose();
     this.entries.delete(id);
+    const v = this.nodeViews.get(id);
+    if (v) {
+      for (const b of v.previews.values()) b.close();
+      this.nodeViews.delete(id);
+      clearTimeout(this.unlight.get(id));
+      this.unlight.delete(id);
+    }
   }
 
   subscribeNodes = (fn: () => void) => {
@@ -269,7 +293,45 @@ export class HostPool {
   };
 
   nodeInfoOf(layerId: string): NodeInfo | undefined {
-    return this.nodeInfo.get(layerId);
+    return this.nodeViews.get(layerId)?.info;
+  }
+
+  nodeViewOf(layerId: string): NodeView | undefined {
+    return this.nodeViews.get(layerId);
+  }
+
+  private emitNodes() {
+    for (const fn of this.nodeListeners) fn();
+  }
+
+  private onNodeReport(layerId: string, info: NodeInfo, report: NodeReport) {
+    const old = this.nodeViews.get(layerId);
+    let previews = old?.previews ?? new Map<string, ImageBitmap>();
+    const fresh = Object.entries(report.previews ?? {});
+    if (fresh.length) {
+      const next = new Map(previews);
+      for (const [id, bitmap] of fresh) {
+        next.get(id)?.close();
+        next.set(id, bitmap);
+      }
+      previews = next;
+    }
+    const changed = report.changed.length ? new Set(report.changed) : (old?.changed ?? new Set<string>());
+    this.nodeViews.set(layerId, { info, changed, viewing: report.viewing, previews });
+    // Wires stay lit while reports of changes keep coming, then go out.
+    clearTimeout(this.unlight.get(layerId));
+    if (changed.size)
+      this.unlight.set(
+        layerId,
+        setTimeout(() => {
+          const v = this.nodeViews.get(layerId);
+          if (v?.changed.size) {
+            this.nodeViews.set(layerId, { ...v, changed: new Set() });
+            this.emitNodes();
+          }
+        }, LIT_MS),
+      );
+    this.emitNodes();
   }
 
   private publish() {
@@ -289,6 +351,11 @@ export class HostPool {
 /** A node layer's latest per-node results (counts, values, errors). */
 export function useNodeInfo(pool: HostPool, layerId: string | null): NodeInfo | undefined {
   return useSyncExternalStore(pool.subscribeNodes, () => (layerId ? pool.nodeInfoOf(layerId) : undefined));
+}
+
+/** A node layer's info, lit wires, viewer and thumbnails. */
+export function useNodeView(pool: HostPool, layerId: string | null): NodeView | undefined {
+  return useSyncExternalStore(pool.subscribeNodes, () => (layerId ? pool.nodeViewOf(layerId) : undefined));
 }
 
 /** The pool for the app's lifetime, synced to `layers` on every change. */
