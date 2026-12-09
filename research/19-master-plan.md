@@ -87,156 +87,281 @@ The full library register is in [AA](notes/AA-library-register.md). Licences and
 
 ## 3. The phases
 
-Every phase ends with:
-- tests;
-- a performance trace;
-- the break-ui stress pass;
-- a check that **preview equals export** on all formats;
-- your sign-off;
-- one commit.
+### How every phase is run
 
-The **"done when" rules** are S1–S12 (16 §1) for drawing and V1–V12 (X) for the canvas. Old projects must keep opening in every phase.
+1. **Plan the phase** in detail: the files, the steps and the tests.
+2. **Build it** in small steps.
+3. **Test it:**
+   - unit tests and browser tests;
+   - the "done when" rules for the phase (S1–S12 for drawing, V1–V12 for the canvas);
+   - a pixel test that **preview equals export** for PNG, video, GIF, SVG and the web page;
+   - a test that every old project still opens and renders the same;
+   - a performance trace.
+4. **Break-ui stress pass:** worst-case data such as huge counts, tiny and huge zoom, empty documents and very long names.
+5. **Your hands-on sign-off.**
+6. **One commit,** authored by Vishesh Kathuria only.
 
-### Phase 0: Quick wins (optional, about 2–3 days)
-Useful straight away, and they set up what the later phases test against.
-- **Test harness:** vitest (+ browser mode), Playwright with pixelmatch, and fast-check, plus a first test for every existing export.
-- **Canvas quick win (X):**
-  - pan and zoom with d3-zoom;
-  - Shift+0/1/2 zoom shortcuts;
-  - Space tap to play, hold to pan;
-  - previews rendered at screen resolution (sharp on your display);
-  - mipmaps, so fine patterns don't shimmer;
+A phase is never started before the previous one is signed off.
+
+---
+
+### Phase 0: Quick wins
+**Goal.** Make the current app noticeably better within days, and put in the testing base that every later phase relies on.
+
+**Builds:**
+- **Test harness:** vitest (with browser mode), Playwright with pixelmatch, and fast-check. Every existing export gets its first test.
+- **Canvas fixes:**
+  - pan and zoom with d3-zoom, zooming around the cursor;
+  - Shift+0 for 100%, Shift+1 to fit the artboard, Shift+2 to fit the selection;
+  - Space: tap to play, hold to pan;
+  - previews at full screen resolution (sharp on your display);
+  - smooth zoomed-out patterns (mipmaps);
   - a checkerboard behind transparency;
-  - sharp overlay lines;
-  - react to screen-scaling changes.
-- **Preset quick win (R §6.2):**
-  - a palette setting (chromotome + Wada) and a seed dice button on the 9 kept presets;
-  - fix Flow field and Swarm so they repeat exactly;
+  - pin-sharp overlay lines;
+  - follows screen-scaling changes.
+- **Preset fixes:**
+  - a palette setting (chromotome and Sanzo Wada palettes) and a seed dice button on the 9 kept presets;
+  - Flow field and Swarm made exactly repeatable;
   - margins and 2 px lines;
-  - a complete first frame;
+  - complete first frames;
   - a picker grouped by look, with thumbnails;
   - library demos moved to a "Library examples" shelf.
-- **Fix:** the GIF palette flicker (`encode.ts:155`).
+- **Bug fix:** one colour palette for all GIF frames (no more flicker).
 
-### Phase 1: Foundations (nothing new to draw yet)
+**Uses:** d3-zoom (already installed), Pixi, vitest, @playwright/test, pixelmatch, fast-check, chromotome and Wada data (vendored).
+
+**You can then:** zoom into your work and move around it, get sharper previews, use nicer presets with palettes and a dice button, and export GIFs without flicker.
+
+**Done when:** canvas rules V1–V12 pass where they apply, every existing export has a passing test, and the 9 presets pass the preset rules (R §3).
+
+---
+
+### Phase 1: Foundations
+**Goal.** The new heart of the app: one document that every view will share. Nothing new to draw yet.
+
+**Builds:**
 - **Document v2:**
-  - objects, Params with driver + extras, references, tracks;
-  - Immer patches for undo, with one step per gesture (Godot-style merge);
-  - a zod schema and migration of old projects.
+  - objects, Params (one main controller plus up to 3 extras), references and tracks;
+  - undo with Immer patches, one undo step per gesture;
+  - a zod schema, and automatic upgrade of old projects.
 - **Evaluator worker:**
-  - the node engine extended to Params, drivers and references;
+  - our node engine extended to Params, controllers and references;
   - the copy-number context;
-  - comlink.
-- **Path model** with permanent point ids.
-- **Geometry kernel:**
-  - paper (pinned), clipper2-ts (replacing clipper-lib), bezier-js, adaptive-bezier-curve, rbush;
+  - talks to the app through comlink.
+- **Shapes and geometry:**
+  - the Path model with permanent point ids;
+  - the geometry kernel: Paper.js (pinned exactly, tested against 0.12.18), clipper2-ts replacing clipper-lib, bezier-js, adaptive-bezier-curve, rbush;
   - an awkward-shapes test collection run with fast-check.
-- **Three-layer display:** settled art (worker), live object (Pixi), overlays.
-- **Input layer:**
-  - gestures re-apply from their starting state every frame;
-  - pointer capture and coalesced events;
-  - tinykeys, and the cmdk command shell.
-- **Done when:** every old project opens and renders exactly as before (pixel test), and a test shape is sharp from 1% to 6,400%.
+- **Display and input:**
+  - the three-layer display: settled artwork drawn in the worker, the object being dragged drawn live in Pixi, and handles and guides on top;
+  - the input layer: pointer capture, coalesced events, gestures re-applied from their starting state every frame, tinykeys shortcuts and the cmdk command search shell.
+
+**Uses:** immer, zod, comlink, paper, clipper2-ts, bezier-js, adaptive-bezier-curve, rbush, earcut, tinykeys, cmdk.
+
+**You can then:** open every old project unchanged, and search commands with Ctrl+K.
+
+**Done when:**
+- every saved project renders pixel-identical to before;
+- a test shape is sharp from 1% to 6,400%;
+- undo is one step per gesture;
+- the awkward-shapes tests pass.
+
+---
 
 ### Phase 2: Select and basic shapes
+**Goal.** Precise layout as good as Figma.
+
+**Builds:**
 - **Tools:** Select, Rectangle, Ellipse, Polygon/Star, Hand/Zoom.
-- **Snapping:** Graphite tunables + Excalidraw targets and guides.
-- **Precision:** rulers and guides (Graphite port), nudge, typed numbers, align/distribute, distance labels.
-- **Style stack, basic:** solid, linear and radial paints; several fills and strokes; caps, joins and dashes; opacity; 12 blend modes; palette picker.
-- **Inspector on Base UI:** NumberField scrub, Slider, react-colorful.
+- **Shapes:** live shape settings with canvas handles, including a corner radius for each corner.
+- **Precision:**
+  - snapping: Graphite feel (catch at 8 px, let go at 12, ignore fast moves) with Excalidraw's targets and guides;
+  - rulers and draggable guides (Graphite port);
+  - nudge, typed numbers and maths, align and distribute, distance labels.
+- **Style stack (basic):** solid, linear and radial paints; several fills and strokes; caps, joins and dashes; opacity; 12 blend modes; a palette picker.
+- **Inspector on Base UI:** scrubbable number fields, sliders and react-colorful.
 - **Adjust last action** (F9).
-- **The app opens on an empty artboard;** presets move to "Start from an example".
-- **Done when:** S1–S12 pass for these tools, and you can lay out a precise poster as fast as in Figma.
+- **Start screen:** the app opens on an empty artboard, and presets move to "Start from an example".
+
+**Uses:** Base UI, react-colorful, culori, the Graphite and Excalidraw ports.
+
+**You can then:** draw and arrange a precise poster.
+
+**Done when:** rules S1–S12 pass for these tools, and laying out a poster feels as fast as Figma (your check).
+
+---
 
 ### Phase 3: Pen and point editing
-- **Pen and Edit points:** Graphite ports.
-- **Keep-shape delete:** the Penpot port in its own file, plus Paper `fit`.
-- **Point operations:** join, merge, separate, cut, reverse; point snapping; per-corner radius.
-- **SVG paste and import v1:** svgpath + DOM walker, with an import report.
-- **Done when:** you can draw any logo or letter, delete a just-added point and get the exact original curve back, and paste an SVG from Figma ("Copy as SVG") as editable shapes.
+**Goal.** Draw any outline by hand.
 
-### Phase 4: Modifiers (the first generative payoff)
-- **Pipelines:** modifier chips on layer rows, stacked inspector sections.
-- **Core modifiers (17 §1.2):**
+**Builds:**
+- **Pen tool (Graphite port):** click for a sharp point, drag for a smooth one, Shift for angles, Alt to break, Space to move, Tab to swap, close and join.
+- **Edit points:**
+  - add a point without changing the shape;
+  - **delete a point and keep the shape** (the Penpot port, in its own file, plus Paper fit);
+  - join, merge, separate, cut and reverse;
+  - smooth, corner and symmetric points;
+  - point snapping.
+- **SVG paste and import v1:** svgpath plus our browser walker, with a short import report.
+
+**Uses:** the Graphite and Penpot ports, Paper.js, svgpath.
+
+**You can then:** draw any logo, letter or leaf, and paste an SVG from Figma ("Copy as SVG") as editable shapes.
+
+**Done when:**
+- deleting a just-added point gives back the exact original curve;
+- every pen gesture lands where it was shown;
+- the SVG test collection imports correctly.
+
+---
+
+### Phase 4: Modifiers
+**Goal.** The first generative payoff: one thing becomes many.
+
+**Builds:**
+- **Pipelines:** modifier chips on layer rows and stacked sections in the inspector.
+- **Core modifiers:**
   - Transform repeat, Mirror;
-  - Trim path, Round corners;
+  - Trim path (draw-on), Round corners;
   - Twist, Wave, Jitter;
   - Clip to shape, Blend steps;
   - Spiral;
-  - plus our existing ones, re-packaged.
+  - plus our existing nodes, re-packaged as modifiers.
 - **Phase 4 wave:**
-  - Scatter (Unreal PCG density idea with our Poisson sampler);
+  - Scatter inside or on an outline (density model with our Poisson sampler);
   - phyllotaxis, circle packing;
   - smoothing styles;
-  - FastNoiseLite domain warp.
-- **Along path:** Godot Curve2D baking.
-- **GPU instancing** for copies (D3).
-- **Variations grid** (3×3 seeds, through the export renderer).
-- **Presets wave 1** (R §6, the Phase 4 set) and one "See an example" per modifier.
-- **Done when:** draw a shape and make many of it; 5,000 animated copies hold 60 fps.
+  - domain-warp noise (FastNoiseLite).
+- **Repeat along a path:** even spacing from Godot's Curve2D (port).
+- **GPU copies:** copies drawn on the graphics card.
+- **Variations grid:** 3×3 seeds side by side.
+- **Presets wave 1,** plus one "See an example" for each modifier.
 
-### Phase 5: Drivers
-- **Right-click "Drive with…":**
+**Uses:** ports of thi.ng, vpype and Godot Curve2D; fastnoise-lite, d3-shape, roughjs, polylabel, concaveman.
+
+**You can then:** draw a shape, then make a grid, a ring, a spiral or a scatter of it.
+
+**Done when:** 5,000 animated copies hold 60 fps, and every modifier passes its tests and preview-equals-export.
+
+---
+
+### Phase 5: Controllers (drivers)
+**Goal.** Make anything move and vary without code.
+
+**Builds:**
+- **Right-click any value → "Drive with…":**
   - Random per copy, Gradient across copies, Stagger;
   - Oscillate;
-  - Falloff (one falloff everywhere, D4);
-  - Link;
-  - Formula (acorn whitelist).
-- **Driver extras:** Noise, Loop, Steps, Limit (D1).
-- **Motion:** easing with d3-ease and bezier-easing; springs and decay from the popmotion port.
-- **Shapes over time:** shape keys as 0–1 Params; flubber for morphs.
-- **Timeline:** markers, and a curve editor (our own; Blender Graph Editor UX).
+  - Falloff (the same falloff idea everywhere);
+  - Link to another value;
+  - Formula (acorn plus a safe list of operations).
+- **Extras on top of the main controller (D1):** Noise, Loop, Steps, Limit.
+- **Motion:**
+  - easing curves (d3-ease, bezier-easing);
+  - spring and decay (popmotion code, ported);
+  - shape morphs: target shapes as 0–1 sliders, flubber for unrelated shapes.
+- **Timeline:** markers, and a curve editor.
 - **Presets wave 2.**
-- **Done when:** the "breathing grid" lesson works with no code: keys + noise on one value, and perfect loops.
+
+**Uses:** d3-ease, bezier-easing, flubber, acorn (already installed), popmotion port.
+
+**You can then:** build the "breathing grid" lesson with no code: keyframes plus a little noise on one value, with perfect loops.
+
+**Done when:** every controller and extra works on every kind of value, and loops repeat exactly.
+
+---
 
 ### Phase 6: Pencil, shape operations, full style and effects
-- **Pencil:**
-  - Paper `fit` with zoom-aware tolerance;
-  - lazy-brush stabiliser;
-  - live smoothing, so the stroke doesn't jump on release;
-  - pressure as a width profile.
-- **Shape operations:**
-  - live booleans as modifiers;
-  - outline stroke, offset, flatten.
-- **Full style:**
-  - clip, feather and offset on style items;
-  - conic gradients;
-  - variable width (d3-shape monotone + Godot LineBuilder);
-  - all 17 blend modes.
-- **Effects:** pixi-filters + 3 custom shaders, in both the live layer and the worker; SVG filter export mapping; the 30 look recipes as presets.
-- **Plotter tools:** vpype ports.
-- **Exports:** PNG with seed and params (png-chunks); zip (fflate).
-- **Done when:** hand-sketching produces clean curves; neon, grain, riso and bloom match between preview and every export.
+**Goal.** Hand sketching, complex shapes, and finished looks.
 
-### Phase 7: References, the node graph, code
-- **References:** Along path, Boolean with, Scatter onto; "used by" marks.
-- **The whole-document node graph:** xyflow + Blender UX (drag a wire to search, drop on a wire, swap).
+**Builds:**
+- **Pencil:**
+  - Paper fit with zoom-aware smoothing;
+  - lazy-brush stabiliser;
+  - smoothing while you draw, so there is no jump on release;
+  - Shift for straight runs;
+  - pen pressure becomes stroke width.
+- **Shape operations:**
+  - Union, Subtract, Intersect and Exclude as **live** modifiers;
+  - Outline stroke, Offset, Flatten.
+- **Full style:**
+  - each style layer can be offset, softened, and clipped inside or outside the shape (gives shadows and glows);
+  - conic gradients;
+  - variable width (d3-shape plus Godot LineBuilder);
+  - all 17 blend modes.
+- **Effects:**
+  - pixi-filters plus 3 small shaders of our own;
+  - the same code in preview and export;
+  - SVG filter export where it is exact;
+  - 30 look recipes as presets: neon, grain, riso, bloom, halftone and others.
+- **Plotter tools** (vpype ports): line sort, merge, hidden-line removal, squiggles, hatching.
+- **Exports:** PNG with the seed and settings stored inside, and zip export.
+
+**Uses:** pixi-filters, lazy-brush, png-chunks, fflate, Paper.js, the vpype and Godot ports.
+
+**You can then:** sketch by hand and get clean curves, build complex shapes from simple ones, and add glow, grain and print looks.
+
+**Done when:** pencil strokes become few, clean points; every look matches across preview and every export; the boolean test collection passes.
+
+---
+
+### Phase 7: References, the node graph and code
+**Goal.** Everything connected: one drawing drives another, and the whole artwork appears as nodes and as code.
+
+**Builds:**
+- **References:** Along path, Boolean with, Scatter onto, with "used by" marks.
+- **The whole-document node graph:** xyflow with Blender usability (drag a wire into empty space to search, drop a node on a wire, swap a node's type).
 - **Code:**
-  - code modifiers and generators; View code and Fork;
-  - **the live code view** (acorn + astring);
-  - sketches read drawn shapes (`inputs.path`).
+  - code modifiers and generators, with View code and Fork;
+  - **the live code view** of the whole artwork (acorn plus astring);
+  - p5 sketches can read drawn shapes.
 - **Generators:** physics relax and packing (d3-force, d3-hierarchy).
 - **Presets wave 3.**
-- **Done when:** the flower-hill example works end to end, and editing in any view updates all of them.
+
+**Uses:** @xyflow/react (already installed), astring, d3-force, d3-hierarchy.
+
+**You can then:** build the flower-hill example end to end, where bending the hill moves every flower.
+
+**Done when:** an edit in any view updates all views, and the code view always matches the artwork.
+
+---
 
 ### Phase 8: Text and particles
+**Goal.** Type as shapes, and particle systems.
+
+**Builds:**
 - **Text tool:**
-  - harfbuzzjs + linebreak + the troika layout port;
-  - Fontsource fonts as TTF, plus local fonts;
-  - text on path;
-  - text as shapes for every modifier.
-- **Particles:** the Godot model on Pixi, emitting from shapes and text.
+  - HarfBuzz shaping plus linebreak, with troika's line layout (port);
+  - built-in Fontsource fonts plus your computer's fonts;
+  - text on a path;
+  - letters as shapes for every modifier.
+- **Particles:** Godot's particle model, running on Pixi, emitting from any shape or text.
 - **Presets:** text and particle presets.
-- **Done when:** type FLOW, emit particles from it, change it to FLUX, and everything re-forms.
+
+**Uses:** harfbuzzjs, linebreak, the troika port, Fontsource, the Godot particles port.
+
+**You can then:** type FLOW, send particles off the letters, change it to FLUX, and watch everything re-form.
+
+**Done when:** typing feels like a normal text box, and particles scrub and export exactly.
+
+---
 
 ### Phase 9: Copies and finishing
-- **Copies:** select a single copy, per-copy overrides (Unity prefab-override look), Bake to shapes.
-- **Images:** pica, image stipple.
-- **Power tools:** Shape builder, G/R/S typed transforms.
-- **Effects:** the Feedback effect, backdrop blur, Convolve extras and Lighting.
-- **Import:** PDF and Lottie.
-- **Tracing:** vtracer image trace (wasm built from the official repo).
-- **GPU simulation presets:** reaction-diffusion, physarum.
+**Goal.** Hand-tuning generated work, plus the remaining power features.
+
+**Builds:**
+- **Copies:** select a single copy, per-copy overrides, Bake to shapes.
+- **Images:** image objects with pica, and image stippling.
+- **Power tools:** Shape builder, and G/R/S typed transforms.
+- **Effects:** Feedback (trails), backdrop blur, the larger sharpen and painterly filters, Lighting.
+- **Import:** PDF, Lottie, and image tracing (vtracer).
+- **Simulation presets on the GPU:** reaction-diffusion, physarum.
+
+**Uses:** pica, pdfjs-dist, vtracer (wasm).
+
+**You can then:** take a generated piece and hand-adjust any single copy.
+
+**Done when:** overrides survive edits to the source, and baked shapes match the live result exactly.
 
 ---
 
@@ -245,7 +370,7 @@ Useful straight away, and they set up what the later phases test against.
 | # | Decision | Status |
 |---|---|---|
 | 1–5 | Repeat is a modifier · the layer tree is the truth · one evaluator worker · behaviours live on Params · the app opens on an empty artboard | Agreed (15 §11) |
-| D1 | One driver per value + up to 3 extras (Noise, Loop, Steps, Limit) | **Recommended; needs your yes** |
+| D1 | One main controller per value + up to 3 extras on top (Noise, Loop, Steps, Limit) | **Approved by you (2026-12-09)** |
 | D2–D8 | Shape keys as Params, copies on the GPU, one falloff, Godot Param hints, Space tap/hold, adjust last action, gestures re-apply from the start | Recommended (18 §1) |
 | UI | Base UI with our tokens | Decided by you |
 | Reuse | One mature pick per topic | Decided by you |
