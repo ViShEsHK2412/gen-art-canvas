@@ -2,7 +2,7 @@
 
 A JavaScript-first 2D generative art environment: a vector editor, a node graph, first-class code (p5, canvas, WebGL, WebGPU, any 2D library) and a timeline, all editing one shared document.
 
-Status: Phase 5 (geometry and procedural drawing) done; the node graph is in progress (engine, node layers and the editor are in; groups, exposed parameters, previews and more nodes are next). Stack p5, q5, Canvas 2D or PixiJS sketches as layers with blend modes; `export const params` becomes live sliders; key any parameter and scrub a timeline (exact, deterministic seeking); undo/redo everything; projects autosave and save to a folder; export MP4, WebM, GIF, a PNG or a PNG sequence, rendered frame by frame so the file matches the preview exactly, at up to 4× the sketch's resolution; an SVG of any frame (paths and text as shapes, for print and plotters); or a standalone web page that plays the project offline. Each sketch layer can switch on add-on libraries (Matter.js, Planck.js, d3-delaunay, Clipper, chroma.js, Culori, p5.brush); pasted code that calls one gets it automatically. Eleven geometry presets (stipple, flow lines, Voronoi cells, offset rings, L-systems, subdivision, contours, dashed rings, sketchy shapes, boids, Game of Life) work with sliders alone.
+Status: Phase 5 (geometry and procedural drawing) done. The node graph is four parts of five in: engine, node layers, the editor, groups, node inputs as layer sliders, previews, bypass and a Viewer node work; the last part (a Code node, layer references, repeat zones, copy and paste) is next. An audit against the plan ([research/11](research/11-development-roadmap.md)) found parts of Phases 1–5 that were not built yet, chiefly the drawing tools (select, pen, shapes, text), moving and masking layers, and nodes written in code; they are being brought back on track in the order of [research/14](research/14-catch-up-plan.md). See [What is not built yet](#what-is-not-built-yet). Stack p5, q5, Canvas 2D or PixiJS sketches as layers with blend modes; `export const params` becomes live sliders; key any parameter and scrub a timeline (exact, deterministic seeking); undo/redo everything; projects autosave and save to a folder; export MP4, WebM, GIF, a PNG or a PNG sequence, rendered frame by frame so the file matches the preview exactly, at up to 4× the sketch's resolution; an SVG of any frame (paths as shapes and text as SVG text, for print and plotters); or a standalone web page that plays the project offline. Each sketch layer can switch on add-on libraries (Matter.js, Planck.js, d3-delaunay, Clipper, chroma.js, Culori, p5.brush); pasted code that calls one gets it automatically. Eleven geometry presets (stipple, flow lines, Voronoi cells, offset rings, L-systems, subdivision, contours, dashed rings, sketchy shapes, boids, Game of Life) work with sliders alone.
 
 ## How sketches run
 
@@ -33,22 +33,36 @@ Randomness comes from the layer's seed. `noise` has its own generator, so callin
 
 | Folder | What is in it |
 |---|---|
-| [`research/`](research/README.md) | Thirteen research documents and their evidence notes: product vision, repository and licence research, architecture, document and graph model, node engine, rendering and animation, export and code runtime, roadmap, creative-coding parity (p5 and canvas) |
+| [`research/`](research/README.md) | Fourteen research documents and their evidence notes: product vision, repository and licence research, architecture, document and graph model, node engine, rendering and animation, export and code runtime, roadmap, creative-coding parity (p5 and canvas), and the catch-up plan |
 | [`DESIGN.md`](DESIGN.md) | The interface specification: principles, foundations, components, patterns, accessibility, enforcement |
 | [`design-system/`](design-system/) | Tokens, CSS, the Lucide icon sprite, the Inter font, checks and a live showcase |
 | [`src/`](src/) | The app: React primitives (`design-system/`), shared types (`lib/`), app parts (`components/`), features (`features/`), the shell (`app/`) |
 
 ## Node layers
 
-Add layer, Node graph builds a drawing from connected nodes instead of code. The Nodes tab (next to Code and Timeline) is the editor: drag from an output port to an input to connect, Delete removes the selection, double-click the canvas or press Add node to search the 37 node types (shapes, points, generators such as Voronoi, flow lines, L-systems and contours, modifiers such as offset, booleans, hatching and hand-drawn lines, repeaters, values such as Time and Math). Selecting a node puts its inputs in the inspector. Port shapes say what flows: a diamond for shapes, a triangle for points, a square for numbers; a number output can drive any number input, so Time can animate anything.
+Add layer, Node graph builds a drawing from connected nodes instead of code. The Nodes tab (next to Code and Timeline) is the editor: drag from an output port to an input to connect, Delete removes the selection, double-click the canvas or press Add node to search the 38 node types (shapes, points, generators such as Voronoi, flow lines, L-systems and contours, modifiers such as offset, booleans, hatching and hand-drawn lines, repeaters, values such as Time and Math, and a Viewer). Selecting a node puts its inputs in the inspector. Port shapes say what flows: a diamond for shapes, a triangle for points, a square for numbers; a number output can drive any number input, so Time can animate anything.
 
 The graph is saved in the layer's `graph` parameter, so undo, saving, exports and SVG work as for any layer. The engine ([`src/nodes/nodes.js`](src/nodes/nodes.js)) runs in the sketch worker on `geo`. It evaluates only what the Output node needs, caches every node's result, and reruns a node only when its inputs, its upstream results or (for nodes fed by Time) the frame change. A 200-node chain runs in about 12 ms the first time; an edit reruns only the nodes below it. A failing node shows its error and passes empty results on, so the rest of the graph keeps drawing; loops are refused when you connect and ignored if a file contains one. Nodes that need Voronoi (d3-delaunay) or offsets and booleans (Clipper) switch those libraries on for the layer.
+
+Any input set by a slider, switch, colour, choice or text field can be shown as a layer slider: press the sliders button after it in the inspector. It then appears in the layer's Parameters section, where it can be keyframed on the timeline like any sketch parameter, and the node shows the slider's value. Select nodes (Ctrl+click for more) and press Ctrl+G, or the group button in the editor's corner, to put them in a named frame; drag the frame to move them together, rename it in the inspector, and delete the frame (or Ctrl+Shift+G) to ungroup. Frames are only for arranging: they never change what the graph draws.
+
+Press P on selected nodes (or the Preview switch in the inspector) to show a thumbnail of each one's result inside the node, fitted to its own bounds and redrawn at most ten times a second while it changes. B bypasses the selected nodes: each passes its first input of the right type straight through, and a node with no such input gives nothing. A Viewer node (in Output) shows its input on the canvas in place of the Output while its On canvas switch is on, to check one step; a notice in the editor says so, so turn it off before exporting. Wires light up while the data along them changes: briefly after an edit, and steadily while playback drives them through Time.
+
+## What is not built yet
+
+Measured against the roadmap ([research/11](research/11-development-roadmap.md) and the p5 additions in [research/13](research/13-creative-coding-parity.md)). The phases were reordered to put p5-style coding first, so our phase numbers differ from the plan's.
+
+- **Drawing tools (plan Phase 2):** select and direct selection, the pen, rectangle, ellipse, polygon, star and text tools, images, snapping and guides, layer groups and masks. Layers cannot yet be moved, scaled or rotated on the artboard.
+- **Nodes (plan Phases 3 and 4):** a Code node (write a node in JavaScript with its own sliders and ports) and forking a built-in node into code; nodes that read other layers; groups that open as sub-graphs; repeat zones; colour and list nodes; copy and paste of nodes.
+- **Geometry (plan Phase 5):** text as shapes (glyph outlines, text on a path, and text as outlines in SVG export), trim and morph, values carried per point (colour, size), turning generated shapes into editable ones; physics, boids and cellular automata exist as code and presets but not as nodes.
+- **Code (plan Phase 4):** a sketch's `console.log` shows only in the browser's developer tools; the code editor has no completion.
+- **Later phases (6 to 10):** curve editor, expressions, live inputs (mouse, mic, camera), audio; shader layers and image effects; PDF, Lottie and JPEG/WebP export, audio in video; saving your own presets.
 
 ## Run it
 
 ```sh
 npm install
-npm run dev          # http://localhost:5173/ (Space play/pause, Ctrl+Z/Ctrl+Shift+Z undo/redo, Ctrl+S save, Ctrl+O open, Ctrl+Shift+E export, Ctrl+V paste a sketch)
+npm run dev          # http://localhost:5173/ (Space play/pause, Ctrl+Z/Ctrl+Shift+Z undo/redo, Ctrl+S save, Ctrl+O open, Ctrl+Shift+E export, Ctrl+V paste a sketch; in the Nodes tab Ctrl+G group, B bypass, P preview)
 npm run check        # tokens, contrast, icons, design-system rules, TypeScript, Oxlint + outtrue
 npm run build        # production build in dist/
 npm run showcase     # design-system showcase at http://localhost:4173/showcase/
@@ -69,6 +83,8 @@ Workbench pages (development only), one per stateful component, with every state
 - http://localhost:5173/?__page=states/libraries
 - http://localhost:5173/?__page=states/libraries-paste
 - http://localhost:5173/?__page=states/status-bar
+- http://localhost:5173/?__page=states/node-editor
+- http://localhost:5173/?__page=states/node-palette
 
 p5 2.x and 1.x, q5, PixiJS (for Pixi layers; the app bundles its own copy for the viewport), and the add-on libraries listed in `src/lib/libraries.json`, are loaded unmodified from `public/vendor/<package>@<version>/` (copied from node_modules by `scripts/vendor.mjs`, each with its licence beside it), never bundled into the app. To add a library: install it pinned, add an entry with its classic (UMD) build to `libraries.json`, and run `npm run dev`.
 

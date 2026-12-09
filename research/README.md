@@ -17,6 +17,7 @@ Research date: 2026-12-08. Research only; no application code.
 | 11 | [Development roadmap](11-development-roadmap.md) | Phases 0–10, the M1 vertical slice, gates |
 | 12 | [Final recommendation](12-final-recommendation.md) | Executive decisions |
 | 13 | [Creative-coding parity](13-creative-coding-parity.md) | Universal Sketch Host, Canvas layer, real p5, p5-style API, live inputs, GPU. **Overrides 05–09 where they conflict** |
+| 14 | [Catch-up plan](14-catch-up-plan.md) | Audit of the build against 11 and 13; the ordered chunks (A–G) that finish plan Phases 1–5 |
 
 `notes/` holds the raw evidence (source file paths, symbols, traced code paths, URLs):
 - **Architecture passes (A–H):**
