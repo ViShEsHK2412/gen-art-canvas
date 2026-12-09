@@ -278,6 +278,7 @@ A phase is never started before the previous one is signed off.
 - **Pencil:**
   - Paper fit with zoom-aware smoothing;
   - lazy-brush stabiliser;
+  - upgrade if the curves are not clean enough: port Blender's curve_fit_nd fitter (BSD-3, in Blender since 2016), which keeps sharp corners while smoothing;
   - smoothing while you draw, so there is no jump on release;
   - Shift for straight runs;
   - pen pressure becomes stroke width.
