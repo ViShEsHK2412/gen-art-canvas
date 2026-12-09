@@ -3,6 +3,7 @@ import { paramsAt, type Track } from '@/lib/animation';
 import type { DocumentState, Layer } from '@/lib/document';
 import type { HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
+import type { NodeInfo } from './protocol';
 import { onRasterChange, probeRaster } from './raster';
 import { Transport } from './transport';
 
@@ -53,6 +54,9 @@ export class HostPool {
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
   private snapshot: PoolSnapshot = { hosts: new Map(), statuses: {}, refining: new Set() };
+  /** Node layers' latest per-node results, by layer id, for the node editor. */
+  private nodeInfo = new Map<string, NodeInfo>();
+  private nodeListeners = new Set<() => void>();
   readonly transport = new Transport(1000 / FPS);
 
   constructor() {
@@ -172,6 +176,11 @@ export class HostPool {
       spare: true,
       paramsAt: f => (entry.tracks.length ? paramsAt(entry.layer.params, entry.layer.values, entry.tracks, f) : null),
       onFrame: () => this.onHostFrame(entry, host),
+      onNodes: info => {
+        if (host !== entry.host) return; // a background replay reports the same graph
+        this.nodeInfo.set(entry.layer.id, info);
+        for (const fn of this.nodeListeners) fn();
+      },
     });
     return host;
   }
@@ -254,6 +263,15 @@ export class HostPool {
     this.entries.delete(id);
   }
 
+  subscribeNodes = (fn: () => void) => {
+    this.nodeListeners.add(fn);
+    return () => this.nodeListeners.delete(fn);
+  };
+
+  nodeInfoOf(layerId: string): NodeInfo | undefined {
+    return this.nodeInfo.get(layerId);
+  }
+
   private publish() {
     const hosts = new Map<string, SketchHost>();
     const statuses: Record<string, HostStatus> = {};
@@ -266,6 +284,11 @@ export class HostPool {
     this.snapshot = { hosts, statuses, refining };
     for (const fn of this.listeners) fn();
   }
+}
+
+/** A node layer's latest per-node results (counts, values, errors). */
+export function useNodeInfo(pool: HostPool, layerId: string | null): NodeInfo | undefined {
+  return useSyncExternalStore(pool.subscribeNodes, () => (layerId ? pool.nodeInfoOf(layerId) : undefined));
 }
 
 /** The pool for the app's lifetime, synced to `layers` on every change. */

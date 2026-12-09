@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
 import { keyAt, paramsAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
@@ -29,13 +29,15 @@ export interface InspectorProps {
   onResetParams: () => void;
   onNewSeed: () => void;
   onDelete: () => void;
+  /** For a node layer: the node section shown instead of the code's parameters. */
+  nodes?: ReactNode;
   className?: string;
 }
 
 const MAX_SEED = 999_999_999;
 
 /** The selected layer's settings and the parameters its code declares. */
-export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete, className }: InspectorProps) {
+export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete, nodes, className }: InspectorProps) {
   return (
     <Panel label="Inspector" className={className}>
       <PanelHeader>
@@ -45,14 +47,14 @@ export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onS
         {!layer ? (
           <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>
         ) : (
-          <LayerSettings key={layer.id} layer={layer} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} />
+          <LayerSettings key={layer.id} layer={layer} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} />
         )}
       </PanelBody>
     </Panel>
   );
 }
 
-function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
+function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
   const id = useId();
   const locked = layer.locked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.
@@ -98,6 +100,7 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </div>
         </PropertyRow>
       </Section>
+{nodes ?? (
       <Section
         title="Parameters"
         action={
@@ -143,6 +146,7 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           })
         )}
       </Section>
+      )}
       <LibrarySettings layer={layer} onSet={onSet} />
       <div className="p-3">
         <Button variant="ghost" size="sm" icon="delete" disabled={locked} onClick={onDelete}>

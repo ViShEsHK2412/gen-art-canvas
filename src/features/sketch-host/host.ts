@@ -1,7 +1,7 @@
 import type { ParamValues } from '@/lib/params';
 import type { Runtime } from '@/lib/presets';
 import type { FrameInfo, FrameListener, FrameSource, HostStatus } from '@/lib/sketch-types';
-import type { HostToWorker, WorkerToHost } from './protocol';
+import type { HostToWorker, NodeInfo, WorkerToHost } from './protocol';
 import { GEO_SCRIPT } from '@/geo/source';
 import { rasterFor } from './raster';
 import { takeWorker } from './spares';
@@ -34,6 +34,8 @@ export interface SketchHostOptions {
   paramsAt?: (frame: number) => ParamValues | null;
   /** After each picture: lets the transport bring a layer the rest of the way to a seek target. */
   onFrame?: () => void;
+  /** A node layer's per-node results changed. */
+  onNodes?: (info: NodeInfo) => void;
   /** Pixels per canvas unit (export at 2× or 4×). Default 1. */
   density?: number;
   /** Start from a warm spare worker (the preview). Never for density above 1. */
@@ -232,6 +234,9 @@ export class SketchHost implements FrameSource {
         w?.({ svg: m.svg, notes: m.notes, truncated: m.truncated });
         break;
       }
+      case 'nodes':
+        this.opts.onNodes?.(m.info);
+        break;
       case 'error':
         this.fail({ kind: 'error', phase: m.phase, name: m.name, message: m.message, line: m.line, column: m.column });
         break;

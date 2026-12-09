@@ -8,6 +8,7 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - DriverMark: the keyframe diamond before an animatable parameter. `@/design-system/components/driver-mark`
 - Feedback: Status, Badge, Progress, Spinner, Message, EmptyState, Kbd. `@/design-system/components/feedback`
 - Fields: Switch, ColorField, TextField, TextArea. `@/design-system/components/fields`
+- Graph: GraphCanvas (xyflow with the system's look and defaults), GraphPort and GraphProvider, for node editors. `@/design-system/components/graph`
 - Icon: a Lucide icon from the sprite, named by job. `@/design-system/components/icon`
 - InlineField: edits a name in place (layer rename, project name). `@/design-system/components/inline-field`
 - List: single-select listbox and ListRow. `@/design-system/components/list`
