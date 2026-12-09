@@ -115,4 +115,20 @@ export interface NodesMessage {
   report: NodeReport;
 }
 
-export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage | SvgMessage | NodesMessage;
+/** Lines the sketch printed with console.log, info, warn or error since the last message. */
+export interface LogMessage {
+  type: 'log';
+  lines: LogLine[];
+  /** Lines left out because the sketch printed more than the limit per second. */
+  dropped: number;
+}
+
+export interface LogLine {
+  level: 'log' | 'warn' | 'error';
+  text: string;
+  /** The Code node that printed it, by name, when one did. */
+  source?: string;
+  frame: number;
+}
+
+export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage | SvgMessage | NodesMessage | LogMessage;

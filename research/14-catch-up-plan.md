@@ -20,7 +20,7 @@ The build order was changed to put p5-style coding first. Our phases 0–5 cover
 
 Each chunk follows the state workflow (state page → worst-case pass → fixes), gets tests, and is committed on its own.
 
-### A. Code node (plan Phase 4)
+### A. Code node (plan Phase 4) — done
 - A Code node: JavaScript declaring `inputs`, `outputs` and `params`; params become sliders, wired inputs become ports. It runs in the graph with per-node errors; an endless loop is stopped by the layer's watchdog.
 - Its code is edited in the Code tab with the existing editor.
 - "Fork to code" turns a built-in node into an editable Code node.

@@ -1,7 +1,8 @@
 import { createGeo } from '@/geo/geo';
 import type { Layer } from '@/lib/document';
 import type { Preset } from '@/lib/presets';
-import { labelFromKey } from '@/lib/params';
+import { labelFromKey, type CodeProblem } from '@/lib/params';
+import { analyzeCodeNode, CODE_STARTER, forkCode } from './code-node';
 import { createNodes, type ExposedInput, type GraphDef, type GraphNode, type InputDef, type NodeType, type PortType } from './nodes';
 
 /**
@@ -24,7 +25,7 @@ export const EXPOSABLE: ReadonlySet<PortType> = new Set(['number', 'bool', 'colo
 /** The node and input an exposed parameter points at, when both still exist. */
 export function exposedTarget(graph: GraphDef, x: ExposedInput): { node: GraphNode; def: NodeType; input: InputDef } | null {
   const node = graph.nodes.find(n => n.id === x.node);
-  const def = node && NODES.BY_TYPE.get(node.type);
+  const def = node && NODES.typeOf(node);
   const input = def?.inputs.find(i => i.key === x.input);
   return node && def && input && EXPOSABLE.has(input.type) ? { node, def, input } : null;
 }
@@ -116,7 +117,7 @@ export function graphOf(layer: Pick<Layer, 'values'>): GraphDef {
  * hand-edited file) a stand-in with the ports its wires use, so it shows up and can be deleted.
  */
 export function defOf(node: GraphNode, graph: GraphDef): NodeType {
-  const known = NODES.BY_TYPE.get(node.type);
+  const known = NODES.typeOf(node);
   if (known) return known;
   const ins = [...new Set(graph.edges.filter(e => e.to === node.id).map(e => e.toPort))];
   const outs = [...new Set(graph.edges.filter(e => e.from === node.id).map(e => e.fromPort))];
@@ -149,7 +150,51 @@ export function newEdgeId(): string {
 
 /** A node of `type` with no values of its own (so it follows the type's defaults). */
 export function makeNode(graph: GraphDef, type: string, x: number, y: number): GraphNode {
-  return { id: newNodeId(graph, type), type, x: Math.round(x), y: Math.round(y), values: {} };
+  const node: GraphNode = { id: newNodeId(graph, type), type, x: Math.round(x), y: Math.round(y), values: {} };
+  if (type !== 'code') return node;
+  const a = analyzeCodeNode(CODE_STARTER);
+  return a.ok ? { ...node, code: CODE_STARTER, runnable: a.runnable, ports: a.ports } : { ...node, code: CODE_STARTER };
+}
+
+// ---- Code nodes -----------------------------------------------------------------------------------
+export const isCodeNode = (n: GraphNode) => n.type === 'code';
+
+/**
+ * Runs new code on a Code node: its ports follow the declarations, values and wires for inputs that
+ * are gone are dropped, and wires whose type changed are cut. A problem leaves the node as it was.
+ */
+export function runCodeNode(graph: GraphDef, id: string, code: string): { graph: GraphDef } | { problem: CodeProblem } {
+  const a = analyzeCodeNode(code);
+  if (!a.ok) return { problem: a.problem };
+  const inType = new Map(a.ports.inputs.map(i => [i.key, i.type]));
+  const outType = new Map(a.ports.outputs.map(o => [o.key, o.type]));
+  const nodes = graph.nodes.map(n => {
+    if (n.id !== id) return n;
+    const values = Object.fromEntries(Object.entries(n.values).filter(([k]) => inType.has(k)));
+    return { ...n, code, runnable: a.runnable, ports: a.ports, values };
+  });
+  const typeAt = (nodeId: string, port: string, dir: 'in' | 'out') => {
+    const n = nodes.find(x => x.id === nodeId);
+    const def = n && NODES.typeOf(n);
+    return (dir === 'in' ? def?.inputs : def?.outputs)?.find(p => p.key === port)?.type;
+  };
+  const edges = graph.edges.filter(e => {
+    if (e.to === id) return inType.has(e.toPort) && typeAt(e.from, e.fromPort, 'out') === inType.get(e.toPort);
+    if (e.from === id) return outType.has(e.fromPort) && typeAt(e.to, e.toPort, 'in') === outType.get(e.fromPort);
+    return true;
+  });
+  return { graph: { ...graph, nodes, edges } };
+}
+
+/** A built-in node turned into a Code node doing the same, in place: same id, wires and values. */
+export function forkNode(graph: GraphDef, id: string): GraphDef {
+  const node = graph.nodes.find(n => n.id === id);
+  const def = node && NODES.BY_TYPE.get(node.type);
+  if (!node || !def || def.sink || node.type === 'code' || node.type === GROUP_TYPE) return graph;
+  const code = forkCode(def, node);
+  const a = analyzeCodeNode(code);
+  if (!a.ok) return graph;
+  return { ...graph, nodes: graph.nodes.map(n => (n.id === id ? { ...n, type: 'code', label: def.label, code, runnable: a.runnable, ports: a.ports } : n)) };
 }
 
 // ---- groups ---------------------------------------------------------------------------------------

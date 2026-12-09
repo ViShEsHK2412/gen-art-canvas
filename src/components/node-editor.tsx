@@ -34,6 +34,7 @@ export const CATEGORY_ICON: Record<string, IconName> = {
   Combine: 'layers',
   Values: 'sliders',
   Output: 'export',
+  Code: 'code',
 };
 
 /** Port types that take wires: the rest (select, colour, text, switch) are set in the inspector. */
@@ -373,7 +374,7 @@ function Flow({ graph, info, live, layerValues, locked, onSelectNode, onGraph, a
 
   /** Flips a flag (bypass, preview) on the selected nodes: on for all unless all have it. */
   const toggleSelected = (flag: 'bypass' | 'preview') => {
-    const picked = graph.nodes.filter(n => view.nodes.has(n.id) && !isGroup(n) && (flag === 'preview' || NODES.BY_TYPE.get(n.type)?.outputs.length));
+    const picked = graph.nodes.filter(n => view.nodes.has(n.id) && !isGroup(n) && (flag === 'preview' || NODES.typeOf(n)?.outputs.length));
     if (locked || !picked.length) return;
     const on = !picked.every(n => n[flag]);
     const ids = new Set(picked.map(n => n.id));
@@ -382,7 +383,7 @@ function Flow({ graph, info, live, layerValues, locked, onSelectNode, onGraph, a
 
   const portType = (nodeId: string, port: string | null | undefined, dir: 'in' | 'out'): PortType | undefined => {
     const n = graph.nodes.find(x => x.id === nodeId);
-    const def = n && NODES.BY_TYPE.get(n.type); // never an unknown node: its ports take no new wires
+    const def = n && NODES.typeOf(n); // never an unknown node: its ports take no new wires
     return (dir === 'in' ? def?.inputs : def?.outputs)?.find(p => p.key === port)?.type;
   };
 

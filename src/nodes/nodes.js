@@ -362,7 +362,86 @@ export function createNodes(geo) {
       run: v => ({ shapes: v.shapes }),
     },
   ];
+  // The Code node: its ports come from its code (worked out in the app, saved on the node as `ports`),
+  // and its run() is the code itself, compiled once per version of the code.
+  TYPES.push({
+    type: 'code', label: 'Code', category: 'Code', help: 'A node you write in JavaScript: its params become sliders, its inputs ports, and run() makes its outputs.',
+    inputs: [], outputs: [], run: () => ({}),
+  });
   const BY_TYPE = new Map(TYPES.map(t => [t.type, t]));
+
+  /** What Code nodes see besides their inputs: geo, and the helpers the built-in nodes use. */
+  const CODE_GLOBALS = { geo, shape, each, flat, allPoints, box, DEG, MATH, W, H };
+  const compiled = new Map(); // runnable -> run function, or an Error
+  const codeDefs = new Map(); // node id -> { key, def }
+
+  /** A Code node's run() from its runnable code (exports removed, params blanked out). */
+  function compile(runnable) {
+    if (compiled.has(runnable)) return compiled.get(runnable);
+    let out;
+    try {
+      const names = Object.keys(CODE_GLOBALS);
+      const make = new Function(...names, `${runnable}\n;return typeof run === 'function' ? run : undefined;`);
+      out = make(...names.map(k => CODE_GLOBALS[k])) ?? new Error('Define run: export function run(inputs, { t, frame, width, height }) { return { shapes }; }');
+    } catch (err) {
+      out = err instanceof Error ? err : new Error(String(err));
+    }
+    if (compiled.size > 200) compiled.clear();
+    compiled.set(runnable, out);
+    return out;
+  }
+
+  /** The line in the node's own code an error points at (new Function adds two lines before it). */
+  function lineOf(err) {
+    const m = /<anonymous>:(\d+):(\d+)/.exec(err?.stack ?? '');
+    return m ? Number(m[1]) - 2 : undefined;
+  }
+
+  /** Accepts what code tends to return: shapes as { path, closed } or plain arrays of points. */
+  function normalize(type, v) {
+    if (type === 'number') return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+    if (!Array.isArray(v)) return [];
+    if (type === 'points') return v.filter(q => Array.isArray(q) && q.length >= 2);
+    if (v.length && typeof v[0]?.[0] === 'number') return [{ path: v, closed: false }]; // one path
+    return v.flatMap(s => (Array.isArray(s) ? [{ path: s, closed: false }] : s && Array.isArray(s.path) ? [s] : []));
+  }
+
+  /** A node's type: its built-in type, or for a Code node one made from its code. */
+  function typeOf(node) {
+    if (node.type !== 'code') return BY_TYPE.get(node.type);
+    const ports = node.ports ?? { inputs: [], outputs: [] };
+    const key = `${node.label ?? ''}\u0000${node.runnable ?? ''}\u0000${JSON.stringify(ports)}`;
+    const hit = codeDefs.get(node.id);
+    if (hit && hit.key === key) return hit.def;
+    const fn = node.runnable ? compile(node.runnable) : new Error('This Code node has no code yet.');
+    const def = {
+      ...BY_TYPE.get('code'),
+      label: node.label?.trim() || 'Code',
+      inputs: ports.inputs,
+      outputs: ports.outputs,
+      // Code that reads the time (t or frame) runs every frame; other code only when its inputs change.
+      time: /\b(t|frame)\b/.test(node.runnable ?? ''),
+      run: (v, env) => {
+        if (fn instanceof Error) throw fn;
+        let out;
+        // What it prints is labelled with the node's name in the app's console.
+        globalThis.__logSource = node.label?.trim() || 'Code';
+        try {
+          out = fn(v, env);
+        } catch (err) {
+          const line = lineOf(err);
+          throw new Error(`${line ? `Line ${line}: ` : ''}${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          globalThis.__logSource = undefined;
+        }
+        const o = ports.outputs;
+        if (o.length === 1 && (out === null || typeof out !== 'object' || Array.isArray(out))) out = { [o[0].key]: out };
+        return Object.fromEntries(o.map(p => [p.key, normalize(p.type, out?.[p.key])]));
+      },
+    };
+    codeDefs.set(node.id, { key, def });
+    return def;
+  }
 
   /** Port types an edge may join: the same type, or a number into any number input. */
   const fits = (from, to) => from === to;
@@ -389,7 +468,7 @@ export function createNodes(geo) {
   }
 
   /** Libraries a graph needs, from its node types. */
-  const librariesOf = graph => [...new Set(graph.nodes.flatMap(n => BY_TYPE.get(n.type)?.libraries ?? []))];
+  const librariesOf = graph => [...new Set(graph.nodes.flatMap(n => typeOf(n)?.libraries ?? []))];
 
   // ---- running ----------------------------------------------------------------------------------
   /**
@@ -407,7 +486,7 @@ export function createNodes(geo) {
       for (const e of g.edges) incoming.set(`${e.to}:${e.toPort}`, e);
       // Exposed inputs take their value from the layer's parameter of the same key.
       exposedBy = new Map((g.exposed ?? []).map(x => [`${x.node}:${x.input}`, x.key]));
-      sig = new Map(g.nodes.map(n => [n.id, `${n.type}|${n.bypass ? 'b|' : ''}${JSON.stringify(n.values ?? {})}`]));
+      sig = new Map(g.nodes.map(n => [n.id, `${n.type}|${n.bypass ? 'b|' : ''}${JSON.stringify(n.values ?? {})}${n.type === 'code' ? `|${n.runnable ?? ''}|${JSON.stringify(n.ports ?? null)}` : ''}`]));
       // A node depends on time if it or anything upstream does.
       timeful = new Set();
       const byId = new Map(g.nodes.map(n => [n.id, n]));
@@ -417,7 +496,7 @@ export function createNodes(geo) {
         if (seen.has(id)) return false;
         seen.add(id);
         const n = byId.get(id);
-        const t = !!n && (!!BY_TYPE.get(n.type)?.time || g.edges.some(e => e.to === id && usesTime(e.from, seen)));
+        const t = !!n && (!!typeOf(n)?.time || g.edges.some(e => e.to === id && usesTime(e.from, seen)));
         memo.set(id, t);
         return t;
       };
@@ -446,7 +525,7 @@ export function createNodes(geo) {
 
       function evalNode(id) {
         const node = byId.get(id);
-        const def = node && BY_TYPE.get(node.type);
+        const def = node && typeOf(node);
         if (!def) {
           if (node) info[id] = { error: `Unknown node type ${node.type}.` };
           return { out: {}, version: 0 };
@@ -512,7 +591,7 @@ export function createNodes(geo) {
       const previews = [];
       for (const n of graph.nodes) {
         if (!n.preview) continue;
-        const d = BY_TYPE.get(n.type);
+        const d = typeOf(n);
         const port = d?.outputs[0];
         if (!port || (port.type !== 'shapes' && port.type !== 'points')) continue;
         const e = evalNode(n.id);
@@ -642,5 +721,5 @@ export function createNodes(geo) {
     send(result.info, { changed, viewing: result.viewing ?? null, previews: any ? previews : undefined });
   }
 
-  return { TYPES, BY_TYPE, fits, wouldCycle, librariesOf, runner, draw, report, previewOf };
+  return { TYPES, BY_TYPE, typeOf, fits, wouldCycle, librariesOf, runner, draw, report, previewOf };
 }

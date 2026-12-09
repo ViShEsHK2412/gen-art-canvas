@@ -46,8 +46,14 @@ export interface GraphNode {
   values: Record<string, number | string | boolean>;
   /** The group node this node sits in; absent at the top level. */
   group?: string;
-  /** A group node's name. */
+  /** A group's name, or a Code node's. */
   label?: string;
+  /** A Code node's source, as written. */
+  code?: string;
+  /** A Code node's source as the worker runs it (exports removed, params blanked); set on Run. */
+  runnable?: string;
+  /** A Code node's ports, read from its declarations on Run. */
+  ports?: { inputs: InputDef[]; outputs: OutputDef[] };
   /** Passes its input straight through instead of running. */
   bypass?: boolean;
   /** Shows a thumbnail of its result inside the node. */
@@ -112,6 +118,8 @@ export interface RunResult {
 export interface Nodes {
   TYPES: NodeType[];
   BY_TYPE: Map<string, NodeType>;
+  /** A node's type: built in, or for a Code node made from its code. */
+  typeOf(node: GraphNode): NodeType | undefined;
   fits(from: PortType, to: PortType): boolean;
   wouldCycle(graph: GraphDef, from: string, to: string): boolean;
   librariesOf(graph: { nodes: { type: string }[] }): string[];
