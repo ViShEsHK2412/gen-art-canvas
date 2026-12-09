@@ -657,7 +657,7 @@ function startCanvas() {
 
 /** The sketch's `size` export, checked: [w, h] whole numbers from 1 to 16384. Null after a failure. */
 function sketchSize(): { width: number; height: number } | null {
-  const sizeValue = sketchGlobal('size');
+  const sizeValue = (globalThis as { __sketchSize?: unknown }).__sketchSize ?? sketchGlobal('size');
   const size = Array.isArray(sizeValue) ? sizeValue : [1080, 1080];
   const w = Math.round(Number(size[0]));
   const h = Math.round(Number(size[1]));
@@ -749,8 +749,10 @@ return [createGeo, createNodes];`)();
   try {
     // Indirect eval: sloppy, global scope, so `function setup()` becomes a global the way p5 expects.
     // It runs only inside this worker, never in the app.
+    // A top-level const or let stays in the eval's own scope, so `export const size` is read out here,
+    // in the same eval, after the code. Line numbers are unchanged.
     // oxlint-disable-next-line no-eval
-    (0, eval)(`${m.code}\n//# sourceURL=${SOURCE}`);
+    (0, eval)(`${m.code}\n;globalThis.__sketchSize = typeof size !== 'undefined' ? size : undefined;\n//# sourceURL=${SOURCE}`);
   } catch (err) {
     fail('load', err);
     return;

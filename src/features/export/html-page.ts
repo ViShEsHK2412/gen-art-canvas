@@ -1,9 +1,11 @@
+import { invertMatrix, isTransformKey, placement, transformAt, type LayerTransform } from '@/lib/transform';
+import { applyMask } from '@/lib/compose';
 import { GEO_SCRIPT } from '@/geo/source';
 import { paramsAt } from '@/lib/animation';
 import type { BlendMode, DocumentState, Layer } from '@/lib/document';
 import { guestUrl } from '@/lib/guests';
 import { libraryById, libraryUrls, LIBRARIES } from '@/lib/libraries';
-import { renderLayers } from '@/lib/render-types';
+import { renderLayers, renderStack } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 
 /**
@@ -12,7 +14,7 @@ import { FPS } from '@/lib/sketch-types';
  * clock and seeded randomness as the editor, its libraries inlined, unmodified, and the frames stacked
  * with CSS blend modes. It plays like the preview; for a file that matches frame for frame, export a video.
  */
-export type PageDocument = Pick<DocumentState, 'layers' | 'tracks' | 'duration' | 'loop'>;
+export type PageDocument = Pick<DocumentState, 'layers' | 'tracks' | 'duration' | 'loop'> & Partial<Pick<DocumentState, 'groups'>>;
 
 const CSS_BLEND: Record<BlendMode, string> = {
   normal: 'normal',
@@ -103,7 +105,7 @@ const BOOT: Record<Layer['runtime'], string> = {
   document.body.appendChild(c);
   const app = new PIXI.Application();
   window.__ready = (async () => {
-    await app.init({ canvas: c, width: s[0], height: s[1], autoStart: false, sharedTicker: false, antialias: true, backgroundAlpha: 0 });
+    await app.init({ canvas: c, width: s[0], height: s[1], autoStart: false, sharedTicker: false, antialias: true, backgroundAlpha: 0, preserveDrawingBuffer: true });
     app.ticker && app.ticker.stop();
     if (typeof setup === 'function') await setup({ app, PIXI, width: s[0], height: s[1], params });
     draw({ app, PIXI, t: 0, frame: 0, width: s[0], height: s[1], params });
@@ -125,7 +127,7 @@ async function layerDocument(layer: Layer, tracks: PageDocument['tracks'], durat
   const urls = [guestUrl(layer), ...libraryUrls(layer.libraries, layer.runtime, layer.p5)].filter(Boolean);
   const libs = await Promise.all(urls.map(load));
   // Animated values, one entry per frame, only when this layer has keys.
-  const own = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0);
+  const own = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && !isTransformKey(t.param));
   const animation = own.length ? Array.from({ length: duration }, (_, f) => paramsAt(layer.params, layer.values, own, f)) : null;
   // geo, the geometry toolkit, defined as in the sketch worker: a global with noise seeded per layer.
   const geo = `(function () {
@@ -140,10 +142,59 @@ window.nodes = createNodes(window.geo);
     .join('')}</body></html>`;
 }
 
+/**
+ * What the player places each frame: which frame draws where, its transforms (one per frame when
+ * animated, else one), and the frame that masks it. Masked layers draw into a canvas; the rest are
+ * placed with a CSS matrix on their frame.
+ */
+interface PagePlacement {
+  /** Index of the layer's frame. */
+  f: number;
+  t: LayerTransform[];
+  mask: { f: number; t: LayerTransform[]; inverted: boolean } | null;
+}
+
 /** The player around the layer frames: sizes the artboard to the window and drives every layer's clock. */
-const PLAYER = (duration: number, loop: boolean) => `
+const PLAYER = (duration: number, loop: boolean, W: number, H: number, placements: PagePlacement[]) => `
 (() => {
-  const frames = [...document.querySelectorAll('iframe')];
+  const frames = [];
+  document.querySelectorAll('iframe').forEach(f => { frames[+f.dataset.i] = f; });
+  const placement = (${placement.toString()});
+  const invertMatrix = (${invertMatrix.toString()});
+  const applyMask = (${applyMask.toString()});
+  const PLACES = ${JSON.stringify(placements)};
+  const W = ${W}, H = ${H};
+  const ID = { x: 0, y: 0, scale: 1, rotation: 0, anchorX: 0.5, anchorY: 0.5 };
+  const canvases = [...document.querySelectorAll('canvas.masked')];
+  const scratch = [new OffscreenCanvas(W, H), new OffscreenCanvas(W, H)].map(c => c.getContext('2d', { willReadFrequently: true }));
+  const art = i => { try { return frames[i].contentDocument.querySelector('canvas'); } catch { return null; } };
+  const tAt = (ts, f) => ts[Math.min(f, ts.length - 1)];
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  const layout = f => {
+    let k = 0;
+    for (const p of PLACES) {
+      const c = art(p.f);
+      if (!p.mask) {
+        if (!c || !c.width) continue;
+        // The frame shows the sketch fitted and centred; this matrix moves that to where it belongs.
+        const m = mul(placement(c.width, c.height, W, H, tAt(p.t, f)), invertMatrix(placement(c.width, c.height, W, H, ID)));
+        frames[p.f].style.transform = 'matrix(' + m.join(',') + ')';
+        continue;
+      }
+      const out = canvases[k++];
+      const mc = art(p.mask.f);
+      if (!c || !mc || !c.width || !mc.width) continue;
+      const [a, b] = scratch;
+      for (const x of [a, b]) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); }
+      a.setTransform(...placement(c.width, c.height, W, H, tAt(p.t, f)));
+      a.drawImage(c, 0, 0);
+      b.setTransform(...placement(mc.width, mc.height, W, H, tAt(p.mask.t, f)));
+      b.drawImage(mc, 0, 0);
+      const px = a.getImageData(0, 0, W, H);
+      applyMask(px.data, b.getImageData(0, 0, W, H).data, p.mask.inverted);
+      out.getContext('2d').putImageData(px, 0, 0);
+    }
+  };
   const sources = frames.map(f => f.srcdoc);
   const stage = document.getElementById('stage');
   const fit = () => { const s = Math.min(innerWidth / stage.offsetWidth, innerHeight / stage.offsetHeight); stage.style.transform = 'translate(-50%, -50%) scale(' + s + ')'; };
@@ -158,7 +209,7 @@ const PLAYER = (duration: number, loop: boolean) => `
     await Promise.all(frames.map(f => new Promise(r => f.addEventListener('load', r, { once: true }))));
     await ready();
     if (id !== run) return;
-    frame = 0; at = 0; start = performance.now();
+    frame = 0; at = 0; start = performance.now(); layout(0);
   };
   const tick = async now => {
     requestAnimationFrame(tick);
@@ -172,6 +223,7 @@ const PLAYER = (duration: number, loop: boolean) => `
     busy = true;
     frame++;
     await Promise.all(frames.map(f => { const w = f.contentWindow; if (w.__frames) w.__setParams(w.__frames[frame]); return w.__step(); }));
+    layout(frame);
     // A layer slower than real time sets the pace, as in the editor.
     if (due - frame > 4) { at = frame; start = now; }
     busy = false;
@@ -183,12 +235,13 @@ const PLAYER = (duration: number, loop: boolean) => `
   };
   addEventListener('click', toggle);
   addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); toggle(); } });
-  ready().then(() => { start = performance.now(); requestAnimationFrame(tick); });
+  ready().then(() => { layout(0); start = performance.now(); requestAnimationFrame(tick); });
 })();`;
 
 /** Builds the page. Fetches the vendored libraries from this app, so it runs where the app runs. */
 export async function buildHtmlPage(doc: PageDocument, artboard: { width: number; height: number }, title: string): Promise<string> {
   const layers = renderLayers(doc);
+  const stack = renderStack(doc);
   const cache = new Map<string, string>();
   const docs = await Promise.all(layers.map(l => layerDocument(l, doc.tracks, doc.duration, cache)));
   const used = new Set(layers.flatMap(l => l.libraries));
@@ -198,8 +251,26 @@ export async function buildHtmlPage(doc: PageDocument, artboard: { width: number
     layers.some(l => l.runtime === 'pixi') && 'PixiJS (MIT, https://pixijs.com)',
     ...LIBRARIES.filter(l => used.has(l.id)).map(l => `${libraryById(l.id)!.name} (${l.license})`),
   ].filter(Boolean);
-  const frames = layers
-    .map((l, i) => `<iframe title="${htmlEscape(l.name)}" sandbox="allow-scripts allow-same-origin" style="opacity:${l.opacity};mix-blend-mode:${CSS_BLEND[l.blend]}" srcdoc="${htmlEscape(docs[i]!)}"></iframe>`)
+  // Transforms per frame when keyframed, else the one set.
+  const transformsOf = (l: Layer): LayerTransform[] => {
+    const own = doc.tracks.filter(t => t.layerId === l.id && isTransformKey(t.param) && t.keys.length);
+    return own.length ? Array.from({ length: doc.duration }, (_, f) => transformAt(l.transform, own, f)) : [l.transform];
+  };
+  const index = new Map(layers.map((l, i) => [l.id, i]));
+  const placements: PagePlacement[] = stack.map(s => ({ f: index.get(s.layer.id)!, t: transformsOf(s.layer), mask: s.mask ? { f: index.get(s.mask.layer.id)!, t: transformsOf(s.mask.layer), inverted: s.mask.inverted } : null }));
+  const item = new Map(stack.map(s => [s.layer.id, s]));
+  // Drawn frames in stack order; a masked layer draws into a canvas, so its frame and its mask's are hidden.
+  const hidden = new Set(stack.flatMap(s => (s.mask ? [s.layer.id, s.mask.layer.id] : [])));
+  const frameTag = (l: Layer, i: number) => {
+    const s = item.get(l.id);
+    const style = hidden.has(l.id) || !s ? 'visibility:hidden' : `opacity:${s.opacity};mix-blend-mode:${CSS_BLEND[l.blend]}`;
+    return `<iframe data-i="${i}" title="${htmlEscape(l.name)}" sandbox="allow-scripts allow-same-origin" style="${style}" srcdoc="${htmlEscape(docs[i]!)}"></iframe>`;
+  };
+  const frames = [
+    ...layers.map((l, i) => (hidden.has(l.id) || !item.has(l.id) ? frameTag(l, i) : '')),
+    ...stack.map(s => (s.mask ? `<canvas class="masked" width="${artboard.width}" height="${artboard.height}" style="opacity:${s.opacity};mix-blend-mode:${CSS_BLEND[s.layer.blend]}" aria-label="${htmlEscape(s.layer.name)}"></canvas>` : frameTag(s.layer, index.get(s.layer.id)!))),
+  ]
+    .filter(Boolean)
     .join('\n');
   return `<!doctype html>
 <html lang="en">
@@ -211,14 +282,14 @@ export async function buildHtmlPage(doc: PageDocument, artboard: { width: number
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 #stage{position:absolute;left:50%;top:50%;width:${artboard.width}px;height:${artboard.height}px;transform-origin:center;isolation:isolate;background:#000}
-#stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color-scheme:normal}
+#stage iframe,#stage canvas{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;color-scheme:normal;transform-origin:0 0}
 </style>
 </head>
 <body>
 <div id="stage">
 ${frames}
 </div>
-<script>${scriptSafe(PLAYER(doc.duration, doc.loop))}</script>
+<script>${scriptSafe(PLAYER(doc.duration, doc.loop, artboard.width, artboard.height, placements))}</script>
 </body>
 </html>
 `;

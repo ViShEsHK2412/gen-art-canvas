@@ -1,7 +1,7 @@
 import type { Background } from './compose';
-import type { DocumentState, Layer } from './document';
+import { stackOf, type DocumentState, type Layer, type StackItem } from './document';
 
-export type RenderDocument = Pick<DocumentState, 'layers' | 'tracks'>;
+export type RenderDocument = Pick<DocumentState, 'layers' | 'tracks'> & Partial<Pick<DocumentState, 'groups'>>;
 
 /** A problem that stops a render, written for the person reading the dialog. */
 export class RenderError extends Error {}
@@ -12,9 +12,16 @@ export class RenderCancelled extends Error {
   }
 }
 
-/** Layers that appear in a render: visible, with code that runs, bottom to top. */
+/** Layers that appear in a render, bottom to top, with what masks them. Group visibility and opacity apply. */
+export function renderStack(doc: RenderDocument): StackItem[] {
+  return stackOf({ layers: doc.layers, groups: doc.groups ?? [] });
+}
+
+/** Every layer a render runs: the drawn ones and the masks they use, bottom to top. */
 export function renderLayers(doc: RenderDocument): Layer[] {
-  return doc.layers.filter(l => l.visible && l.opacity > 0 && l.runnable);
+  const stack = renderStack(doc);
+  const used = new Set(stack.flatMap(s => (s.mask ? [s.layer.id, s.mask.layer.id] : [s.layer.id])));
+  return doc.layers.filter(l => used.has(l.id));
 }
 
 export interface RenderOptions {
@@ -22,6 +29,8 @@ export interface RenderOptions {
   /** Output size in pixels. */
   width: number;
   height: number;
+  /** The artboard, in sketch units (default: the output size). */
+  artboard?: { width: number; height: number };
   /** Pixels per sketch unit for the sketches themselves (1, 2 or 4). */
   density: number;
   background: Background;

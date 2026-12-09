@@ -57,6 +57,8 @@ export interface ExportSettings {
   format: ExportFormat;
   width: number;
   height: number;
+  /** The artboard, in sketch units: where layers are placed before scaling to the output. */
+  artboard?: { width: number; height: number };
   density: number;
   background: Background;
   /** Document frames, inclusive. A PNG uses only `from`. */
@@ -109,6 +111,7 @@ export async function runExport(renderFrames: RenderFrames, doc: RenderDocument,
       doc,
       width: s.width,
       height: s.height,
+      artboard: s.artboard,
       density: s.density,
       background: s.background,
       frames,

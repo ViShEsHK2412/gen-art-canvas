@@ -1145,3 +1145,18 @@ html[data-resizing] * { user-select: none; }
 .console__mark { display: grid; place-items: center; height: 18px; color: var(--color-icon-default); }
 .console__text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 18px; }
 .console__frame { color: var(--color-fg-tertiary); font-variant-numeric: tabular-nums; line-height: 18px; }
+
+/* Transform handles on the artboard (DESIGN.md §6.25): a 1px white box, 7px square corners with a dark
+   fill and white edge, a round rotate handle on a stem, the anchor as a small cross. */
+.transform-handles { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; outline: none; }
+.transform-handles__box { fill: transparent; stroke: var(--color-fg-primary); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: all; cursor: move; }
+.transform-handles[data-locked] .transform-handles__box { cursor: default; stroke-dasharray: 3 3; }
+.transform-handles:focus-visible .transform-handles__box { stroke-width: 2; }
+.transform-handles__corner { fill: var(--color-surface-base); stroke: var(--color-fg-primary); stroke-width: 1; pointer-events: all; cursor: nwse-resize; }
+.transform-handles__rotate { fill: var(--color-surface-base); stroke: var(--color-fg-primary); stroke-width: 1; pointer-events: all; cursor: grab; }
+.transform-handles__stem { stroke: var(--color-fg-primary); stroke-width: 1; }
+.transform-handles__anchor { stroke: var(--color-fg-primary); stroke-width: 1; opacity: 0.6; }
+
+/* Layer groups: the fold chevron turns when the group is open. */
+.layer-group__fold { display: grid; color: var(--color-icon-muted); transition: rotate var(--duration-micro) var(--ease-out); }
+.layer-group__fold[data-open] { rotate: 90deg; }

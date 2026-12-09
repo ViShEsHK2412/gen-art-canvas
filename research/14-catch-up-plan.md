@@ -28,10 +28,11 @@ Each chunk follows the state workflow (state page → worst-case pass → fixes)
 - Completion in the editor for `geo`, `nodes`, p5 and the sketch arguments.
 - **Pass:** write a generator node from scratch; its params appear as sliders; an endless loop is stopped without freezing the UI.
 
-### B. Moving and masking layers (finishes M1b)
+### B. Moving and masking layers (finishes M1b) — done
 - Per-layer x, y, scale, rotation and anchor, keyframeable; move, scale and rotate handles on the artboard.
 - A layer can mask the layer below it. Layer groups in the layer list.
 - All exports follow these.
+- **Done:** transforms are keyed like parameters (`@x`, `@y`, `@scale`, `@rotation` tracks); masks use red × alpha (white shows) in the viewport (Pixi masks), video and image export (`compose`), SVG (`<mask>`) and the web page (a canvas per masked layer). Groups hide, lock, fade and fold their layers; groups do not nest. Also fixed: a canvas layer's `export const size` was ignored (read after an indirect eval, where `const` is out of scope), so every canvas layer drew at 1080 × 1080.
 
 ### C. Vector layer and shape tools (plan Phase 2, part 1)
 - A vector layer type; select, rectangle, ellipse, polygon, star and line tools.

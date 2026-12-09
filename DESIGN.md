@@ -626,6 +626,8 @@ When a Code node is selected, the Code tab edits it: the header says "Node: name
 
 Selection is a 1px white outline; handles are 7px squares with a dark fill and a white edge; the size label is an inverse micro tag below the selection; smart guides are white at 60% opacity. Overlays are drawn above the artwork in screen space, so they stay 1px at any zoom.
 
+Layer transform handles (`.transform-handles`) follow these rules on the selected layer: its box is the 1px outline (drag inside to move, Shift for one axis), the four corner squares scale around the anchor, a 9px round handle on a 24px stem above the top edge rotates (Shift: 15° steps), and the anchor is a small cross at 60% opacity. The box takes focus: arrow keys move 1 artboard pixel, Shift 10. A locked layer, or one in a locked group, shows a dashed box and no handles. A drag on a keyframed value sets the key at the playhead, as the inspector does.
+
 ### 6.26 Splitter
 
 A 1px seam with a 7px invisible hit area. Hover shows line.strong; dragging shows white. Keyboard: focusable, arrows resize by 8px (Shift 32px), Enter collapses or restores the panel. `role="separator"` with `aria-orientation` and `aria-valuenow`.

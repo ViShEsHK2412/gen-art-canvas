@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
 import { keyAt, paramsAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
@@ -9,10 +9,11 @@ import { Panel, PanelBody, PanelHeader, PanelTitle } from '@/design-system/compo
 import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
-import { BLEND_MODES, type BlendMode, type Layer } from '@/lib/document';
+import { BLEND_MODES, type BlendMode, type Layer, type LayerGroup } from '@/lib/document';
 import type { ParamSpec, ParamValue } from '@/lib/params';
 import { detectLibraries, LIBRARIES, libraryBlocker, libraryById, type Library } from '@/lib/libraries';
 import type { P5Major } from '@/lib/presets';
+import { isTransformKey, MASK_MODES, TRANSFORM_SPECS, transformAt, type LayerTransform, type MaskMode } from '@/lib/transform';
 
 /** Version labels for the p5 choice, injected at build time. */
 const P5_LABELS: Record<P5Major, string> = { '2': `p5 ${__P5_VERSION__}`, '1': `p5 ${__P5_V1_VERSION__}`, q5: `q5 ${__Q5_VERSION__} (faster)` };
@@ -25,7 +26,19 @@ export interface InspectorProps {
   fps: number;
   onToggleKey: (key: string) => void;
   onParam: (key: string, value: ParamValue) => void;
-  onSet: (patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5' | 'libraries'>>) => void;
+  onSet: (patch: Partial<Pick<Layer, 'visible' | 'locked' | 'opacity' | 'blend' | 'seed' | 'p5' | 'libraries' | 'mask'>>) => void;
+  /** Values that are never keyframed: the anchor, or several at once (Reset). */
+  onTransform?: (patch: Partial<LayerTransform>) => void;
+  /** Back to fitted and centred, with no transform keys. */
+  onResetTransform?: () => void;
+  /** Whether a layer is below this one in its group, so it can be a mask. */
+  canMask?: boolean;
+  /** Set when the layer is in a locked group: shown as locked. */
+  groupLocked?: boolean;
+  /** The layer's group, with its own opacity and an Ungroup button. */
+  group?: LayerGroup;
+  onGroupSet?: (patch: Partial<Omit<LayerGroup, 'id'>>) => void;
+  onUngroup?: () => void;
   onResetParams: () => void;
   onNewSeed: () => void;
   onDelete: () => void;
@@ -37,7 +50,7 @@ export interface InspectorProps {
 const MAX_SEED = 999_999_999;
 
 /** The selected layer's settings and the parameters its code declares. */
-export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete, nodes, className }: InspectorProps) {
+export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, className }: InspectorProps) {
   return (
     <Panel label="Inspector" className={className}>
       <PanelHeader>
@@ -47,25 +60,31 @@ export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onS
         {!layer ? (
           <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>
         ) : (
-          <LayerSettings key={layer.id} layer={layer} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} />
+          <LayerSettings key={layer.id} layer={layer} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onTransform={onTransform} onResetTransform={onResetTransform} canMask={canMask} groupLocked={groupLocked} group={group} onGroupSet={onGroupSet} onUngroup={onUngroup} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} />
         )}
       </PanelBody>
     </Panel>
   );
 }
 
-function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
+function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
   const id = useId();
-  const locked = layer.locked;
+  const locked = layer.locked || !!groupLocked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.
   const shown = paramsAt(layer.params, layer.values, tracks, frame);
   const at = `${Math.round((frame / fps) * 10) / 10} s`;
   // A node layer's graph is edited in the Nodes tab; its other parameters are the inputs it exposes.
   const params = nodes ? layer.params.filter(p => p.key !== 'graph') : layer.params;
-  const changed = params.some(p => layer.values[p.key] !== p.value) || tracks.some(t => t.keys.length > 0);
+  const changed = params.some(p => layer.values[p.key] !== p.value) || tracks.some(t => t.keys.length > 0 && !isTransformKey(t.param));
+  const driver = (key: string, label: string) => {
+    const track = tracks.find(t => t.param === key && t.keys.length > 0);
+    const state: DriverState = !track ? 'none' : keyAt(track, frame) ? 'key' : 'animated';
+    const text = state === 'none' ? `${label} is not animated. Add a key at ${at}` : state === 'key' ? `${label} has a key at ${at}. Remove it` : `${label} is animated. Add a key at ${at}`;
+    return <DriverMark state={state} label={text} disabled={locked} onToggle={() => onToggleKey(key)} />;
+  };
   return (
     <>
-      {locked && <p className="border-b border-line-subtle px-3 py-2 text-caption text-fg-tertiary">{layer.name} is locked. Unlock it to change its settings.</p>}
+      {locked && <p className="border-b border-line-subtle px-3 py-2 text-caption text-fg-tertiary">{groupLocked && !layer.locked ? `${layer.name} is in a locked group. Unlock the group to change it.` : `${layer.name} is locked. Unlock it to change its settings.`}</p>}
       <Section title="Layer">
         <PropertyRow label="Visible">
           <Switch label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
@@ -102,6 +121,20 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </div>
         </PropertyRow>
       </Section>
+      {group && (
+        <Section title={`Group: ${group.name}`}>
+          <PropertyRow label="Opacity" htmlFor={`${id}-group-opacity`}>
+            <ParamSlider id={`${id}-group-opacity`} label="Group opacity" value={Math.round(group.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={group.locked} onChange={v => onGroupSet?.({ opacity: v / 100 })} />
+          </PropertyRow>
+          <p className="text-caption text-fg-tertiary">Hiding, locking or fading the group applies to all its layers. Fold, rename and hide it in the Layers panel.</p>
+          <div className="pt-1">
+            <Button variant="ghost" size="sm" icon="layers" disabled={group.locked} onClick={onUngroup}>
+              Ungroup
+            </Button>
+          </div>
+        </Section>
+      )}
+      <TransformSettings layer={layer} tracks={tracks} frame={frame} locked={locked} canMask={!!canMask} driver={driver} onParam={onParam} onTransform={onTransform} onResetTransform={onResetTransform} onSet={onSet} />
       {nodes}
       {(!nodes || params.length > 0) && (
       <Section
@@ -157,6 +190,83 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
         </Button>
       </div>
     </>
+  );
+}
+
+const ANCHORS: readonly { value: string; label: string; x: number; y: number }[] = [
+  { value: 'c', label: 'Centre', x: 0.5, y: 0.5 },
+  { value: 'tl', label: 'Top left', x: 0, y: 0 },
+  { value: 't', label: 'Top', x: 0.5, y: 0 },
+  { value: 'tr', label: 'Top right', x: 1, y: 0 },
+  { value: 'l', label: 'Left', x: 0, y: 0.5 },
+  { value: 'r', label: 'Right', x: 1, y: 0.5 },
+  { value: 'bl', label: 'Bottom left', x: 0, y: 1 },
+  { value: 'b', label: 'Bottom', x: 0.5, y: 1 },
+  { value: 'br', label: 'Bottom right', x: 1, y: 1 },
+];
+
+/** Position, scale, rotation (keyframeable), anchor and mask. */
+function TransformSettings({ layer, tracks, frame, locked, canMask, driver, onParam, onTransform, onResetTransform, onSet }: { layer: Layer; tracks: readonly Track[]; frame: number; locked: boolean; canMask: boolean; driver: (key: string, label: string) => ReactNode; onParam: InspectorProps['onParam']; onTransform: InspectorProps['onTransform']; onResetTransform: InspectorProps['onResetTransform']; onSet: InspectorProps['onSet'] }) {
+  const id = useId();
+  const t = transformAt(layer.transform, tracks, frame);
+  const moved = t.x !== 0 || t.y !== 0 || t.scale !== 1 || t.rotation !== 0 || tracks.some(k => isTransformKey(k.param) && k.keys.length);
+  // Open at first when in use; after that the person decides (Reset must not fold it under the pointer).
+  const [startOpen] = useState(() => moved || layer.mask !== 'off');
+  const anchor = ANCHORS.find(a => a.x === layer.transform.anchorX && a.y === layer.transform.anchorY)?.value ?? 'custom';
+  const [sx, sy, ss, sr] = TRANSFORM_SPECS;
+  return (
+    <Section
+      title="Transform"
+      defaultOpen={startOpen}
+      action={
+        moved && !locked ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={e => {
+              e.preventDefault(); // inside <summary>: do not toggle the section
+              onResetTransform?.();
+            }}
+          >
+            Reset
+          </Button>
+        ) : undefined
+      }
+    >
+      <PropertyRow label="X" htmlFor={`${id}-x`} lead={driver(sx!.key, 'X')}>
+        <NumberField id={`${id}-x`} label="X" letter="X" value={Math.round(t.x * 10) / 10} step={1} min={sx!.min} max={sx!.max} disabled={locked} onChange={v => onParam(sx!.key, v)} />
+      </PropertyRow>
+      <PropertyRow label="Y" htmlFor={`${id}-y`} lead={driver(sy!.key, 'Y')}>
+        <NumberField id={`${id}-y`} label="Y" letter="Y" value={Math.round(t.y * 10) / 10} step={1} min={sy!.min} max={sy!.max} disabled={locked} onChange={v => onParam(sy!.key, v)} />
+      </PropertyRow>
+      <PropertyRow label="Scale" htmlFor={`${id}-s`} lead={driver(ss!.key, 'Scale')}>
+        <NumberField id={`${id}-s`} label="Scale" letter="%" value={Math.round(t.scale * 1000) / 10} step={1} min={ss!.min! * 100} max={ss!.max! * 100} disabled={locked} onChange={v => onParam(ss!.key, v / 100)} />
+      </PropertyRow>
+      <PropertyRow label="Rotation" htmlFor={`${id}-r`} lead={driver(sr!.key, 'Rotation')}>
+        <NumberField id={`${id}-r`} label="Rotation" letter="°" value={Math.round(t.rotation * 10) / 10} step={1} min={sr!.min} max={sr!.max} disabled={locked} onChange={v => onParam(sr!.key, v)} />
+      </PropertyRow>
+      <PropertyRow label="Anchor">
+        <Select
+          label="Anchor"
+          hideLabel
+          options={anchor === 'custom' ? [...ANCHORS, { value: 'custom', label: 'Custom' }] : ANCHORS}
+          value={anchor}
+          disabled={locked}
+          onChange={(v: string) => {
+            const a = ANCHORS.find(x => x.value === v);
+            if (a) onTransform?.({ anchorX: a.x, anchorY: a.y });
+          }}
+        />
+      </PropertyRow>
+      <PropertyRow label="Mask">
+        <Select label="Mask" hideLabel options={MASK_MODES} value={layer.mask} disabled={locked || (!canMask && layer.mask === 'off')} onChange={(v: MaskMode) => onSet({ mask: v })} />
+      </PropertyRow>
+      {layer.mask !== 'off' ? (
+        <p className="text-caption text-fg-tertiary">{canMask ? `This layer is not drawn. Where it is ${layer.mask === 'inverted' ? 'dark' : 'light'}, the layer below shows; where it is ${layer.mask === 'inverted' ? 'light' : 'dark'}, it is hidden.` : 'There is no layer below this one in its group, so it masks nothing.'}</p>
+      ) : !canMask ? (
+        <p className="text-caption text-fg-tertiary">A layer can mask the layer directly below it. This one has none below it in its group.</p>
+      ) : null}
+    </Section>
   );
 }
 

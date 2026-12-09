@@ -1,21 +1,27 @@
 import { InlineField } from '@/design-system/components/inline-field';
 import { memo, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { IconButton } from '@/design-system/components/button';
+import { Icon } from '@/design-system/components/icon';
 import { EmptyState } from '@/design-system/components/feedback';
 import { List, ListRow, type DropEdge } from '@/design-system/components/list';
 import { Panel, PanelActions, PanelBody, PanelHeader, PanelTitle } from '@/design-system/components/panel';
-import type { Layer } from '@/lib/document';
+import type { Layer, LayerGroup } from '@/lib/document';
 import type { SketchStatus } from '@/lib/sketch-types';
 
 export interface LayerListProps {
   /** Bottom to top, as the document stores them. Shown top first. */
   layers: readonly Layer[];
+  groups?: readonly LayerGroup[];
   selectedId: string | null;
   statuses: Readonly<Record<string, SketchStatus>>;
   onSelect: (id: string) => void;
   onRename: (id: string, name: string) => void;
-  /** Move to an index in the bottom-to-top order. */
-  onMove: (id: string, to: number) => void;
+  /** Move to an index in the bottom-to-top order; `group` also moves it into (or out of) a group. */
+  onMove: (id: string, to: number, group?: string | null) => void;
+  /** Puts the layer in a new group (Ctrl+G). */
+  onGroup?: (id: string) => void;
+  onUngroup?: (group: string) => void;
+  onGroupSet?: (group: string, patch: Partial<Omit<LayerGroup, 'id'>>) => void;
   onToggle: (id: string, field: 'visible' | 'locked') => void;
   onRemove: (id: string) => void;
   onAdd: () => void;
@@ -29,7 +35,7 @@ const runtimeLabel = (l: Layer) => (l.runtime === 'canvas' ? 'canvas' : l.runtim
 /** Memoized: playback and other panels' changes do not re-render the list. */
 export const LayerList = memo(LayerListView);
 
-function LayerListView({ layers, selectedId, statuses, onSelect, onRename, onMove, onToggle, onRemove, onAdd, className }: LayerListProps) {
+function LayerListView({ layers, groups = [], selectedId, statuses, onSelect, onRename, onMove, onGroup, onUngroup, onGroupSet, onToggle, onRemove, onAdd, className }: LayerListProps) {
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
   const [drag, setDrag] = useState<{ id: string; over: string | null; edge: DropEdge } | null>(null);
   // Polite note for actions the panel refused (Delete on a locked layer).
@@ -38,9 +44,11 @@ function LayerListView({ layers, selectedId, statuses, onSelect, onRename, onMov
   const shown = [...layers].reverse();
   const indexOf = (id: string) => layers.findIndex(l => l.id === id);
 
+  const groupOf = (id: string | null) => (id ? groups.find(g => g.id === id) : undefined);
   const commitRename = () => {
     if (!renaming) return;
-    onRename(renaming.id, renaming.text);
+    if (groupOf(renaming.id)) onGroupSet?.(renaming.id, { name: renaming.text });
+    else onRename(renaming.id, renaming.text);
     focusRow(renaming.id); // keyboard work continues on the row, not lost to the page
     setRenaming(null);
   };
@@ -56,6 +64,17 @@ function LayerListView({ layers, selectedId, statuses, onSelect, onRename, onMov
       e.preventDefault();
       // Up in the list is up the stack: a higher index.
       onMove(layer.id, indexOf(layer.id) + (e.key === 'ArrowUp' ? 1 : -1));
+      focusRow(layer.id);
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
+      e.preventDefault();
+      if (e.shiftKey) {
+        if (layer.group) onUngroup?.(layer.group);
+      } else onGroup?.(layer.id);
+      focusRow(layer.id);
+    } else if (e.altKey && e.key === 'ArrowLeft' && layer.group) {
+      // Out of its group, just above it.
+      e.preventDefault();
+      onMove(layer.id, indexOf(layer.id), null);
       focusRow(layer.id);
     } else if (e.key === 'F2' || e.key === 'Enter') {
       e.preventDefault();
@@ -86,8 +105,96 @@ function LayerListView({ layers, selectedId, statuses, onSelect, onRename, onMov
     // "before" in the list means above the target: one higher in bottom-to-top order.
     if (drag.edge === 'before') to += 1;
     if (from < to) to -= 1;
-    onMove(drag.id, to);
+    // Dropped next to a group's layer, it joins that group; next to an ungrouped one, it leaves its group.
+    onMove(drag.id, to, target.group);
     setDrag(null);
+  };
+
+  const renderLayer = (layer: Layer, g: LayerGroup | undefined) => {
+    const status = statuses[layer.id];
+    const broken = status?.kind === 'error' || status?.kind === 'hung';
+    const isRenaming = renaming?.id === layer.id;
+    return (
+      <ListRow
+        key={layer.id}
+        depth={g ? 1 : 0}
+        data-layer={layer.id}
+        selected={layer.id === selectedId}
+        icon="sketch"
+        title={layer.name}
+        dimmed={!layer.visible || g?.visible === false}
+        draggable={!isRenaming}
+        drop={drag?.over === layer.id && drag.id !== layer.id ? drag.edge : null}
+        onClick={() => onSelect(layer.id)}
+        onDoubleClick={() => setRenaming({ id: layer.id, text: layer.name })}
+        onKeyDown={e => onRowKey(e, layer)}
+        onDragStart={e => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', layer.name);
+          setDrag({ id: layer.id, over: null, edge: null });
+        }}
+        onDragOver={e => onDragOver(e, layer.id)}
+        onDrop={e => onDrop(e, layer)}
+        onDragEnd={() => setDrag(null)}
+        name={
+          isRenaming ? (
+            <InlineField label="Layer name" value={renaming.text} onChange={text => setRenaming({ id: layer.id, text })} onCommit={commitRename} onCancel={cancelRename} />
+          ) : (
+            layer.name
+          )
+        }
+        meta={
+          broken ? (
+            <span className="status" data-state="error">
+              <span className="status__mark" aria-hidden="true" />
+              <span className="visually-hidden">Has a problem</span>
+            </span>
+          ) : (
+            layer.mask !== 'off' ? (layer.mask === 'inverted' ? 'mask, inverted' : 'mask') : runtimeLabel(layer)
+          )
+        }
+        actions={
+          <>
+            <IconButton
+              variant="ghost"
+              size="sm"
+              icon="delete"
+              label={`Delete ${layer.name}`}
+              disabled={layer.locked}
+              tabIndex={-1}
+              onClick={e => {
+                e.stopPropagation();
+                onRemove(layer.id);
+              }}
+            />
+            <IconButton
+              variant="ghost"
+              size="sm"
+              icon={layer.locked ? 'lock' : 'unlock'}
+              label={layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`}
+              pressed={layer.locked}
+              tabIndex={-1}
+              onClick={e => {
+                e.stopPropagation();
+                onToggle(layer.id, 'locked');
+              }}
+            />
+            <IconButton
+              variant="ghost"
+              size="sm"
+              icon={layer.visible ? 'eye' : 'eye-off'}
+              label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
+              pressed={!layer.visible}
+              tabIndex={-1}
+              onClick={e => {
+                e.stopPropagation();
+                onToggle(layer.id, 'visible');
+              }}
+            />
+          </>
+        }
+      />
+    );
   };
 
   return (
@@ -104,90 +211,12 @@ function LayerListView({ layers, selectedId, statuses, onSelect, onRename, onMov
           <EmptyState title="No layers yet">Each layer is a sketch. Add one from a preset and shape it with sliders.</EmptyState>
         ) : (
           <List label="Layers, top first">
-            {shown.map(layer => {
-              const status = statuses[layer.id];
-              const broken = status?.kind === 'error' || status?.kind === 'hung';
-              const isRenaming = renaming?.id === layer.id;
-              return (
-                <ListRow
-                  key={layer.id}
-                  data-layer={layer.id}
-                  selected={layer.id === selectedId}
-                  icon="sketch"
-                  title={layer.name}
-                  dimmed={!layer.visible}
-                  draggable={!isRenaming}
-                  drop={drag?.over === layer.id && drag.id !== layer.id ? drag.edge : null}
-                  onClick={() => onSelect(layer.id)}
-                  onDoubleClick={() => setRenaming({ id: layer.id, text: layer.name })}
-                  onKeyDown={e => onRowKey(e, layer)}
-                  onDragStart={e => {
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', layer.name);
-                    setDrag({ id: layer.id, over: null, edge: null });
-                  }}
-                  onDragOver={e => onDragOver(e, layer.id)}
-                  onDrop={e => onDrop(e, layer)}
-                  onDragEnd={() => setDrag(null)}
-                  name={
-                    isRenaming ? (
-                      <InlineField label="Layer name" value={renaming.text} onChange={text => setRenaming({ id: layer.id, text })} onCommit={commitRename} onCancel={cancelRename} />
-                    ) : (
-                      layer.name
-                    )
-                  }
-                  meta={
-                    broken ? (
-                      <span className="status" data-state="error">
-                        <span className="status__mark" aria-hidden="true" />
-                        <span className="visually-hidden">Has a problem</span>
-                      </span>
-                    ) : (
-                      runtimeLabel(layer)
-                    )
-                  }
-                  actions={
-                    <>
-                      <IconButton
-                        variant="ghost"
-                        size="sm"
-                        icon="delete"
-                        label={`Delete ${layer.name}`}
-                        disabled={layer.locked}
-                        tabIndex={-1}
-                        onClick={e => {
-                          e.stopPropagation();
-                          onRemove(layer.id);
-                        }}
-                      />
-                      <IconButton
-                        variant="ghost"
-                        size="sm"
-                        icon={layer.locked ? 'lock' : 'unlock'}
-                        label={layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`}
-                        pressed={layer.locked}
-                        tabIndex={-1}
-                        onClick={e => {
-                          e.stopPropagation();
-                          onToggle(layer.id, 'locked');
-                        }}
-                      />
-                      <IconButton
-                        variant="ghost"
-                        size="sm"
-                        icon={layer.visible ? 'eye' : 'eye-off'}
-                        label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
-                        pressed={!layer.visible}
-                        tabIndex={-1}
-                        onClick={e => {
-                          e.stopPropagation();
-                          onToggle(layer.id, 'visible');
-                        }}
-                      />
-                    </>
-                  }
-                />
-              );
+            {shown.flatMap((layer, i) => {
+              const g = groupOf(layer.group);
+              // A group's header goes above its topmost layer; a folded group shows only the header.
+              const header = g && shown[i - 1]?.group !== g.id ? [<GroupRow key={g.id} group={g} count={layers.filter(l => l.group === g.id).length} renaming={renaming?.id === g.id ? renaming.text : null} onRenameStart={() => setRenaming({ id: g.id, text: g.name })} onRenameChange={text => setRenaming({ id: g.id, text })} onRenameCommit={commitRename} onRenameCancel={() => setRenaming(null)} onSet={patch => onGroupSet?.(g.id, patch)} onUngroup={() => onUngroup?.(g.id)} />] : [];
+              if (g?.collapsed) return header;
+              return [...header, renderLayer(layer, g)];
             })}
           </List>
         )}
@@ -196,5 +225,81 @@ function LayerListView({ layers, selectedId, statuses, onSelect, onRename, onMov
         {note}
       </p>
     </Panel>
+  );
+}
+
+/** A group's header row: fold, rename, ungroup, lock and hide its layers together. */
+function GroupRow({ group, count, renaming, onRenameStart, onRenameChange, onRenameCommit, onRenameCancel, onSet, onUngroup }: { group: LayerGroup; count: number; renaming: string | null; onRenameStart: () => void; onRenameChange: (t: string) => void; onRenameCommit: () => void; onRenameCancel: () => void; onSet: (patch: Partial<Omit<LayerGroup, 'id'>>) => void; onUngroup: () => void }) {
+  const fold = () => onSet({ collapsed: !group.collapsed });
+  return (
+    <ListRow
+      data-group={group.id}
+      selected={false}
+      tabIndex={0}
+      icon="group"
+      aria-expanded={!group.collapsed}
+      title={`${group.name}, a group of ${count} ${count === 1 ? 'layer' : 'layers'}`}
+      dimmed={!group.visible}
+      onClick={fold}
+      onDoubleClick={onRenameStart}
+      onKeyDown={e => {
+        if (renaming !== null) return;
+        if (e.key === 'ArrowRight' && group.collapsed) onSet({ collapsed: false });
+        else if (e.key === 'ArrowLeft' && !group.collapsed) onSet({ collapsed: true });
+        else if (e.key === 'F2' || e.key === 'Enter') onRenameStart();
+        else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'g') onUngroup();
+        else return;
+        e.preventDefault();
+      }}
+      name={renaming !== null ? <InlineField label="Group name" value={renaming} onChange={onRenameChange} onCommit={onRenameCommit} onCancel={onRenameCancel} /> : group.name}
+      meta={
+        <span className="flex items-center gap-1">
+          {count}
+          <span className="layer-group__fold" data-open={!group.collapsed || undefined}>
+            <Icon name="chevron-right" size="sm" />
+          </span>
+        </span>
+      }
+      actions={
+        <>
+          <IconButton
+            variant="ghost"
+            size="sm"
+            icon="layers"
+            label={`Ungroup ${group.name} (Ctrl+Shift+G)`}
+            disabled={group.locked}
+            tabIndex={-1}
+            onClick={e => {
+              e.stopPropagation();
+              onUngroup();
+            }}
+          />
+          <IconButton
+            variant="ghost"
+            size="sm"
+            icon={group.locked ? 'lock' : 'unlock'}
+            label={group.locked ? `Unlock ${group.name}` : `Lock ${group.name}`}
+            pressed={group.locked}
+            tabIndex={-1}
+            onClick={e => {
+              e.stopPropagation();
+              onSet({ locked: !group.locked });
+            }}
+          />
+          <IconButton
+            variant="ghost"
+            size="sm"
+            icon={group.visible ? 'eye' : 'eye-off'}
+            label={group.visible ? `Hide ${group.name}` : `Show ${group.name}`}
+            pressed={!group.visible}
+            tabIndex={-1}
+            onClick={e => {
+              e.stopPropagation();
+              onSet({ visible: !group.visible });
+            }}
+          />
+        </>
+      }
+    />
   );
 }
