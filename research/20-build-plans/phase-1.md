@@ -1,0 +1,945 @@
+# Phase 1 build plan: Foundations
+
+Source of truth: [19 §4, Phase 1](../19-master-plan.md). Conventions: [README](README.md). If this file and 19 disagree, 19 wins and this file gets fixed.
+
+## Goal
+
+Give the app its new core: one document that every view shares, evaluated in a worker, drawn on a three-layer display and driven by one input layer. **Phase 1 adds nothing new to draw.** When it is done:
+- every old project opens and renders pixel-identical;
+- saving and opening use the v2 format;
+- art is sharp at any zoom;
+- commands can be searched with Ctrl+K and F3.
+
+## Entry conditions
+
+- Phase 0 is signed off. That means:
+  - `npm run check` runs vitest;
+  - Playwright, pixelmatch, fast-check and the perf harness (`src/lib/perf.ts` with the WebGL context counter, reference docs S/M/L in `tests/fixtures/reference-docs/`, the `perf/` LoAF specs, the HUD) is in (0.5, 0.12);
+  - the d3-zoom camera, the View menu, Present, the lazy panels and the GIF palette fix exist in `src/features/canvas/`.
+- `tests/fixtures/projects/` holds v1 projects (0.3), and each has **baseline renders captured by the pre-Phase-1 code** in `tests/fixtures/projects/golden/`: 0.3 stores PNG at frames 0 and 60; step 1.0 adds frames 30 and 119, plus GIF, MP4 (decoded frames), SVG and HTML, and checks the set.
+- The user has said go.
+
+## What exists today (the code this phase changes)
+
+- **`src/lib/document.ts`:**
+  - `DocumentState` is `{layers[], groups[], selectedId, artboard, tracks[], duration, loop}`.
+  - A `reduce()` handles about 30 `Action` types.
+  - Undo stores snapshots: `past`/`future` arrays, `MAX_HISTORY = 200`, and `mergeKey` merging within 600 ms (`MERGE_MS`).
+  - `select`, `draft` and `restart` are kept out of history.
+  - The whole editor subscribes through `useDocument`.
+- **`src/lib/params.ts`:**
+  - `analyzeSketch` reads `export const params` into `ParamSpec`: number, boolean, color, select or text, with min, max and step.
+  - `mergeValues` and `clampNumber` keep values inside the spec.
+- **`src/lib/animation.ts`:**
+  - a `Track` is `{layerId, param, keys[]}`;
+  - a `Key` is `{id, frame, value, ease: linear|smooth|hold}`;
+  - `valueAt` snaps values to the step grid.
+- **`src/lib/transform.ts`:** transform keys `@x`, `@y`, `@scale` and `@rotation` share the track table with params.
+- **`src/features/project-io/project-file.ts`:**
+  - format `gen-art-canvas`, `VERSION = 1`;
+  - a `SavedLayer` has id, name, runtime, p5, libraries?, file? or code?, seed, visible, locked, opacity, blend, values, transform?, mask? and group?;
+  - groups? and tracks are saved at the top level;
+  - `fromProjectFile` repairs what it can.
+- **`storage.ts`:**
+  - autosave writes `autosave.gac.json` with inline code to OPFS, on the main thread, 800 ms after a change;
+  - folder saves write `project.json` plus `sketches/<slug>-<id6>.js`;
+  - single-file saves are a download link.
+- **Node layers** are Canvas 2D sketches:
+  - their code is `nodeLayerCode(graph)` (`NODE_MARKER`);
+  - their graph is the JSON string `values.graph`;
+  - `nodes.js` `runner()` keys its cache with `JSON.stringify(values)`.
+- **`src/geo/geo.js`:**
+  - `noise()` is our own seeded 3D simplex;
+  - booleans and offsets call `globalThis.ClipperLib`, which is loaded through the `clipper` entry in `libraries.json`;
+  - `GEO_SCRIPT` inlines `geo.js` and `nodes.js` into sketch workers and exported pages.
+- **`src/features/export/encode.ts`:** `runExport` composes on the main thread, quantises GIF frames there, and calls mediabunny's `CanvasSource.add` there.
+- **`sketch-viewport.tsx`:** Pixi sprites per layer, and **SVG transform handles**.
+- **`sketch.worker.ts:716`:** density is clamped to at least 1.
+
+---
+
+## Steps
+
+**The strangler rule.** The v2 document lands first, behind a legacy view (`toLegacy`) and a legacy action bridge. That way every existing panel keeps working while the new parts arrive one at a time. Step 1.21 removes the old paths. Every commit leaves `npm run check` green and the fixture pixel test passing.
+
+### Step 1.0 — Baselines check
+- **Goal:** prove the old-project gate has something to compare against before anything changes.
+- **Files:**
+  - `tests/fixtures/projects/README.md`, with a list of what each fixture covers;
+  - add fixtures if any of these are missing:
+    - a node layer using `offset` and `boolean`;
+    - a sketch calling `geo.union` and `geo.offset`;
+    - a sketch calling `geo.noise`;
+    - keyed `@x`/`@rotation` plus keyed params;
+    - groups with opacity, and masks (normal and inverted);
+    - every blend mode;
+    - add-on libraries;
+    - a pre-groups/pre-libraries file with missing fields;
+    - a folder save with a missing code file;
+  - extend `e2e/pixel/old-projects.spec.ts` (0.3; no second spec): it renders every fixture through the export path at frames 0, 30, 60 and 119 and in every format, and compares with pixelmatch (threshold 0, `includeAA: true`) against `tests/fixtures/projects/golden/`;
+  - the new goldens are written with `npm run fixtures:update` on the pre-Phase-1 code, with the reason in the commit.
+- **Tests:** the spec passes on the current `main`.
+- **Done when:** every fixture has stored baselines, and the spec is green in `npm run gate` (the Playwright `pixel` project, DN-5).
+- **Commit:** `test: fixture baselines for the phase 1 gate`
+
+### Step 1.1 — Document v2 types and schema
+- **Goal:** define Document v2 as types plus a zod schema. Nothing uses it yet.
+- **Files (new):** `src/features/document/types.ts`, `meta.ts`, `schema.ts`, `ids.ts`, `paths.ts` (Param paths).
+- **Uses:** `zod@^4.6.7` (≥ 4.6.6, imported as `zod/mini`).
+- **Details (types):**
+
+```ts
+type Id = string;                        // objects keep v1 ids; new ones `o-<time36>-<seq36>`
+type ParamValue = number | boolean | string | [number, number];   // point added for Phase 2
+
+interface DocumentV2 {
+  format: 'gen-art-canvas'; version: 2;
+  name: string;
+  artboard: 'auto' | { width: number; height: number };
+  duration: number; loop: boolean;                  // frames at 60 fps, as v1
+  root: Id[];                                       // top-level order, bottom → top
+  objects: Record<Id, DocObject>;                   // flat map; groups list children
+  assets: Record<string, AssetRef>;                 // key = sha256 hex
+  markers: Marker[];                                // empty until Phase 5 (5.16 fills in `Marker`)
+}
+
+interface ObjectBase {
+  id: Id; name: string; kind: ObjectKind;
+  visible: boolean;           // eye: drawn
+  computed: boolean;          // check: computed (UI in Phase 7; default true)
+  locked: boolean;
+  opacity: Param<number>; blend: BlendMode;
+  transform: { x: Param<number>; y: Param<number>; scale: Param<number>; rotation: Param<number>;
+               scaleX: Param<number>; scaleY: Param<number>; // default 1, multiplied with scale; negative = flip
+                                                             // (added in consistency pass: Phase 2 resize, flip, 2c)
+               anchorX: number; anchorY: number };           // anchor never animated (as v1); it is the pivot
+  mask: 'off' | 'mask' | 'inverted';                         // v1 semantics: masks the object below
+  seed: number;
+  modifiers: Modifier[];                                     // [] until Phase 4
+  ui?: { collapsed?: boolean };
+}
+type ObjectKind = 'sketch' | 'generator' | 'shape' | 'group';   // text, image added in their phases
+
+interface SketchObject extends ObjectBase { kind: 'sketch';
+  runtime: 'p5' | 'canvas' | 'pixi'; p5: '1' | '2' | 'q5'; libraries: string[];
+  code: string; params: Record<string, Param> }
+interface GeneratorObject extends ObjectBase { kind: 'generator';
+  graph: GraphDef;            // structured, no longer a JSON string
+  noise: 1 | 2;               // 1 = frozen geo.noise (migrated), 2 = FastNoiseLite (new)
+  libraries: string[]; params: Record<string, Param> }       // exposed inputs
+interface ShapeObject extends ObjectBase { kind: 'shape';
+  source: { kind: 'path'; paths: PathData[] };               // primitives join in Phase 2
+  style: StyleStack }
+interface GroupObject extends ObjectBase { kind: 'group';
+  children: Id[]; isolate: boolean }                         // migrated groups: false (pass-through)
+
+interface Param<V extends ParamValue = ParamValue> {
+  value: V;                     // the fixed value
+  main: Controller;             // exactly one main controller
+  keys?: Key<V>[];              // kept, switched off, when main is not 'keys' (keys never lost)
+  extras: Extra[];              // ≤ 3, applied in order on top of main (D1)
+}
+type Controller = { kind: 'fixed' } | { kind: 'keys' }
+  | { kind: 'link'; from: ParamPath; map?: { in: [number, number]; out: [number, number] };
+      curve?: CurveRef; fallback?: number }   // minimal Link (from + map) in 4.17; curve, fallback in Phase 5 (map? added in consistency pass)
+  | { kind: 'behaviour'; type: string; settings: Record<string, ParamValue> } // Phase 5 (5.2 widens settings to Param, fixed or keys only, D-5a)
+  | { kind: 'formula'; source: string } | { kind: 'code'; source: string };   // Phase 5
+type Extra = { id: string; kind: 'noise' | 'loop' | 'steps' | 'limit'; on: boolean;
+               settings: Record<string, ParamValue> };
+interface Key<V> { id: string; frame: number; value: V; ease: 'linear' | 'smooth' | 'hold' }
+
+interface StyleStack {
+  items: StyleItem[];                       // bottom → top
+  fillRule: 'nonzero' | 'evenodd';
+  opacity: Param<number>; blend: BlendMode; effects: [];     // effects in Phase 6
+}
+type StyleItem = FillItem | StrokeItem;
+interface ItemBase { id: string; on: boolean; paint: Paint; opacity: Param<number>; blend: BlendMode;
+  clip: 'none' | 'inside' | 'outside'; feather: Param<number>; offset: { x: Param<number>; y: Param<number> } }
+interface FillItem extends ItemBase { type: 'fill' }
+interface StrokeItem extends ItemBase { type: 'stroke'; width: Param<number>;
+  cap: 'butt' | 'round' | 'square'; join: 'miter' | 'round' | 'bevel'; miterLimit: number;
+  dash: { array: number[]; offset: Param<number>; alignToCorners: boolean } | null;
+  profile: WidthProfile | null; align: 'center' | 'inside' | 'outside'; paintAlong: boolean }
+type Paint = { kind: 'solid'; color: Param<string> }
+  | { kind: 'linear' | 'radial' | 'conic'; stops: GradientStop[]; from: [number, number]; to: [number, number];
+      spread: 'pad' | 'repeat' | 'reflect'; space: 'srgb' | 'oklab' };
+
+type ObjectRef = { ref: Id };             // references: modifier inputs (Phase 4/7) store ids, never copies
+interface Modifier { id: string; kind: string; on: boolean; params: Record<string, Param>;
+                     inputs: Record<string, ObjectRef | null> }
+type ParamPath = string;   // 'o1/params/count', 'o1/transform/x', 'o1/style/<itemId>/width'; 'exposed/<id>' from 4.17
+// (consistency pass) CurveRef = Curve | { asset: Id }   (Curve type in src/lib/curve.ts, 4.4; shared assets 5.13)
+// (consistency pass) WidthProfile = { t: number; left: number; right: number }[]   (filled in by 6.15)
+interface AssetRef { hash: string; name: string; mime: string; bytes: number }
+```
+
+- **Tracks** are not stored separately: see DECISION 1.D. `selectTracks(doc)` derives the timeline's list from every Param that has keys.
+- **Param metadata (`meta.ts`, D5).** Metadata is never saved. It comes from the source: the sketch's declared params, the node type, or the built-in kind registry.
+
+```ts
+interface ParamMeta {
+  key: string; label: string; type: 'number' | 'boolean' | 'color' | 'select' | 'text' | 'point';
+  default: ParamValue;
+  unit?: 'length' | 'angle' | 'count' | 'percent' | 'time';
+  range?: [number, number];          // hard: typing clamps here
+  softRange?: [number, number];      // slider span; typing can go past it, up to range
+  step?: number; exponential?: boolean; options?: string[];
+  group?: string; description?: string;
+  varyPerCopy?: boolean;             // "vary per copy" allowed (Phase 5 uses it)
+  tier: 'core' | 'more';             // 19 §3.4: ≤ 5 core rows per section
+  visibleWhen?: { key: string; equals: ParamValue[] };
+  animatable: boolean;
+}
+```
+
+- **The schema (`schema.ts`):**
+  - mirrors the types;
+  - caps strings at 1 MB, names at 120 characters, `objects` at 200,000 entries and `extras` at 3;
+  - rejects non-finite numbers.
+- **Tests:**
+  - a fast-check arbitrary of `DocumentV2` gives schema round-trip identity;
+  - an oversized collection is rejected;
+  - `extras.length > 3` is rejected.
+- **Done when:** types and schema compile and the tests pass.
+- **Commit:** `feat: document v2 types, param metadata and schema`
+
+### Step 1.2 — Migration v1 → v2, and the legacy view
+- **Goal:** open any v1 file as a v2 document, exactly, and project v2 back to the v1 `DocumentState` that today's panels use.
+- **Files (new):**
+  - `src/features/document/migrate.ts`: `migrateV1(raw, readCode): {doc, problems}`, keeping every repair rule of `fromProjectFile`;
+  - `src/features/document/legacy-view.ts`: `toLegacy(doc, session): DocumentState`, memoised per object so unchanged objects keep identity;
+  - `src/features/document/session.ts`: the non-document state, `{selectedId, drafts, runnable, specs, problems, runCounters}` per object.
+- **Migration rules (exact):**
+  1. **Version check.** A missing format raises the same error as today; `version > 2` raises "saved by a newer version".
+  2. **Kind.** A layer whose code starts with `NODE_MARKER` becomes a **Generator**:
+     - `graph = JSON.parse(values.graph)`; if that fails, the graph is `EMPTY_GRAPH` and a problem is recorded;
+     - `noise: 1`;
+     - `params` holds the exposed values, without `graph`.
+
+     Every other layer becomes a **Sketch** with the same runtime, p5 and libraries (`normalizeLibraries`), and code inline or read from `file`.
+  3. **Kept as they are:** id, name (≤ 120), seed (rounded, ≥ 0), visible, locked, blend (unknown → normal) and mask.
+  4. **Opacity** becomes `Param{value: clamp01, main: fixed}`.
+  5. **Transform:** `readTransform` (same clamps), with x, y, scale and rotation as Params and the anchor kept plain; `scaleX` and `scaleY` are fixed at 1 (added in consistency pass).
+  6. **Values:**
+     - `analyzeSketch(code)` builds the specs, which go into the session (not the document);
+     - `mergeValues(specs, values)` sets `params[key].value`;
+     - values with no spec are dropped, as today.
+  7. **Tracks:**
+     - a track `(layerId, '@x' | '@y' | '@scale' | '@rotation')` puts its keys on `transform.<k>`;
+     - any other track puts them on `params[param]`;
+     - key id, frame (rounded, ≥ 0), value and ease (unknown → smooth) are kept;
+     - keys are sorted;
+     - `main = {kind: 'keys'}` exactly when there are keys, which is v1's rule (`track.keys.length > 0` means animated);
+     - tracks for unknown layers or params are dropped, as today.
+  8. **Groups:**
+     - each v1 group becomes a **Group** object with `isolate: false`, `children` in layer order, `opacity` as a Param, and `ui.collapsed`;
+     - after `tidyLayers`, the group takes the root position of its topmost layer;
+     - a layer naming an unknown group gets a group made, as today.
+  9. **Document fields:** artboard, duration (1..36000) and loop are kept. `selectedId` goes to the session as the top object.
+- **The legacy view:**
+  - `toLegacy` rebuilds `layers[]`, `groups[]` and `tracks[]` in v1 order, so that `stackOf`, `editable`, the host pool, the export and every panel work unchanged;
+  - `@`-keys come back from transform keys;
+  - `values.graph` is re-serialised for Generators, and their code is `nodeLayerCode(graph)`.
+- **Tests (vitest):**
+  - for every fixture, `toLegacy(migrateV1(f))` deep-equals today's `fromProjectFile(f).doc`, apart from `run: 0` and the session fields;
+  - a fast-check arbitrary of v1 `DocumentState` gives the same equality through `toProjectFile`;
+  - a missing code file gives the same problem text as today.
+- **Done when:** every fixture round-trips with zero differences.
+- **Commit:** `feat: migrate v1 projects to document v2 with a legacy view`
+
+### Step 1.3 — v2 store, Immer patches and history
+- **Goal:** a store whose reducers are Immer recipes. Each change yields forward and inverse patches, and history is built on those patches.
+- **Files (new):** `src/features/document/store.ts`, `history.ts`, `ops.ts` (recipes such as `setParamValue`, `setKey`, `moveObject` and the rest).
+- **Uses:** `immer@^11.2.14`, with `enablePatches()` and `setAutoFreeze(import.meta.env.DEV)`.
+- **Details:**
+  - **The store API:**
+    - `getState()`, `subscribe(fn)`;
+    - `apply(recipe, {mergeKey?, history?: true | false})`;
+    - `gesture(id)` → `{update(recipe), commit(), cancel()}`;
+    - `undo()`, `redo()`, `onPatches(fn)`, `getHistory()`;
+    - (added in consistency pass, for Phase 2's Undo History panel, 2.17) `apply` and `gesture` take an optional `label`, stored on the history entry; `getHistory()` returns `{entries: {label, at}[], index}`; `jumpTo(index)` undoes or redoes to that entry in one call.
+  - **Patches are applied only from our own recipes and our own history. They never come from files** (file content is parsed by zod and loaded whole).
+  - **Gestures (D8):**
+    - `gesture.update` re-runs `produceWithPatches(base, recipe)` from the state when the gesture began, every frame;
+    - `commit` stores one entry: `{forward, inverse}` from the base to the final state;
+    - a commit with no net patches stores nothing;
+    - `cancel` (Esc) restores the base and stores nothing.
+  - **Merging (Godot MERGE_ENDS):**
+    - a non-gesture change merges with the top entry when its `mergeKey` matches and less than 600 ms have passed (added in consistency pass: `apply` takes an optional `mergeWindowMs`, default 600, so Phase 2's nudge can use its own window);
+    - the merged entry keeps the first inverse and the latest forward;
+    - patch lists are compacted by path: forward keeps the last `replace` per path, inverse keeps the first.
+  - **Merge keys** are carried over from v1's `mergeKey`, now by Param path:
+    - `param:<path>`;
+    - `set:<id>:<fields>`;
+    - `transform:<id>:<fields>`;
+    - `group:<id>:<fields>`;
+    - `moveKey:<keyId>`;
+    - `duration`;
+    - `graph:<id>:<merge>`.
+  - **Not in history:** the session (selection, drafts, restart), the camera (V9), hover, transport time and `ui.collapsed` (see DECISION 1.H).
+  - **Caps:** 500 entries **or** 64 MB of estimated patch size (`JSON.stringify(patches).length × 2`, summed incrementally). The oldest entries drop.
+  - **Undo:**
+    - it keeps the current selection while that object exists;
+    - `load` clears history;
+    - `revision` is bumped as in v1, for the dirty flag.
+  - **Patch feed:** every state change (apply, gesture frame, undo, redo, load) emits `{docVersion, patches}` to `onPatches` listeners. A load emits `{snapshot}`.
+- **Tests:**
+  - **gestures:** 100 updates then commit makes one entry, and undo restores the exact base; cancel leaves no entry; a zero-move gesture leaves no entry;
+  - **merging:** two `param:` changes 500 ms apart make one entry, and 700 ms apart make two;
+  - **caps:** 501 entries keep 500, and a 70 MB synthetic history drops the oldest;
+  - **fast-check:** a random sequence of ops followed by undo-all returns the initial state, and redo-all returns the final state.
+- **Done when:** the tests pass. Nothing is wired to the app yet.
+- **Commit:** `feat: document store with immer patches and gesture history`
+
+### Step 1.4 — The legacy action bridge, and switching the app to the v2 store
+- **Goal:** the app runs on the v2 store, with unchanged panels.
+- **Files:**
+  - new `src/features/document/legacy-actions.ts`: maps every v1 `Action` to v2 recipes and their mergeKey;
+  - `src/app/app.tsx`:
+    - creates the v2 store and the session;
+    - `useDocument` now returns `toLegacy(...)`;
+    - `dispatch` goes through the bridge;
+    - `load` migrates;
+  - `src/lib/document.ts`: keeps `reduce` only as the test oracle (marked `@deprecated`).
+- **Details:**
+  - `select`, `draft`, `run` and `restart` write to the session;
+  - `run` also writes `code`, params and keys to the document, as one history entry, matching v1's track pruning;
+  - `graph` writes the structured graph;
+  - an exposure change regenerates the Generator's params from `nodeLayerCode`, as v1 does.
+- **Tests:**
+  - **fast-check oracle:** random v1 action sequences applied to `reduce` and to bridge + `toLegacy` give deep-equal states, and the same `canUndo` and `canRedo` after the same undo and redo calls;
+  - the existing e2e tests pass;
+  - the fixture pixel spec is green.
+- **Done when:** the app behaves exactly as before, on the new store.
+- **Commit:** `refactor: run the editor on the document v2 store`
+
+### Step 1.5 — Slice subscriptions, one dispatch per frame, direct writes
+- **Goal:** panels re-render only for their own slice, and per-frame values bypass React (AC §1).
+- **Files:**
+  - new `src/features/document/use-doc.ts`: `useDoc(store, selector, isEqual = Object.is)` on `useSyncExternalStoreWithSelector`;
+  - new `src/features/document/frame-dispatch.ts`: an rAF coalescer, `schedule(key, recipe)`, so the latest recipe per key runs once per frame;
+  - `app.tsx`: `Editor` stops subscribing to the whole document;
+  - `layer-list.tsx`, `inspector.tsx`, `timeline.tsx`, `node-editor.tsx`, `status-bar.tsx`, `project-bar.tsx`: each selects its own slice;
+  - `memo()` at the 5 hot boundaries: layer row, inspector section, inspector row, graph node and edge, and the timeline lane canvas.
+- **Uses:** `use-sync-external-store@^1` (shim/with-selector entry).
+- **Details:**
+  - slider and number scrubs write the field text and the canvas through refs in the same frame, and dispatch once per rAF through `frame-dispatch`;
+  - the playhead stays outside React, as today;
+  - (added in consistency pass, 19 §3.2 "`yieldToMain` in long loops") `src/lib/idle.ts` (0.25) gains `yieldToMain()` (`scheduler.yield` when present, otherwise a `MessageChannel` post); long main-thread loops (migrating a large file, building layer rows, the legacy view on doc L) call it at least every 8 ms. Test: no task > 50 ms while opening doc L.
+- **Tests:**
+  - **React Profiler e2e:** scrubbing a param for 2 s renders only the row and the canvas host, never `Editor` or the layer list;
+  - **perf:** param scrub at 60 fps on doc M, with ≤ 8 ms main-thread time per frame and 4× CPU slow-down on the interface rows;
+  - selecting a layer updates every view in ≤ 100 ms.
+- **Done when:** the budgets pass and the fixture spec is green.
+- **Commit:** `perf: panels subscribe to their own document slice`
+
+### Step 1.6 — Project files v2, open and save, assets as files
+- **Goal:** save v2, open v1 or v2, use browser-fs-access for single files, and keep assets as hashed files.
+- **Files:**
+  - new `src/features/document/project-v2.ts`: `toProjectV2(doc, {inline})` and `fromProject(raw, readCode)`, which dispatches on `version`: 1 → `migrateV1`, 2 → `schema.parse`;
+  - new `src/features/project-io/assets.ts`: `putAsset(blob) → hash` (SHA-256 via `crypto.subtle`), `getAsset(hash)`, folder/OPFS layout `assets/<hash>.<ext>`;
+  - `storage.ts`: uses `project-v2`; single-file save and open use browser-fs-access `fileSave` and `fileOpen` (download/input fallback built in); folder saves stay on `showDirectoryPicker`;
+  - `project-file.ts`: becomes the v1 *reader* only (its writer is removed in 1.21).
+- **Uses:** `browser-fs-access@^0.39.0` (Apache-2.0: add NOTICE to `public/licences.html` via `src/lib/licences.json`).
+- **The v2 folder layout:**
+  - `project.json` (`version: 2`, pretty-printed, code by `file` path);
+  - `sketches/<slug>-<id6>.js` for Sketch code;
+  - `assets/<sha256>.<ext>`.
+
+  A single-file save inlines code; assets are never base64 inside JSON. A single-file save with assets offers a folder instead, and a zip arrives in Phase 6.
+- **Tests:**
+  - every v1 fixture opens, saves as v2 and re-opens deep-equal;
+  - v2 round-trips;
+  - a v3 file is refused with the message;
+  - zod rejects a 300,000-object file quickly (≤ 200 ms);
+  - an asset hash is stable, and the same blob is stored once.
+- **Done when:** Ctrl+S writes v2, every fixture opens, and the fixture spec is green.
+- **Commit:** `feat: save and open document v2 with assets as files`
+
+### Step 1.7 — Param metadata from code, and one shared resolver
+- **Goal:**
+  - Godot-style hints from sketch code;
+  - one pure function resolves any Param at frame t, in the D1 order: time extras, then the main controller, then value extras, then the range clamp and step (consistency pass: matches phase-5's contract);
+  - the host pool uses that function.
+- **Files:**
+  - `src/lib/params.ts`: `specFor` also reads `softMin`, `softMax`, `unit`, `exp`, `group`, `description`, `more` (tier) and `varyPerCopy`, and maps `ParamSpec → ParamMeta`;
+  - new `src/features/document/resolve.ts`: `resolveParam(param, meta, ctx)`, where `ctx` is the 1.12 copy context `{frame, t, seed, i, n, copyId}` plus `objectId` (consistency pass); the controller dispatch table accepts registered entries, so Phases 4 and 5 add kinds without editing it;
+  - new `src/features/document/meta-registry.ts`: metadata for transform, opacity and style fields (tier core/more);
+  - `src/features/sketch-host/host-pool.ts` and `render-frames.ts`: use `resolveObjectParams` and `resolveTransform` instead of `paramsAt` and `transformAt`.
+- **Details:**
+  - `keys` uses `valueAt` unchanged: same easing and step snapping, so pixels are identical;
+  - main `fixed` returns `value`;
+  - other controllers and extras exist only as the dispatch table, where unknown kinds return the fixed value and report "comes in Phase 5";
+  - Param metadata marks core and More rows (19 §3.4);
+  - min/max from code stay hard (`range`), so migrated clamps are unchanged;
+  - the soft range defaults to the range.
+- **Tests:**
+  - for every fixture and frames 0..duration step 7, `resolve` equals `paramsAt` and `transformAt`;
+  - `{value: 5, softMin: 0, softMax: 10, min: -100, max: 100}` parses;
+  - `more: true` gives tier `more`.
+- **Done when:** the host pool runs only on `resolve.ts`, and the fixture spec is green.
+- **Commit:** `feat: param metadata hints and one shared param resolver`
+
+### Step 1.8 — The path model and the flattener
+- **Goal:** the shape data every tool uses: permanent point ids, point modes and relative handles.
+- **Files (new):** `src/features/geometry/path.ts`, `flatten.ts`, `pack.ts`, `geometry.d.ts` (local types for adaptive-bezier-curve).
+- **Uses:** `adaptive-bezier-curve@1.0.3` (BSD-3 AGG notice to the licence page; if CJS gets in the way in the worker, vendor `function.js` into `src/vendor-ports/adaptive-bezier-curve/` with its notice).
+- **Details:**
+
+```ts
+interface PathPoint { id: number; x: number; y: number;
+  in: [number, number] | null; out: [number, number] | null;     // relative to the point
+  mode: 'corner' | 'smooth' | 'symmetric' | 'auto' }
+interface PathData { id: string; closed: boolean; nextId: number;
+  chunks: PathPoint[][] }        // ≤ 256 points each, so one Immer edit copies one chunk (AC §5)
+```
+
+  - **Helpers:** `points(path)`, `insertAfter` (new id from `nextId`, existing ids untouched), `removePoint` (never renumbers) and `setMode`, which applies the mode rules:
+    - smooth keeps the handles collinear;
+    - symmetric mirrors them;
+    - auto computes the handles from the neighbours (Catmull-Rom tangents / 3; consistency pass: use the same formula as 3.1's auto handles, `unit((lenPrev/lenNext)·vNext − vPrev)` with each handle 1/3 of its neighbour distance, so the two never disagree);
+    - dragging a handle on an auto point turns it into smooth.
+  - **Converters:**
+    - to absolute cubic segments;
+    - to Paper `SegmentValues` (relative handles);
+    - to `Path2D`;
+    - to SmoothGraphics commands;
+    - to flattened polylines.
+  - **Flattener:**
+    - tolerance = `0.25 / (zoom × dpr)`, rounded **down to a power of two** (the zoom bucket);
+    - export uses a fixed 0.1 px at the export scale.
+  - **Packed geometry** (`pack.ts`) for worker transfer:
+    - `{cmd: Uint8Array (0 move, 1 cubic, 2 close), xy: Float32Array, pathStart: Uint32Array, objectIndex: Uint32Array}`;
+    - transferred, never cloned.
+- **Tests:**
+  - fast-check: insert then delete restores ids and coordinates;
+  - ids are never reused;
+  - a mode change keeps the point position;
+  - the flattener error stays ≤ tolerance (sampled);
+  - the zoom bucket is identical within a 2× zoom band;
+  - a pack/unpack round trip is exact to float32.
+- **Done when:** the tests pass.
+- **Commit:** `feat: path model with permanent point ids and zoom-aware flattening`
+
+### Step 1.9 — The geometry kernel wrapper and the awkward-shapes collection
+- **Goal:** one `GeometryKernel` API over the picked libraries, with the S12 guard.
+- **Files (new):**
+  - `src/features/geometry/kernel.ts`, `kernel.test.ts`, `scene-index.ts` (rbush scene index; called `scene-index.ts` rather than `index.ts` since the consistency pass, so `index.ts` stays free for a barrel; step 2.5 extends it);
+  - `tests/fixtures/shapes/awkward.ts`: overlapping circles, coincident edges, touching corners, a self-crossing star, a ring with a hole, a near-degenerate sliver, a glyph-like "B" outline and a jittery pencil stroke; about 20 cases, kept small (16 §8).
+- **Uses:**
+  - `paper@1.0.0-rc.1` (exact; `paper/boolean`, `paper/offset`, `paper/smoothing` only, plus Paper's curve fitter (`PathFitter` / `simplify` fit), which 3.2 and 6.3 use; added in consistency pass);
+  - dev `paper-legacy: npm:paper@0.12.18`, for comparison only;
+  - `clipper2-ts@3.0.0` (exact);
+  - `bezier-js@^6.1.4`;
+  - `rbush@^4.0.1`;
+  - `earcut@^3` (already through Pixi; import directly).
+- **The API:**
+
+```ts
+interface GeometryKernel {
+  boolean(op: 'unite' | 'subtract' | 'intersect' | 'exclude', a: PathData[], b: PathData[],
+          fillRule: FillRule): { paths: PathData[]; approximated: boolean };
+  offset(paths: PathData[], d: number, o: { join; miterLimit }): KernelResult;
+  outline(paths: PathData[], o: { width; cap; join; miterLimit; dash?; profile? }): KernelResult;
+  simplify(paths: PathData[], tolerance: number): PathData[];
+  polyBoolean(op, a: Float64Array[], b: Float64Array[], rule): Float64Array[];  // clipper2, generative work
+  polyOffset(polys, d, join, end, miterLimit, arcTolerance): Float64Array[];
+  area(paths): number; bounds(paths): Rect;
+  nearest(path, pt): { t: number; seg: number; d: number };                  // bezier-js project()
+  contains(paths, pt, rule): boolean;                                         // winding count over flattened segments
+}
+class SceneIndex { load(items); update(id, bbox); remove(id); search(rect): Id[] }   // rbush
+```
+
+- **The guard (S12):** after every Paper boolean, offset or outline:
+  1. every number must be finite;
+  2. the area must make sense against Clipper2 on flattened copies:
+     - union ≥ max(operand), ≤ sum;
+     - intersect ≤ min;
+     - subtract ≤ a;
+     - relative tolerance 1e-3.
+
+  If the guard fails or Paper throws, Clipper2 runs on the flattened curves, `simplify` refits the result, and it is returned with `approximated: true`. PathKit is not added (16 §8 cut).
+- **Tests:**
+  - every awkward shape × every op passes the guard or is approximated, and none throws;
+  - **rc.1 vs 0.12.18:** areas agree within 1e-3, and any disagreement is recorded in the test snapshot for review;
+  - a fast-check of random rectangles and circles: union area = inclusion-exclusion within 1e-3;
+  - `contains` agrees with `OffscreenCanvasRenderingContext2D.isPointInPath` on 10,000 random points (browser mode).
+- **Done when:** the tests pass and the bundle report shows the kernel lands only in the worker chunk.
+- **Commit:** `feat: geometry kernel over paper, clipper2 and bezier-js with a result guard`
+
+### Step 1.10 — clipper-lib → clipper2-ts, behind a test gate
+- **Goal:** `geo.union`, `difference`, `intersection`, `xor`, `offset` and `outline`, plus the `offset` and `boolean` nodes, run on Clipper2. clipper-lib is removed only after the gate passes.
+- **Files:**
+  - `scripts/vendor.mjs`: builds `public/vendor/clipper2-ts@3.0.0/clipper2.iife.js` (Vite `build()` library mode, `format: 'iife'`, `name: 'Clipper2'`). Sketch workers need a classic script;
+  - `src/lib/libraries.json`: the `clipper` entry now points at that file (`global: "Clipper2"`, licence BSL-1.0), keeping id `clipper` so saved `libraries: ['clipper']` keep working;
+  - `src/geo/geo.js`: a `clip` adapter that uses `globalThis.Clipper2` (`Union64`/`Difference64`/… on `Paths64` with the same ×1000 integer scale, `InflatePaths` with the same join/end mapping and `arcTolerance = 0.25 × 1000`), and falls back to `ClipperLib` while both exist;
+  - `src/geo/geo.d.ts`: unchanged API.
+- **Gate (before removal):**
+  - `src/geo/clipper-parity.test.ts` runs both libraries on the awkward polygons, plus 500 fast-check polygon sets, for every op and join. Each result must match within 1e-6 relative on:
+    - area;
+    - ring count;
+    - holes;
+    - bounding box;
+  - the fixture pixel spec passes at threshold 0. Any residual pixel difference goes to the approved-differences list for your sign-off (see DECISION 1.B).
+- **Then (second commit):**
+  - remove `clipper-lib` from `dependencies`;
+  - remove the `ClipperLib` branch in `geo.js`;
+  - update `libraries.json`, the licence page and the `detect` regex;
+  - follow DECISION 1.B for sketches that call `ClipperLib.` directly.
+- **Done when:** parity and pixel gates pass, and no `ClipperLib` import is left in app code.
+- **Commits:** `feat: geo booleans and offsets on clipper2-ts`, then `chore: remove clipper-lib`
+
+### Step 1.11 — The noise swap
+- **Goal:**
+  - FastNoiseLite for the engine's noise, and simplex-noise 4D for looping noise;
+  - old documents keep their exact pixels (DECISION 1.A).
+- **Files:**
+  - new `src/features/geometry/noise.ts`:
+    - `createNoise(seed)` → `{noise2, noise3, fractal(opts), cellular, warp}` on FastNoiseLite;
+    - `loopNoise(x, y, t, period)` = simplex 4D on the circle `(cos 2πt/period, sin 2πt/period)`;
+    - the simplex seed comes from our mulberry32;
+  - `src/geo/source.ts`: inlines `fastnoise-lite/FastNoiseLite.js?raw` (with `export default` stripped) into `GEO_SCRIPT`, so sketch workers and exported pages have it;
+  - `src/nodes/nodes.js`: `createNodes(geo, {noise})`; the noise nodes (flow-lines, contours, noise-displace, noise-value) call `noise.noise3`; `noise` is `geo.noise` when the Generator's `noise === 1`, and the FastNoiseLite source when it is 2;
+  - `geo.noise` stays byte-for-byte as it is (a public sketch API), and `geo.fnl(seed)` is added for sketches;
+  - `package.json`: add `fastnoise-lite@1.1.1`; move `simplex-noise` to dependencies; add a local `.d.ts`.
+- **Tests:**
+  - noise v2 is deterministic per seed;
+  - `loopNoise(t)` equals `loopNoise(t + period)` exactly;
+  - migrated Generators render pixel-identical (fixture spec);
+  - a new Generator uses v2.
+- **Done when:** the fixture spec is green.
+- **Commit:** `feat: fastnoise-lite and looping simplex noise in the engine`
+
+### Step 1.12 — The evaluator core (pure, testable without a worker)
+- **Goal:** the engine that computes objects for frame t: demand, stage versions, copy context, cancellation and timings.
+- **Files (new):** `src/features/evaluator/core.ts`, `replica.ts`, `versions.ts`, `demand.ts`, `checkpoint.ts`; `src/features/document/order.ts` (in the core document folder since the consistency pass, because `ops.ts` calls `canReference` and core may not import the evaluator). Changed: `src/nodes/nodes.js` `runner()`.
+- **Details:**
+  - **Replica.** It holds a `DocumentV2` and `applyPatches(patches)` (Immer `applyPatches`, our patches only). Every patch path bumps the **global version counter** for the stage it touches:
+    - `source`, `modifiers`, `style`, `transform` or `meta` per object;
+    - a Param's stage is the stage of its owner.
+  - **Stages per object:** geometry (source → modifiers), styled (style compile) and placed (transform). Each stage result holds `{version, value, bounds}`.
+    - A stage reruns only when an input version changes, or when it is **timeful** (a Param in it has `main ≠ fixed`) and the frame changes.
+    - A recomputed result equal to the old one (same packed bytes) **keeps its version**, so downstream stays cached.
+  - **runner().** It keeps its structure, but signatures use per-node `version` numbers instead of `JSON.stringify(values)`. Cache semantics are unchanged; the 07 node tests and the fixture pixels prove it.
+  - **Demand** (`demand(frame, view)`) is the union of:
+    - drawn objects (eye on along the ancestors, opacity > 0) whose last bounds intersect the view expanded by 25%;
+    - what they reference, transitively (`order.ts`);
+    - open previews;
+    - export, which demands every drawn object.
+
+    Objects that are off-screen and timeful run **geometry only**, with no style, raster or effects. Hidden but referenced objects also run geometry only.
+  - **References** (`order.ts`): a topological order over `ObjectRef` and `link` paths. `canReference(doc, from, to)` refuses cycles when connecting, and this is used by ops.
+  - **Copy context:**
+    - `ctx = {frame, t, seed, i, n, copyId}`;
+    - Phase 1 always has `n = 1`;
+    - `copySeed = hash32(docSeed, objectId, copyId, frame)`;
+    - the identity scheme is fixed now: `copyId` is the stable id, falling back to the index.
+  - **Cancellation:**
+    - `ctx.checkpoint()` yields every 8 ms (`scheduler.yield` when present, otherwise a `MessageChannel` post);
+    - if a newer `gen` has been noted, it throws `Superseded`;
+    - completed stage results are kept.
+  - **Timings:** a `ms` per object per stage, collected with `performance.now()`.
+  - **Shuffle flag:** `evaluate({..., shuffle: seed})` permutes:
+    - object order within each dependency level;
+    - node order among independent nodes;
+    - `Object.keys` iteration over params.
+
+    Results must be identical.
+- **Tests:**
+  - changing a style Param reruns styled only, never geometry (asserted by run counters);
+  - an equal recompute keeps the version;
+  - an off-screen animated object runs geometry and skips style;
+  - a cycle is refused;
+  - `Superseded` after a newer gen keeps the finished stages;
+  - **order-shuffle:** 20 seeds over every fixture and the S/M docs give byte-identical outputs.
+- **Done when:** the tests pass.
+- **Commit:** `feat: evaluator core with demand, stage versions and cancellation`
+
+### Step 1.13 — Style compile skeleton
+- **Goal:** turn strokes that renderers cannot draw identically into plain filled outlines, so preview equals export by construction (17 §3).
+- **Files (new):** `src/features/style/compile.ts`, `compile.test.ts`.
+- **Details:**
+  - `compileStyle(geometry, style, ctx) → CompiledItem[]`, where each item is `{kind: 'fill' | 'stroke', paths: Packed, paint: ResolvedPaint, opacity, blend, fillRule}`;
+  - a solid fill or a plain stroke passes through;
+  - **a dashed stroke** becomes `kernel.outline` with `dash` as a **fill**;
+  - **variable width** (`profile`) becomes `outline` with the profile as a fill;
+  - **a gradient along the stroke** becomes 64 outline slices, each with its sampled colour;
+  - clip, feather and offset are carried as fields (drawn in Phase 6);
+  - items that are off are never pulled (AB §1).
+- **Tests:**
+  - a dashed circle compiles to fills whose area = dash coverage × perimeter × width (±1%);
+  - a compiled stroke drawn by Canvas 2D matches the same stroke drawn by Pixi within pixelmatch 0.1 (browser mode).
+- **Done when:** the tests pass.
+- **Commit:** `feat: style compile step skeleton`
+
+### Step 1.14 — Evaluator worker, mailbox and picture cache
+- **Goal:** the evaluator runs in its worker, the main thread talks to it through a latest-wins mailbox, and settled vector art comes back as bitmaps.
+- **Files (new):**
+  - `src/features/evaluator/evaluator.worker.ts` (module worker);
+  - `client.ts` (mailbox);
+  - `protocol.ts`;
+  - `settled.ts` (Canvas 2D rasteriser);
+  - `src/features/canvas/picture-cache.ts`;
+  - a dev-only command, "Add test shape" (DECISION 1.G);
+  - (added in consistency pass; 0.5 says "Phase 1 regenerates them") `scripts/make-reference-docs.mjs` now writes `tests/fixtures/reference-docs/{s,m,l}.json` as v2 documents with AB's object counts (Shape objects alongside the Phase 0 sketch layers), and `perf/baselines.json` is re-recorded once with the reason in the commit.
+- **Uses:** `comlink@^4.4.2` (Apache-2.0 NOTICE on the licence page).
+- **The protocol** (comlink, one batched call per frame):
+
+```ts
+interface EvaluatorApi {
+  open(snap: DocumentV2, o: { docVersion: number; shuffle?: number }): Promise<void>;
+  patch(b: { docVersion: number; patches: Patch[] }[]): void;        // batched per frame
+  supersede(gen: number): void;                                      // tiny note; makes checkpoints throw
+  evaluate(r: EvalRequest): Promise<EvalResult>;
+  // added later in this phase: autosave(), load()
+}
+interface EvalRequest { gen: number; docVersion: number; frame: number; quality: 'draft' | 'final';
+  view: { rect: Rect; zoom: number; dpr: number; density: number };   // world rect on screen
+  live: Id[];                     // hole-punched: excluded from settled art, geometry returned
+  previews: Id[] }
+interface EvalResult { gen: number; docVersion: number; frame: number; superseded?: true;
+  runs: { key: string; below: Id; above: Id; rect: Rect; scale: number; bitmap: ImageBitmap }[];
+  live: { id: Id; geometry: Packed; style: CompiledItem[] }[];
+  bounds: Float32Array;           // [objIndex, x0, y0, x1, y1] × n
+  timings: Record<Id, { geometry: number; style: number; raster: number }>;
+  errors: Record<Id, string> }
+```
+
+  Bitmaps and typed arrays go in `Comlink.transfer`.
+- **The mailbox (`client.ts`):**
+  - one request in flight, plus one pending slot that newer requests overwrite;
+  - when a newer request arrives while one is running, the client sends `supersede(gen)` at once;
+  - answers with `gen` lower than the latest are dropped, and their bitmaps are closed;
+  - **draft, then final:**
+    - during a gesture or scrub, requests are `draft` (tolerance × 4, density 0.5);
+    - one `final` request follows **150 ms** after the last change;
+    - this is the same idle timer the crisp replay uses (1.16).
+  - **Export is strict** (1.19): no drafts and no superseding.
+- **Settled art (`settled.ts`):**
+  - consecutive drawn vector objects, unbroken by a Sketch, a mask pair or a non-normal group blend boundary, form one **run**;
+  - each run is drawn by Canvas 2D on an `OffscreenCanvas` covering **only the visible rect**, in one piece, capped at 16 MP;
+  - the run is returned with `transferToImageBitmap()`;
+  - pixel scale = zoom × dpr × density.
+- **Picture cache:**
+  - keyed by `run:<key>:<version>:<scaleBucket>` and `crisp:<id>:<frame>:<density>`;
+  - LRU by bytes (w × h × 4), using `Map` insertion order;
+  - default 256 MB, settable from 128 MB to 1 GB in the View menu;
+  - pictures used by the frame on screen are pinned;
+  - `close()` on eviction;
+  - usage shows in the HUD's cache line (0.12 adds the line; this step feeds it the picture-cache bytes).
+- **Patch feed:** the store's `onPatches` events are batched per rAF into one `patch()` call.
+- **Tests:**
+  - **mailbox unit test:** 100 requests in 50 ms give at most 2 evaluations, and only the latest answer is applied;
+  - **worker e2e:** S/M docs open in ≤ 1 s to the first picture;
+  - a Shape fixture renders identically through the worker and through the core in node (pixelmatch 0);
+  - the cache evicts at its cap and never exceeds 256 MB in the L-doc scenario;
+  - timings are present for every demanded object.
+- **Done when:** the HUD shows the evaluator's per-object time, and the cache stays within its cap.
+- **Commit:** `feat: evaluator worker with latest-wins mailbox and picture cache`
+
+### Step 1.15 — Three-layer display and the pixel-snapped overlay
+- **Goal:**
+  - the camera shows the settled layer, the live layer and the overlay;
+  - the SVG transform handles become a Pixi overlay.
+- **Files:**
+  - new `src/features/canvas/display.ts`, `settled-layer.ts`, `live-layer.ts`, `overlay.ts`, `handles.ts`;
+  - `src/features/canvas/sketch-viewport.tsx` (moved from `features/viewport` in 0.8): sketch sprites move into `settled-layer`, and the `<svg class="transform-handles">` block is deleted;
+  - new state page `src/states/canvas-overlay/`.
+- **Details:**
+  - **The settled layer:**
+    - sketch sprites (as today) and vector run sprites, interleaved in document order with their blend modes and masks;
+    - the camera container is `isRenderGroup: true`.
+  - **The live layer:**
+    - when a gesture grabs an object, its id goes into `live`, so the worker leaves it out of the settled run (**no double draw**);
+    - (added in consistency pass) the API is `display.setLive(ids)`: it puts the ids into the next request's `live` list and into the live layer; `display.setLive([])` settles them again. Tools from Phase 2 on call only this;
+    - the live layer draws it with Pixi `SmoothGraphics` from the returned packed geometry;
+    - `bezierSmoothness` follows the zoom;
+    - the layer is rebuilt on each pointer frame, within the ≤ 4 ms rebuild budget;
+    - a dragged Sketch is just its sprite, moved;
+    - on release, the final request swaps the settled run in on the next frame, and the live copy is removed only after that swap (no flash).
+  - **The overlay:**
+    - a second render group, in screen space;
+    - every line is snapped to device pixels (`round(v × dpr) / dpr + 0.5 / dpr` for odd widths);
+    - `pixelLine: true`;
+    - handles are 8 px, the rotate stem is 24 px, lines are 1 device px, and the hit margin is 4.5 px (consistency pass: the stem is temporary; step 2.10 replaces it with rotate zones, DECISIONS 2i).
+
+    It redraws the move, scale and rotate handles and the anchor cross, with the same behaviour as the SVG version (Shift: 15° steps; arrows nudge 1, or 10 with Shift).
+  - **The state page:** idle, hover, each handle being dragged, locked, a rotated layer, a layer 100,000 px away, DPR 1, 1.25, 1.5, 2 and 3, and zoom at 1%, 100% and 6400%. Run the break-ui pass and fix what breaks before wiring the overlay in.
+- **Tests:**
+  - **V4:** read back the overlay at DPR 1, 1.25, 1.5 and 2; no edge pixel may sit between 35% and 65% grey;
+  - **V5:** handle size 8 ± 0.5 px and 1-device-px lines at 5 zoom levels from 1% to 6400%;
+  - **S2 / perf:** dragging a vector object on doc L follows the pointer in 1 frame, with ≤ 8 ms main-thread time per frame;
+  - **no double draw:** a pixel probe under a dragged half-transparent shape never shows doubled alpha.
+- **Done when:** V4 and V5 pass, the state page is signed off, and the fixture spec is green.
+- **Commit:** `feat: three-layer display with a pixel-snapped overlay`
+
+### Step 1.16 — Crisp replay and Draft quality
+- **Goal:** art is sharp 150 ms after zooming stops, and Draft quality exists (X §3.3).
+- **Files:**
+  - `src/features/canvas/crisp.ts`;
+  - `src/features/sketch-host/host-pool.ts`: `replayCrisp(layerId, frame, density)` on a **cold** worker (not a spare), because p5 reads the DPR when it loads;
+  - `sketch.worker.ts:716`: the clamp becomes `Math.max(0.5, …)`;
+  - the View menu gains a quality setting, Draft / Full (default Full); exports are unaffected.
+- **Details:**
+  - **When paused,** 150 ms after the last zoom step, if `k × dpr > 1.25`:
+    - sketch layers replay at `d = clamp(ceil(k × dpr), 1, 4)`, lowered until w × h × d² ≤ 16 MP;
+    - vector runs re-render through the mailbox at the new scale bucket;
+    - the Refining badge shows while this runs;
+    - results go into the picture cache.
+  - **During playback,** density is 1, or 0.5 in Draft.
+  - **Accumulating sketches** replay from frame 0 in the background, as the host pool already does.
+- **Tests:**
+  - **V3:** crisp starts ≤ 150 ms after the last wheel step and ends ≤ 1 s for a 1080² p5 layer, and the result equals a PNG export at the same density (pixelmatch 0);
+  - **19 §3.3 "sharp again"** (consistency pass): for vector runs and the test-shape fixture, sharp starts at 150 ms and is done ≤ 400 ms. The 1 s figure above is X's V3 for a p5 replay on a cold worker; the 400 ms row is the gate's;
+  - **sharpness:** the test-shape fixture keeps its edge transition ≤ 1.5 device px at 1%, 10%, 100%, 400%, 1600% and 6400%;
+  - Draft halves the backing size.
+- **Done when:** V3 and the sharpness test pass.
+- **Commit:** `feat: crisp replay after zoom and a draft quality setting`
+
+### Step 1.17 — The input layer
+- **Goal:**
+  - pointer capture, coalesced events and gesture state machines;
+  - drags re-apply from their starting state every frame (D8);
+  - one undo step per gesture.
+- **Files (new):**
+  - `src/features/input/pointer.ts`;
+  - `gesture.ts`: `GestureMachine` (Idle → Pointing → Dragging → Done | Cancelled), the name every tool from Phase 2 on uses;
+  - `modifiers-keys.ts`.
+
+  Changed: `handles.ts` (from 1.15) drives transforms through the gesture machine.
+- **Details:**
+  - `setPointerCapture` on press;
+  - `getCoalescedEvents()` where present (not on iOS); predicted events feed the preview only;
+  - **S4:** a press becomes a drag after 4 screen px (6 on touch);
+  - selection and double-click are decided on release;
+  - **every rAF:** `gesture.update(recipe(start, pointer, keys))` through `store.gesture` (1.3), with the live layer updated in the same frame;
+  - **S9:** pressing or releasing Shift, Alt or Ctrl re-runs the recipe at once;
+  - Esc cancels;
+  - nudge keys read the physical Shift key;
+  - a held arrow key merges into one step through `mergeKey`.
+- **Tests (Playwright):**
+  - dragging a handle for 300 moves makes 1 undo entry, and undo restores the exact start;
+  - a 3 px wobble makes no change and no entry;
+  - Esc mid-drag restores and leaves no entry;
+  - Shift mid-drag snaps the rotation within the same frame;
+  - 20 held-arrow repeats make 1 entry;
+  - undo/redo reaches the settled picture in ≤ 100 ms (doc M).
+- **Done when:** the tests pass.
+- **Commit:** `feat: pointer gestures that re-apply from their start, one undo per gesture`
+
+### Step 1.18 — Shortcuts and command search
+- **Goal:** one command registry, with tinykeys shortcuts and cmdk search on Ctrl+K and F3.
+- **Files (new):**
+  - `src/features/input/commands.ts` (`{id, label, keywords, keys?, when?, run}`);
+  - `keymap.ts`;
+  - `src/features/input/command-search.tsx`;
+  - state page `src/states/command-search/`.
+
+  Changed: `app.tsx`'s `onKey` handler moves into the registry, keeping Phase 0's Space tap/hold.
+- **Uses:**
+  - `tinykeys@^4.0.1`;
+  - `cmdk@^1.1.1`: use only its `Command` primitive, inside the design-system `Dialog` (`src/design-system/components/dialog.tsx`, our own component today; Phase 0 wraps only Menu, Popover and Tooltip in Base UI), never `Command.Dialog`.
+- **The commands at launch:**
+  - Save, Save as, Open, Export;
+  - Undo, Redo;
+  - Add from preset;
+  - Present, Focus mode;
+  - Fit artboard, Zoom to 100%, View menu toggles, HUD;
+  - Draft quality;
+  - Restart layer, New seed.
+
+  Each row shows its shortcut. Typing in fields never triggers shortcuts (the same `typing()` rule as today).
+- **State page:** empty query, no results, 300 commands, an 80-character label, every row disabled. Then the break-ui pass and fixes.
+- **Tests:**
+  - Ctrl+K and F3 open search, Enter runs, and Esc restores focus;
+  - every registered key works once (no double-firing against the old handler);
+  - opening takes ≤ 150 ms after first load.
+- **Done when:** the old keydown handler is gone, and the state page is signed off.
+- **Commit:** `feat: command registry with tinykeys and cmdk command search`
+
+### Step 1.19 — The export worker, with encoding off the main thread
+- **Goal:** compositing, GIF quantising and video encoding run in an export worker, with no main-thread task over 50 ms.
+- **Files:**
+  - new `src/features/export/export.worker.ts`;
+  - new `export-client.ts`;
+  - `encode.ts`: split into `encode-core.ts` (worker side: compose, gifenc with Phase 0's single palette, mediabunny `CanvasSource` on an `OffscreenCanvas`, `StreamTarget` to the transferred `FileSystemWritableFileStream`, or `BufferTarget`) and a thin main-side `runExport`;
+  - `src/lib/compose.ts`: runs in the worker unchanged.
+- **Details:**
+  - the main thread still steps the sketch hosts (`render-frames.ts`) and **transfers** each layer `ImageBitmap` to the export worker;
+  - the export worker renders the vector runs itself at export scale, importing the evaluator core with tolerance 0.1 px, strict, with no superseding;
+  - **at most 2 frames in flight:** the main thread waits on the worker's `await source.add()` acknowledgement;
+  - PNG `convertToBlob` also moves to the worker;
+  - cancel aborts both sides and removes the partial file, as today.
+- **Tests:**
+  - every export format is byte- or pixel-identical to the Phase 0 baselines;
+  - LoAF records 0 tasks over 50 ms during a 1080p60 export of doc M;
+  - export speed ≥ 1× real time;
+  - PNG 4K in ≤ 3 s.
+- **Done when:** the export rows of 19 §3.3 pass, and the preview-equals-export spec is green.
+- **Commit:** `perf: move compositing and encoding to an export worker`
+
+### Step 1.20 — Autosave and loading in the worker
+- **Goal:** autosave costs ≤ 5 ms of main-thread time, and opening parses and validates off the main thread.
+- **Files:**
+  - `evaluator.worker.ts`: adds `autosave(meta)` and `load(source)`;
+  - new `src/features/project-io/autosave-worker.ts`;
+  - `storage.ts` and `app.tsx`: the 800 ms main-thread timer is replaced by a client call.
+- **Details:**
+  - **Autosave:**
+    - debounced 1 s, flushed at least every 10 s while editing continues;
+    - the worker serialises its replica and writes `autosave/project.json` and `autosave/sketches/*.js` through OPFS `createSyncAccessHandle`;
+    - assets are already stored by hash.
+  - **Load:**
+    - the main thread posts a `File` or a `FileSystemDirectoryHandle` (both structured-cloneable);
+    - the worker reads, parses, migrates and validates, then returns the doc and problems;
+    - the shell renders first, then the panels.
+  - **Old autosave:**
+    - if `autosave/project.json` is missing and `autosave.gac.json` exists, it is migrated, written as v2, and the old file is renamed `autosave.v1.bak.json`;
+    - an autosave failure shows the same note as today.
+- **Tests:**
+  - perf: autosave main-thread time ≤ 5 ms on doc L;
+  - the old autosave migrates once;
+  - a kill-and-reload restores the last state within 10 s of editing;
+  - opening doc M reaches the first picture in ≤ 1 s.
+- **Done when:** the tests pass.
+- **Commit:** `perf: autosave and load in the evaluator worker`
+
+### Step 1.21 — Switch-over and clean-up
+- **Goal:** remove the strangler scaffolding, so the v2 paths are the only ones.
+- **Files:**
+  - panels read v2 through `useDoc` selectors, with small view models (`layerRowView(id)`, `inspectorView(id)`, `sketchHostView(id)`);
+  - delete `toLegacy`, `legacy-actions.ts`, `reduce` and the v1 `Action` union in `src/lib/document.ts`;
+  - delete the v1 writer `toProjectFile`;
+  - delete `paramsAt`'s call sites; `valueAt` stays in `animation.ts` and is used by `resolve.ts`;
+  - `src/lib/document.ts` is reduced to re-exports, or removed;
+  - **kept:** the v1 reader inside `migrate.ts`, and the fixture oracle tests, which now compare against the stored baselines.
+- **Tests:**
+  - the full suite;
+  - the fixture spec;
+  - order-shuffle across all fixtures;
+  - the leak test (open and close M 10 times: heap ≤ +10%, worker and texture counters back to baseline).
+- **Done when:**
+  - no import of `@/lib/document` reducers remains;
+  - bundle first-load JS is still ≤ 250 KB gzip, with paper, clipper2 and fastnoise in worker chunks only.
+- **Commit:** `refactor: remove the legacy document paths`
+
+### Step 1.22 — WebGL context budget and cost display
+- **Goal:** keep live WebGL contexts at 4 or fewer, recover from a lost context, and show cost quietly.
+- **Files:**
+  - `src/lib/perf.ts` (the Phase 0 `contexts` counter, 0.5): adds the budget check;
+  - `webglcontextlost` handlers in the main Pixi app and in every worker host, which rebuild from the document;
+  - `layer-list.tsx`: a time badge only when an object costs over 8 ms (AD §9).
+- **Details:** see DECISION 1.E.
+- **Tests:**
+  - forcing a context loss (`WEBGL_lose_context`) rebuilds the picture within 1 s;
+  - the counter is ≤ 4 with doc M plus an export running;
+  - a badge appears only above 8 ms.
+- **Commit:** `feat: webgl context budget, context-loss recovery and cost badges`
+
+---
+
+## Phase 1 gate checklist
+
+From README §3:
+- [ ] All step tests pass, and `npm run check` is green (design system, typecheck, lint, vitest).
+- [ ] **Preview equals export:** the pixel test passes for PNG, video, GIF, SVG and the web page, on SwiftShader in CI, and fails if skipped.
+- [ ] **Old projects:** every fixture renders pixel-identical to its pre-Phase-1 baseline, or with an approved, listed difference (DECISIONS 1.A and 1.B).
+- [ ] **Speed (19 §3.3), for what Phase 1 touched:**
+  - ≤ 8 ms main thread per frame during drag, pan and zoom;
+  - the dragged object follows in 1 frame;
+  - no task over 50 ms;
+  - scrubbing at 60 fps;
+  - layer selection ≤ 100 ms;
+  - undo ≤ 100 ms;
+  - sharp again: starts at 150 ms, done ≤ 400 ms;
+  - opening a panel ≤ 150 ms;
+  - opening a project ≤ 1 s;
+  - autosave ≤ 5 ms;
+  - PNG 4K ≤ 3 s;
+  - video ≥ real time with no long tasks;
+  - picture cache ≤ 256 MB;
+  - heap ≤ +10% after 10 cycles;
+  - ≤ 4 WebGL contexts;
+  - no regression over 20% against the stored baselines.
+- [ ] **Complexity:**
+  - with nothing selected, at most 4 screen regions show;
+  - no inspector section has more than 5 rows plus More (Param tiers are in the metadata).
+- [ ] **Break-ui pass on the whole app:**
+  - 1×1 and 16384×16384 artboards;
+  - 50 layers, and a layer 100,000 px away;
+  - DPR 3;
+  - a 320×200 panel;
+  - huge counts, an empty document, long names.
+- [ ] A phase report is appended below: what was built, deviations, measured budgets and known issues.
+- [ ] The user's hands-on sign-off, then the final commit (pushed only if asked; no Co-Authored-By lines).
+
+From 19, Phase 1 "Done when":
+- [ ] Every saved project renders pixel-identical to before.
+- [ ] A test shape is sharp from 1% to 6,400%.
+- [ ] Canvas rules V3, V4 and V5 pass.
+- [ ] Undo is one step per gesture.
+- [ ] The awkward-shapes and order-shuffle tests pass.
+- [ ] "You can then" checked by hand:
+  - open every old project unchanged;
+  - save and open files properly;
+  - see sharp art at any zoom;
+  - search commands.
+
+---
+
+## Decisions this plan had to make (19 does not settle them)
+
+- **DECISION NEEDED 1.A — Noise swap vs. pixel-identical old projects.** `geo.noise` is a public sketch API, and the node noise nodes use it, so swapping it changes old pictures.
+  - **Recommendation:**
+    - freeze `geo.noise` byte-for-byte;
+    - FastNoiseLite powers the evaluator, new Generators (`noise: 2`) and a new `geo.fnl()`;
+    - migrated Generators keep `noise: 1`.
+- **DECISION NEEDED 1.B — Code that calls `ClipperLib` directly.** 19 removes clipper-lib, but a user sketch may call `ClipperLib.*` itself.
+  - **Recommendation:**
+    - keep clipper-lib's unmodified file only as an opt-in "Clipper 1 (legacy)" sketch library, switched on automatically at load when code matches `/\bClipperLib\./`;
+    - geo, nodes and the app use Clipper2 only;
+    - any pixel difference the swap leaves in the fixtures is listed for your approval.
+- **DECISION NEEDED 1.C — Generators stay on the sketch host in Phase 1.**
+  - **Recommendation:**
+    - migrated node layers keep running their graph in a Canvas 2D sketch worker, as today; this guarantees identical pixels and keeps Code nodes' user code out of the shared evaluator;
+    - the evaluator owns their Params and the structured graph;
+    - the graph moves into the evaluator when nodes become modifiers (Phase 4) and the document graph arrives (Phase 7).
+- **DECISION NEEDED 1.D — Where keys live.**
+  - **Recommendation:**
+    - keys are stored inline on the Param, so "keys kept, switched off" is natural and deletes need no clean-up;
+    - the timeline's tracks are a derived index, not a separate table.
+- **DECISION NEEDED 1.E — WebGL ≤ 4 with several Pixi sketch layers.** Each Pixi sketch layer owns a context today.
+  - **Recommendation for Phase 1:**
+    - count, warn in the HUD above 4, and rebuild on context loss;
+    - the evaluator uses Canvas 2D (no context) until effects arrive in Phase 6;
+    - build AB's shared-slot turn-taking only if a real document goes over the budget.
+- **DECISION NEEDED 1.F — Group compositing.**
+  - **Recommendation:** migrated groups are pass-through (`isolate: false`), so layer opacity × group opacity and per-layer blends composite exactly as in v1. An "Isolate" option is offered later.
+- **DECISION NEEDED 1.G — Shape objects before Phase 2 tools.**
+  - **Recommendation:** Shape objects exist in Phase 1 only through fixtures and a dev-build command, "Add test shape", which production builds hide. This is needed for the S3/sharpness gate.
+- **DECISION NEEDED 1.H — Folding a group is not undoable.**
+  - **Recommendation:** `ui.collapsed` moves out of history, as in Figma. In v1 it was an undo step through `setGroup`.
+- **DECISION NEEDED 1.I — Param resolution on the main thread for sketches.**
+  - **Recommendation:** `resolve.ts` is one pure module. The evaluator worker runs it, and the host pool runs it on the main thread too, so sketch stepping gains no async hop. This stays deterministic, because controllers are pure functions of (Param, frame, copy, seed).
+
+## Risks and fallbacks
+
+| Risk | Sign | Fallback |
+|---|---|---|
+| Paper 1.0 rc changes under us (112 commits since rc.1) | The rc.1 vs 0.12.18 test or the awkward shapes fail on a bump | Stay pinned to rc.1. The guard falls back to Clipper2 and marks results "approximated". 0.12.18 is the rollback |
+| Clipper2 output differs from Clipper 1 in vertex order or arcs | Pixel spec diffs on fixtures with offsets | Parity on area, rings and bbox is the real gate. List the pixel diffs for approval. Keep both libraries behind the adapter until you approve |
+| The Immer patch volume during long gestures | The history MB estimate climbs, or the gesture frame goes over 4 ms | Patches are computed from the base each frame, so only one group exists. Path chunks of 256 limit copying. Mutative is the measured fallback only |
+| `toLegacy` costs per change on doc L | Main thread > 8 ms per frame in 1.4 | Per-object memoisation. If it is still slow, pull 1.5 (selectors) ahead of the switch for the hot panels |
+| comlink round trips add latency to drags | Drafts > 50 ms | The live layer never waits for the worker (geometry from the start state plus the transform on the main thread). Only settled art is async |
+| `scheduler.yield` is missing in workers | Checkpoints slower | `MessageChannel` fallback; checkpoints every 8 ms either way |
+| Crisp replay of accumulating sketches is slow | V3 over 1 s on heavy sketches | Background replay keeps the stretched picture until it is done. V3 is measured on the 1080² repaint fixture, with heavy sketches listed as known issues |
+| The OPFS sync access handle is unavailable | Autosave error | Fall back to the async `createWritable` in the worker (still off the main thread) |
+| Moving the export to a worker changes colour (canvas colour space) | Pixel spec diff on video/GIF | Create the worker's OffscreenCanvas with the same `colorSpace: 'srgb'` and `willReadFrequently` settings as today, and compare against the Phase 0 baselines frame by frame |
+| cmdk drags in Radix primitives | Bundle or styling clash | Use only the `Command` primitive inside our Base UI dialog. It loads lazily, with the palette |
+| Too many steps for one sign-off | Long review | Each step is its own commit and keeps the app working. You can try any of them on its own |
+
+## Phase report
+
+*(Appended at the gate: what was built, deviations, measured budgets, known issues.)*

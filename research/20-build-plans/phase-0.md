@@ -1,0 +1,824 @@
+# Phase 0: Quick wins + test and speed harness
+
+**Source of truth:** [19 §4 Phase 0](../19-master-plan.md), with §2 (picks, licences) and §3 (budgets, complexity). Code facts (file:line) come from [notes/AE](../notes/AE-phase-0-code-map.md), checked on 2026-12-09; re-check each anchor before editing, because earlier steps shift line numbers.
+
+- **Goal:** make today's app clearly better straight away (zoom and pan, View menu, Present, compare, better presets with palettes, flicker-free GIFs), and lay down the test and speed harness that every later phase relies on.
+- **Entry state:**
+  - no test runner and no test files;
+  - the canvas always fits and has no pan or zoom;
+  - no Base UI (no Menu, Popover or Tooltip);
+  - 22 mostly monochrome presets in a text list;
+  - GIF quantises every frame;
+  - every panel is in the first download (523 KB gzip).
+- **Exit state:**
+  - `npm test` (vitest, unit and browser) runs inside `npm run check`, and every existing export has a test;
+  - the pixel tests (preview = export, old projects) and perf specs exist;
+  - V1, V2, V6–V9 and V12 pass;
+  - Base UI Menu, Popover and Tooltip are wrapped in the design system;
+  - 10 rebuilt "Now" presets, with palettes, seed dice, margins, complete first frames and exact repeats, in a picker with thumbnails;
+  - GIFs use one palette;
+  - heavy panels load lazily;
+  - the first-load size is measured against the 250 KB gzip budget.
+- **Estimated size:** 1–2 weeks (19), as 26 steps and about 35 commits. The presets (0.16–0.23) are about 40% of it.
+
+**Order:** harness first (0.1–0.5), so every later step lands with tests. Then the licence page (0.6), Base UI (0.7), the canvas (0.8–0.15), presets (0.16–0.23), the GIF fix (0.24), and startup and bundle last (0.25–0.26), so the budget is measured on the finished Phase 0 app.
+
+---
+
+## Decisions to settle before building
+
+Each one is marked again where it applies.
+
+| # | Question | Recommendation |
+|---|---|---|
+| **DN-1** | **Where shared code lives.** The lint layers are `design-system ← lib ← components ← features ← app`, and `no-cross-surface-imports` forbids one feature importing another (`.oxlintrc.json:10-11`). README §4 puts `perf.ts` in `src/features/perf/`, but the viewport and `host-pool.ts` (`src/features/sketch-host`) both need it. Likewise preset and palette data are needed by `src/components` (inspector, picker) and by `src/lib/params.ts`. | (a) `perf.ts` and the context counter go in **`src/lib/perf.ts`**. (b) **Move `src/features/viewport/` to `src/features/canvas/`** with `git mv`, so the camera, View menu, HUD and Present can share one feature. (c) **Palette data and types go in `src/lib/palettes/`**, and the catalogue stays in `src/lib/presets.ts` and `geo-presets.ts`. (d) Picker UI and the thumbnail cache go in `src/features/presets/`, with `app.tsx` injecting `renderThumbnail`. README §4's table gets a note. |
+| **DN-2** | **GIF palette:** buffer every frame, render twice, or run a short sample pass first? | **Sample pre-pass (0.24).** |
+| **DN-3** | **Palette value shape:** store an id, or the full palette? | **Store the full palette object** in the layer's values, with the id kept for display. Projects stay self-contained if the library changes. |
+| **DN-4** | **Where camera and View settings persist** (projects have no stable id). | **localStorage `gen-art-canvas.view.v1`**, keyed by project name (`untitled` for unsaved work), keeping the 50 most recent. No change to the project file; panning never marks the project as changed. |
+| **DN-5** | **What `npm run check` runs.** | `check` = check:ds + typecheck + lint + **vitest** (unit and browser). Playwright e2e, pixel and perf run in **`npm run gate`**, which every step that touches the area runs, and which runs in full at the phase gate. This keeps `check` under about 90 s. |
+| **DN-6** | **The 250 KB gzip first-load budget fails because of Pixi.** | See 0.26: measure and record, try a lazy Pixi after the shell, then agree a realistic number with you, written into 19 §3.3 with a Phase 1 revisit. |
+| **DN-7** | **What R reseeds in Present mode.** | Every unlocked layer, as one undo step. |
+| **DN-8** | **Thumbnails:** build-time with hover loops (R §3.7), or runtime cached in idb-keyval (19)? | Follow 19: **runtime, cached in idb-keyval**, static only. Hover loops are deferred to presets wave 1 (Phase 4). |
+
+---
+
+## Steps
+
+### Step 0.1 — Test runner: vitest (unit + browser), Playwright, pixelmatch, fast-check
+- **Goal:** `npm test` exists, runs unit and browser tests, and is part of `npm run check`.
+- **Files:**
+  - `package.json`:
+    - devDependencies: `vitest`, `@vitest/browser`, `@playwright/test`, `pixelmatch`, `fast-check`, `@types/pixelmatch` (if needed);
+    - scripts: `"pretest": "node scripts/vendor.mjs"`, `"test": "vitest run"`, `"test:watch": "vitest"`, `"e2e": "playwright test --project=e2e"`, `"perf": "playwright test --project=perf"`, `"gate": "npm run check && npm run build && playwright test"`;
+    - `check` becomes `npm run check:ds && npm run typecheck && npm run lint && npm test`.
+  - `vite.config.ts`: a `test` block (with `/// <reference types="vitest/config" />`) so `define` and the `@` alias apply. Two projects:
+    - `unit` (node, `src/**/*.test.ts`);
+    - `browser` (`src/**/*.browser.test.ts`, provider `playwright`, Chromium headless, launch args `--use-angle=swiftshader --enable-unsafe-swiftshader`).
+  - `playwright.config.ts` (new):
+    - `webServer: { command: 'npm run dev', port: 5173, reuseExistingServer: true }`;
+    - projects `e2e` (`e2e/`), `pixel` (`e2e/pixel/`) and `perf` (`perf/`);
+    - Chromium only, with the same SwiftShader args, `deviceScaleFactor: 1` unless a test sets it.
+  - `tsconfig.json`: add `tests`, `e2e`, `perf`, `playwright.config.ts` to `include`; add `vitest/globals` only if used (prefer explicit imports).
+  - `.gitignore`: `test-results/`, `playwright-report/`, `perf/results/`.
+- **Uses:** vitest (MIT), @vitest/browser (MIT), @playwright/test (Apache-2.0), pixelmatch (ISC), fast-check (MIT). These are dev only, so they are not shipped and not on the licence page.
+- **Details:**
+  - Pin versions whose peer range includes Vite 8.4 (AE risk). If vitest's types do not compile under TS 7 (tsgo), keep test files out of the main `tsc` run with a separate `tsconfig.test.json`, and record it.
+  - The first unit tests, one file each, next to their code:
+    - `formatZoom` (`sketch-viewport.tsx:87`): table cases 0.01 → "1%", 1 → "100%", 64 → "6400%";
+    - `paceNote` (`status-bar.tsx:37`);
+    - `params.ts`:
+      - `analyzeSketch` for every kind;
+      - error positions;
+      - `mergeValues`;
+      - `clampNumber`, with a fast-check property: the output is always inside [min, max] and on the step.
+    - `compose.ts:32,41,61`: `applyMask`, `outputMatrix` and `compose`, with a fast-check property that `outputMatrix` is invertible for non-zero scales;
+    - project round trip (`project-file.ts:57,98`): `fromProjectFile(toProjectFile(doc))` deep-equals `doc`, for the starter document and a document with groups, masks and keys;
+    - the document reducer: the `'artboard'` action (`document.ts:148`, `:320`), add and remove layer, and undo.
+  - Add `src/test/helpers.ts` (fixture loaders, `hashPixels(ImageData)` = FNV-1a over the bytes).
+- **Tests:** this step *is* the tests above. `npm test` must pass on a clean clone after `npm ci`.
+- **Done when:**
+  - [ ] `npm test` runs both projects, and fails on a deliberately broken assertion;
+  - [ ] `npm run check` includes it;
+  - [ ] typecheck passes with the test files;
+  - [ ] `npx playwright install chromium` is documented in the README's dev notes.
+- **Commit:** `test: add vitest, playwright, pixelmatch and fast-check with first unit tests`
+
+### Step 0.2 — Every existing export gets a test, plus "preview equals export"
+- **Goal:** each format in `FORMATS` (`encode.ts:9-17`) has a passing test, and the gate's pixel test exists.
+- **Files:**
+  - `src/features/export/encode.test.ts` (unit): `sampleFrames` (`:35`), `isAnimated`, `isVideo` (`:29-31`), `checkSupport` (`:43`, with WebCodecs absent).
+  - `src/features/export/encode.browser.test.ts`: real `renderFrames` (`render-frames.ts:32`) with the starter document (`PRESETS[0]`, seed 4127, `app.tsx:51-53`) at 256×256:
+    - **PNG** (`:126-133`): valid signature, size 256², and a pixel hash equal to a direct `renderFrames` frame;
+    - **PNG sequence** (`:135-148`) into an OPFS directory handle: N files with names in order;
+    - **GIF** (`:150-163`): decoded with the browser's `ImageDecoder('image/gif')`, giving the frame count and delay;
+    - **MP4 and WebM** (`:165-203`): decoded with mediabunny's input side, giving the frame count, size and duration (the test skips with a *recorded reason* only when `checkSupport` says the codec is missing; see the guard below);
+    - **SVG** (`render-svg.ts:55`): parses, the viewBox equals the artboard, and a Pixi layer throws the existing error (`:58-59`).
+  - `e2e/export-html.spec.ts`: `buildHtmlPage` (`html-page.ts:242`) needs `/vendor` from the dev server. It opens the exported page, waits for the first frame, and screenshots it.
+  - `e2e/pixel/preview-equals-export.spec.ts`: the app at DPR 1, camera at 100% (after 0.8; before that, the fitted size at 1080² in a 1200×1200 viewport), paused at frame 0. It reads the composite back through a test hook `window.__gac.readComposite()` (dev builds only, using `app.renderer.extract.pixels(board)`) and compares:
+
+    | Format | Rule |
+    |---|---|
+    | PNG | 0 differing pixels (pixelmatch threshold 0) |
+    | GIF | PSNR ≥ 30 dB against the PNG |
+    | MP4 / WebM | first frame PSNR ≥ 35 dB |
+    | SVG (drawn to a canvas through `<img>`) | ≤ 0.5% pixels over threshold 0.2 |
+    | Web page | ≤ 0.1% |
+
+  - `e2e/pixel/swiftshader-guard.ts`: a global setup that reads `WEBGL_debug_renderer_info`, and fails the run if WebGL is missing. A custom reporter fails the `pixel` project if any test was skipped ("fails if skipped", README §3.2).
+- **Uses:** pixelmatch; `ImageDecoder` and mediabunny (already a dependency).
+- **Details:** add the test hook `window.__gac` in `main.tsx` behind `import.meta.env.DEV`, so it is never in the build. It holds `readComposite`, `camera`, `layoutState` and `perf`.
+- **Tests:** as listed. GIF is tested here for frame count and timing only. The one-palette property is added in 0.24.
+- **Done when:**
+  - [ ] all 7 formats have a passing test;
+  - [ ] the pixel spec passes on SwiftShader;
+  - [ ] removing WebGL makes the run fail rather than skip.
+- **Commit:** `test: cover every export format and add the preview-equals-export pixel test`
+
+### Step 0.3 — Old-project fixtures and golden renders (before anything changes)
+- **Goal:** freeze how today's projects render, so every later step and phase can prove "old projects render the same".
+- **Files:**
+  - `scripts/make-project-fixtures.mjs`, which writes `tests/fixtures/projects/*.json` in the format `toProjectFile(doc, inline)` produces:
+    - one single-layer project per current preset (22, default seed), plus the 3 blanks;
+    - plus 6 composite projects: groups; masks; every blend mode; keyframed params; a node layer; the 'auto' artboard and an 800² artboard.
+  - `tests/fixtures/projects/golden/*.png`: frame 0 and frame 60 of each, from `renderFrames` at density 1 on SwiftShader.
+  - `e2e/pixel/old-projects.spec.ts` renders each fixture through `fromProjectFile` + `renderFrames`, and compares with 0 differing pixels.
+  - `tests/fixtures/projects/approved-differences.json` lists any accepted difference (empty now), each with a reason and the step that caused it.
+- **Details:**
+  - Layers carry their code inline (`project-file.ts:72`), so rewriting presets later never changes these fixtures. That is exactly the guarantee wanted.
+  - Goldens are only regenerated by `npm run fixtures:update` with a reason in the commit.
+- **Tests:** the spec itself; run twice to prove it is stable.
+- **Done when:**
+  - [ ] 31 fixtures and their goldens are committed;
+  - [ ] the spec passes twice in a row.
+- **Commit:** `test: add old-project fixtures with golden renders`
+
+### Step 0.4 — Repeat (determinism) harness
+- **Goal:** a reusable check that frame = f(code, params, seed, t): render the same seed and frame twice in a row, once from a fresh worker, and once by seeking from frame 0, and compare hashes.
+- **Files:**
+  - `src/features/sketch-host/repeat.browser.test.ts`;
+  - helper `src/test/repeat.ts`: `repeatCheck(doc, frames=[0, 1, 30, 90])` returns `{frame, sequentialHash, seekHash, freshHash}[]`.
+- **Details:**
+  - The worker already seeds `Math.random` with mulberry32 (`sketch.worker.ts:26-34`, `:712`), seeds `geo` (`:726`), uses a virtual clock (`:20-25`), and saves and restores the RNG per step (`:479`, `:818`).
+  - Two more checks:
+    - a settings change followed by a change back gives the same hash, which catches module state such as Boids' `flock` (`geo-presets.ts:446`);
+    - the export path (`renderFrames`) equals preview replay (`host-pool.ts:41-73`).
+  - It writes `tests/reports/repeat-baseline.md`, a table of every current preset with pass or fail per check. **This report decides which presets need determinism fixes in 0.16.** No preset is rewritten before it exists.
+- **Tests:** the harness, run over all 22 presets. Failures are recorded, not fixed, in this step (the test uses `expect.soft` plus a known-failures list that 0.16 empties).
+- **Done when:**
+  - [ ] the report is committed;
+  - [ ] the known-failures list matches it.
+- **Commit:** `test: add the repeat harness and record which presets repeat exactly`
+
+### Step 0.5 — Perf harness: `perf.ts`, context counter, reference documents, Playwright perf specs, leak test
+- **Goal:** speed is measured from now on. Budget breaches and regressions over 20% fail.
+- **Files:**
+  - `src/lib/perf.ts` (**DN-1**):
+    - `mark(name)`, `measure(name, start)` wrapping `performance.mark/measure` with a `gac:` prefix;
+    - `frameStats()` (a rAF ring buffer of 120 deltas, giving fps and p95);
+    - `contexts` (`acquire(kind)` / `release(kind)`, and `live()`);
+    - `owned` bitmap bytes.
+  - `src/features/sketch-host/host-pool.ts`: count a context when a host with `layer.runtime === 'pixi'` starts, and release it on terminate. `sketch-viewport.tsx:160-172` counts the viewport context.
+  - `scripts/make-reference-docs.mjs` (seeded) writes `tests/fixtures/reference-docs/{s,m,l}.json` (**Phase 0 versions**, since objects don't exist yet):
+    - **S** = 4 p5/canvas layers at 1080²;
+    - **M** = 12 layers (8 canvas, 2 p5, 2 Pixi) at 1920×1080, 3 with masks;
+    - **L** = 50 layers at 3840×2160, including one 100,000 px off the artboard.
+
+    Phase 1 regenerates them as AB's object-count documents.
+  - `perf/lib.ts`:
+    - CDP session helpers: `Emulation.setCPUThrottlingRate`, `HeapProfiler.collectGarbage`, `Performance.getMetrics`;
+    - `PerformanceObserver` for `long-animation-frame` and `event` (Event Timing);
+    - tracing start and stop, saving the trace to `perf/results/`.
+  - `perf/baselines.json`, plus `perf/compare.ts` (fail if a value is more than 1.2× its baseline, or past the budget × 1.5 on CI, AB §10).
+  - Specs:
+    - `perf/startup.spec.ts`: cold start to first edit ≤ 1.5 s;
+    - `perf/open-project.spec.ts` (M): ≤ 1 s to the first picture;
+    - `perf/autosave.spec.ts`: ≤ 5 ms of main-thread time;
+    - `perf/export.spec.ts`: PNG 4K ≤ 3 s; video 1080p60 of M is measured and recorded (encoding moves off the main thread in Phase 1);
+    - `perf/leak.spec.ts` (AC §9):
+      1. load M;
+      2. open and close the export dialog, the Timeline, Code and Nodes tabs 20× each, and add and delete 20 sketch layers;
+      3. force GC;
+      4. fail if the heap grew ≥ 2 MB, or the live worker or context count is not back to its start;
+      - plus 19's open/close-project ×10 ≤ +10% heap;
+    - `perf/contexts.spec.ts`: L has ≤ 4 live WebGL contexts, or a *recorded* breach. Each Pixi layer worker owns one, so 2 Pixi layers + the viewport = 3. A breach is listed in the phase report as a Phase 1 item.
+  - Canvas specs (`perf/pan-zoom.spec.ts`) are added in 0.8.
+  - `vite.config.ts`: `rollup-plugin-visualizer` behind `ANALYZE=1`, writing `dist/stats.html`.
+- **Uses:** rollup-plugin-visualizer (MIT, dev).
+- **Details:**
+  - Every spec runs once without and once with `cpuThrottlingRate: 4` for interface rows (19 §3.3).
+  - The first run writes the baselines. They are committed, and only updated by `npm run perf -- --update-baseline` with a reason.
+  - A dev-only `<Profiler>` around the editor, inspector, layers and viewport increments `window.__gac.perf.commits[panel]`, for the "no React commit during a gesture" checks.
+- **Tests:** a unit test for `perf.ts` (ring buffer p95, counter never negative); the specs themselves.
+- **Done when:**
+  - [ ] `npm run perf` passes and writes a trace;
+  - [ ] the baselines are committed;
+  - [ ] `ANALYZE=1 npm run build` produces the map;
+  - [ ] the context count is shown in the test output.
+- **Commit:** `perf: add perf marks, context counter, reference documents and Playwright perf specs`
+
+### Step 0.6 — Licence page skeleton
+- **Goal:** an in-app licence page exists from the start, and grows with every package and port (19 §2 "Licence duties").
+- **Files:**
+  - `src/lib/licences.json`: `[{name, version, licence, url, notice?, credit?, shipped: 'bundle'|'vendor'|'font'|'data'}]`;
+  - `scripts/build-licences.mjs`:
+    - reads `licences.json`, plus each package's `LICENSE` and `NOTICE` from node_modules;
+    - writes `public/licences.html`: dark, Inter, a plain list, with full texts in `<details>`;
+    - `--check` fails if a runtime dependency in `package.json`, or an entry in `src/lib/libraries.json` (the vendored sketch libraries), has no entry.
+  - `package.json`: `check:ds` gains `node scripts/build-licences.mjs --check`; `predev` and `prebuild` run the builder.
+  - The status bar (`status-bar.tsx`) gets a right-aligned "Licences" link (opens `/licences.html` in a new tab).
+- **Details:**
+  - **Initial entries:** React, Pixi, mediabunny (MPL-2.0, unmodified), gifenc, CodeMirror, @xyflow, acorn, clipper-lib (BSL), p5 (LGPL-2.1) and q5 (LGPL-3.0), shipped unmodified as separate files (stated on the page); every `libraries.json` add-on (matter, planck, chroma, culori, d3-delaunay, p5.brush, simplex-noise and so on, which are dev dependencies but vendored and shipped); Inter (OFL, with `OFL.txt` beside the font files).
+  - Later steps append d3-zoom, d3-selection, @base-ui/react, idb-keyval (Apache-2.0 NOTICE), chromotome, riso-colors and the Sanzo Wada dataset (credited).
+  - `public/**` is lint-ignored (`.oxlintrc.json:5`), so the page's markup is checked by eye.
+- **State page:** none (a static page). Break-ui: a 200-entry list and a 50 KB licence text render without overflow at a width of 320 px.
+- **Tests:**
+  - unit: the builder's `--check` fails on a missing entry, using a fixture `package.json`;
+  - e2e: `/licences.html` loads, and lists p5 with "LGPL-2.1".
+- **Done when:**
+  - [ ] the page builds;
+  - [ ] `check` fails if a runtime dependency is unlisted;
+  - [ ] the link works.
+- **Commit:** `feat: add the licence page and its check`
+
+### Step 0.7 — Base UI: install, Menu, Popover and Tooltip wrappers, state pages
+- **Goal:** the three missing primitives exist in `src/design-system`, styled to DESIGN §6.15–6.17, so the View menu, palette picker and tooltips can be built.
+- **Files:**
+  - `package.json`: `@base-ui/react` (v1.9.x, MIT) in dependencies.
+  - `.oxlintrc.json:12`: `wrapped-libraries` becomes `["@radix-ui", "@base-ui/react", "@xyflow/react", "@codemirror", "dockview"]`. Remove `tweakpane` and `@base-ui-components/react` (AE §7).
+  - `complete-composition` parts: `"Menu": ["Menu.Trigger", "Menu.Content"]`, `"Popover": ["Popover.Trigger", "Popover.Content"]`.
+  - `src/design-system/components/menu.tsx`:
+    - `Menu`, `Menu.Trigger`, `Menu.Content` (Portal + Positioner + Popup), `Menu.Item` (`icon`, `label`, `shortcut`, `hint`, `disabled`), `Menu.CheckboxItem`, `Menu.RadioGroup`/`Menu.RadioItem`, `Menu.Separator`, `Menu.GroupLabel`, `Menu.Submenu`;
+    - a raised surface, 4 px vertical padding, 28 px items, an inverted solid highlight, hairline separators, caption tertiary group labels; it opens instantly.
+  - `src/design-system/components/popover.tsx`: `Popover`, `.Trigger`, `.Content`, with 12 px padding, the enter preset from a pointer and instant from the keyboard, focus moved inside, and Esc returning focus.
+  - `src/design-system/components/tooltip.tsx`:
+    - `TooltipProvider` (delay 500 ms; neighbours open instantly with no animation; Base UI's `Tooltip.Provider` `delay` and `timeout` props);
+    - `Tooltip` (an inverse surface, caption text, an optional `<Kbd>` shortcut);
+    - `IconButton` gains an optional `shortcut`, and shows a Tooltip with its required `label`.
+  - `design-system/css/components.css`: the classes for the three, using tokens only.
+  - `src/design-system/INDEX.md`: add the three.
+  - `design-system/showcase/index.html`: add them if `check.mjs` requires it.
+  - Icons: add `maximize`, `dices`, `shuffle`, `palette`, `columns-2`, `zoom-in`, `zoom-out`, `scan`, `activity` and `camera` to the icon list, then `npm run icons`.
+  - `src/lib/licences.json`: add @base-ui/react.
+- **Details:**
+  - **Portal container.** In Present mode the fullscreen element is the viewport root. Each wrapper accepts `container`, and a `PortalContainerContext` (set by Present in 0.13) supplies it, so popups stay visible in fullscreen.
+  - **z-index:** from DESIGN §5.9 tokens.
+  - **Disabled menu items** stay visible with a hint ("Sketch only").
+  - **Tooltips** never on a disabled native button; use `aria-disabled`.
+- **State page:** `states/menu`, `states/popover`, `states/tooltip`:
+  - closed, open, keyboard-open (first item focused), with a submenu, a disabled item with hint, checkbox and radio items;
+  - near the viewport edge (flips), and inside a 320×200 container.
+  - **Break-ui:** 40 items, a 120-character label, a long shortcut, Arabic and emoji labels, 0 items (renders the empty hint), and a tooltip on an element at the screen corner.
+- **Tests:**
+  - browser (vitest): Menu keyboard per §6.16 (Enter/Space/Down opens to the first item, Up to the last, Home/End, typeahead, Esc and Tab close and return focus); the Popover's focus moves in and returns; the Tooltip opens after 500 ms, then instantly on the neighbour;
+  - lint: a planted direct `@base-ui/react` import outside `src/design-system` fails `npm run lint`.
+- **Done when:**
+  - [ ] the three state pages pass the break-ui pass;
+  - [ ] the keyboard tests pass;
+  - [ ] lint enforces the wrapping;
+  - [ ] the licence page lists Base UI.
+- **Commit:** `feat: add Base UI Menu, Popover and Tooltip to the design system`
+
+### Step 0.8 — Canvas camera with d3-zoom
+- **Goal:** pan and zoom around the cursor from 1% to 6,400%, with the camera kept out of React state (X §3.2).
+- **Files:**
+  - `git mv src/features/viewport src/features/canvas` (**DN-1**), and update imports in `app.tsx` and the state pages.
+  - `package.json`: `d3-zoom` and `d3-selection` as direct dependencies (today only through `@xyflow/system`, AE §2), plus `@types/d3-zoom` and `@types/d3-selection` (dev). Add both to `licences.json` (ISC).
+  - `src/features/canvas/camera.ts` (new):
+    - `createCamera()` returns `{get(): {x,y,k}, set(t), subscribe(fn)}`, notifying at most once per rAF;
+    - the pure helpers `zoomAt(t, k2, px, py)`, `fit(rect, viewport, pad)`, `nextPreset(k, dir)`, `toWorld` and `toScreen`;
+    - `PRESETS_PCT = [1, 2, 3, 5, 6.25, 8.33, 12.5, 16.7, 25, 33.3, 50, 66.7, 100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200, 4800, 6400]`.
+  - `src/features/canvas/use-camera-input.ts` (new): d3-zoom bound to the viewport host element.
+  - `src/features/canvas/view-store.ts` (new): camera and View settings saved per project (**DN-4**), debounced at 500 ms.
+  - `sketch-viewport.tsx`:
+    - a camera `Container` holding `board`, the checkerboard and the mask;
+    - `fit()` (`:129-139`) uses camera × `placement()`;
+    - `relayout()` (`:141-158`) no longer re-fits, and `setLayout` (`:156`, `:191-195`) is removed;
+    - `TransformHandles` (`:389-484`) sit inside an element whose CSS `transform` the camera subscription sets directly (through a ref), with `vector-effect: non-scaling-stroke` and a `--inv-k` variable keeping the handles 8 px. So **a pan or zoom makes no React commit** (V1).
+- **Uses:** d3-zoom and d3-selection (ISC).
+- **Details:**
+  - **d3-zoom config:**
+    - `zoom().scaleExtent([0.01, 64])`;
+    - `.filter(e => e.type === 'mousedown' ? (e.button === 1 || (e.button === 0 && spaceHeld.current)) : e.type.startsWith('touch'))`. All wheel events are rejected, and so is `dblclick.zoom` (`.on('dblclick.zoom', null)`);
+    - d3 handles drag-pan, touch pinch and the transform maths.
+  - **Our own wheel listener** (`passive: false`, `preventDefault`):
+
+    | Wheel input | Action |
+    |---|---|
+    | `ctrlKey` with pixel deltas and \|deltaY\| < 50 (trackpad pinch) | `k *= 2^(-deltaY·0.01)` around the cursor, the same frame |
+    | `ctrlKey` with line deltas, or \|deltaY\| ≥ 50 (mouse) | the next preset level around the cursor, with a 120 ms ease-out rAF tween; no d3-transition dependency |
+    | plain | pan 1:1 (line mode × 40 px, page mode × the viewport height) |
+    | Shift | swaps the axes |
+
+  - **First fit:** on load with no saved camera, fit the artboard (PAD 48). An artboard size change also re-fits.
+  - **Panel resize** keeps the artboard point at the viewport centre fixed: translate by (Δw/2, Δh/2) (fixes W12).
+  - The camera is **never** in undo (V9).
+- **State page:** extend `states/sketch-viewport` (`page.tsx:35`) with the states:
+  - 1×1, 16384², 50 layers, a layer 100,000 px off the artboard;
+  - zoom 1%, 100%, 6400%;
+  - DPR 3 (through the `w` param and an emulated DPR).
+
+  Break-ui: a 320×200 viewport; the camera restored from a corrupt localStorage value (falls back to fit).
+- **Tests:**
+  - unit + fast-check: `zoomAt` keeps (px, py) fixed for any k in range (|drift| < 1e-9); `nextPreset` is monotonic and clamps at 1% and 6400%; `fit` centres;
+  - unit (V9): view-store round trip; the camera never touches the document reducer;
+  - e2e (V2): 20 Ctrl+wheel steps at (x, y), then `toWorld(x, y)` drifts ≤ 0.5 screen px; plain wheel pans by deltaY;
+  - perf (V1, `perf/pan-zoom.spec.ts`): L-subset of 4 layers at 3840×2160 at DPR 2, a 5 s wheel-zoom and drag-pan burst gives p95 frame ≤ 16.7 ms and main-thread work ≤ 8 ms per frame; LoAF > 50 ms = 0; `__gac.perf.commits` unchanged during the gesture.
+- **Done when:**
+  - [ ] V1, V2 and V9 pass;
+  - [ ] the camera is restored on reload;
+  - [ ] the handles stay 8 px at all zooms;
+  - [ ] the 0.3 old-project goldens are unchanged.
+- **Commit:** `feat: pan and zoom the canvas with a d3-zoom camera`
+
+### Step 0.9 — Zoom keys and Space tap/hold (D6)
+- **Goal:** the keyboard half of X §3.2.
+- **Files:**
+  - `app.tsx:254-285` (the global keydown; reuse the `typing()` guard at `:255`);
+  - `src/features/canvas/use-canvas-keys.ts` (new);
+  - `src/states/switcher.tsx:56-73`: skip events with `defaultPrevented` (AE §8 key clash).
+- **Details:**
+  - **Zoom keys:**
+    - Ctrl+= / Ctrl+− (and Shift+= / Shift+−): the next or previous preset around the viewport centre, with `preventDefault` to stop browser zoom;
+    - Shift+0 = 100%, centred;
+    - Shift+1 = fit the artboard (48 px);
+    - Shift+2 = fit the selected layer's placed bounds (64 px, at most 800%), or the artboard when nothing is selected;
+    - Z held: the cursor is `zoom-in` (`zoom-out` with Alt), and a click zooms to the next preset at the point.
+  - **Space** (fixes W11): move play/pause from keydown (`:278-281`) to keyup.
+    - On keydown (no repeat, not typing): `spaceHeld = true`, `t0 = now`, `moved = false`, cursor `grab`.
+    - A pointer move while held sets `moved`.
+    - On keyup: if `now − t0 < 200 ms && !moved`, toggle play.
+    - A hold-drag pans through the d3 filter.
+  - The timeline's J/K/L and the transform handles' own arrow keys (`:445-453`) stay as they are.
+  - **Double-clicking the zoom badge** fits the artboard.
+- **State page:** none new (shortcuts show in the View menu, 0.11).
+- **Tests:** e2e (V8):
+  - Space down and up within 120 ms toggles play (the `Pause (Space)` label appears);
+  - Space held 400 ms with a 100 px drag pans the camera and does not toggle play;
+  - Space held 400 ms without moving does nothing;
+  - Space in a text field types a space;
+  - Ctrl+= does not change `devicePixelRatio` (no browser zoom);
+  - Shift+0/1/2 give the expected `k`.
+- **Done when:**
+  - [ ] V8 passes;
+  - [ ] every key above works, and none fires while typing.
+- **Commit:** `feat: add zoom shortcuts and split Space into tap to play and hold to pan`
+
+### Step 0.10 — Display quality: DPR, mipmaps, nearest-neighbour, checkerboard
+- **Goal:** sharp and stable pixels at every zoom and density (X §3.3).
+- **Files:** `sketch-viewport.tsx`, at `:160-172` (renderer), `:192` (resize), `:138` (scaleMode), `:257` and `:269` (texture sources), and the checkerboard TilingSprite.
+- **Details:**
+  - **DPR:** `matchMedia('(resolution: ${dpr}dppx)')` with a `change` listener. On change, call `app.renderer.resize(w, h, newDpr)`, then re-subscribe with the new value (V7, W8).
+  - **Nearest-neighbour:** in `fit()`, `scaleMode = k >= 4 ? 'nearest' : 'linear'` (replacing the forced linear at `:138`).
+  - **Mipmaps** (W3):
+    - when `k < 0.75` and paused, set `source.autoGenerateMipmaps = true` and call `updateMipmaps()` after `src.update()` (`:269`);
+    - during playback, keep mipmaps only while the measured upload plus mipmap time is under 2 ms per layer (`perf.measure`); otherwise use linear;
+    - first check the v8.23 API names (`autoGenerateMipmaps`, `updateMipmaps`, `mipmapFilter`; AE risk).
+  - **Checkerboard:** `tileScale = 1/k`, so squares stay 8 screen px (gray.2 and gray.3). It shows only where the background is transparent.
+  - **Ground** is read through `view-store` (`:165`), not once at start.
+- **State page:** `states/sketch-viewport`: add the states "1-px line pattern at 33%", "800% pixels", "DPR switch 1 → 2", "transparent background".
+- **Tests:**
+  - e2e (V7): emulate a DPR of 1 then 2 through CDP `Emulation.setDeviceMetricsOverride`; within 1 frame, `canvas.width === round(cssWidth × 2)`;
+  - pixel (V6): a fixture layer of 1 px lines at 33%, panned for 2 s. The frame-to-frame diff energy is ≤ 10% of the same run with mipmaps forced off (`__gac` flag);
+  - pixel: at 800%, one art pixel = 8×8 identical screen pixels.
+- **Done when:**
+  - [ ] V6 and V7 pass;
+  - [ ] no regression in `perf/pan-zoom`.
+- **Commit:** `feat: follow screen density, add mipmaps when zoomed out and sharp pixels above 400%`
+
+### Step 0.11 — View menu
+- **Goal:** the zoom badge opens one View menu holding the Phase 0 view settings (X §3.4).
+- **Files:**
+  - `src/features/canvas/view-menu.tsx` (new), built on `Menu` from 0.7;
+  - `sketch-viewport.tsx:331-340`: the passive `<Badge>` becomes the `Menu.Trigger` (the zoom %, updated through a ref, not React, during gestures);
+  - `view-store.ts`: adds the settings.
+- **Details:** the rows, each with its shortcut:
+  - **Zoom:** Zoom in (Ctrl+=), Zoom out (Ctrl+−), 100% (Shift+0), Fit artboard (Shift+1), Fit selection (Shift+2);
+  - **Checkerboard:** checkbox, on;
+  - **Canvas ground:** radio Dark (gray.0) / Grey (18%) / Light (gray.12). This sets `app.renderer.background.color` and the CSS ground;
+  - **Outside artboard:** radio Clip (the default, the existing mask at `:180`) / Dim (unmask, with a 70% `canvas.ground` scrim outside);
+  - **HUD:** checkbox (Alt+H), off;
+  - **Compare** (wired in 0.14): Take snapshot (Shift+F5), Show snapshot (hold F5), Split view.
+
+  All overlays (Alt+O) is deferred to Phase 2, when there are overlays to hide. The settings are saved per project (**DN-4**), not in undo, and not exported.
+- **State page:** `states/view-menu`: closed, open, every setting combination, Dim with a layer off the artboard, Light ground, and inside a 320×200 viewport (the menu flips up and left). Break-ui: the badge showing "6400%" and "1%"; a snapshot list with 8 entries.
+- **Tests:**
+  - browser: keyboard through the menu; toggling the checkerboard changes the composite readback;
+  - e2e: Dim shows art outside the artboard at 30% luminance against Clip; the settings survive a reload; the export PNG hash is unchanged by any View setting.
+- **Done when:**
+  - [ ] every row works by mouse and keyboard;
+  - [ ] View settings never change exports or undo.
+- **Commit:** `feat: open a View menu from the zoom badge`
+
+### Step 0.12 — HUD (Alt+H)
+- **Goal:** live speed and pixel facts on the canvas (X §3.6, AB §10).
+- **Files:**
+  - `src/features/canvas/hud.tsx` (new), mounted top-left in `hostRef` (`sketch-viewport.tsx:311`);
+  - wrap `app.render()` (`:157`, `:187`, `:246`) with `perf.measure('gac:composite')`.
+- **Details:**
+  - **Lines** (micro type, tabular numbers, `pointer-events: none`):
+    - fps (`transport.fps`, `transport.ts:156`);
+    - the slowest layer's name and ms (`snapshot.hosts.get(id).drawMs`, `app.tsx:327`);
+    - composite ms;
+    - density ("Full 1×");
+    - the cursor in art px;
+    - RGBA under the cursor;
+    - WebGL contexts (`perf.contexts.live()`);
+    - bitmaps MB (`perf.owned`);
+    - (added in consistency pass, 19 Phase 0 "cache and context lines in the HUD") a **cache** line: in Phase 0 it shows the snapshot ring (0.14) and thumbnail cache (0.20) sizes in MB; step 1.14 feeds it the picture-cache bytes and its cap.
+  - **Updates:** text is written by ref at 4 Hz, with no React per frame.
+  - **RGBA readback:** on pointermove, at most once per rAF and only while the HUD is on: force a render, then `app.renderer.extract.pixels({target: board, frame: 1×1 rect})`.
+  - **Not exported**, and hidden in Present.
+- **State page:** `states/hud`, with demo and worst-case data: 0 fps, 999 fps, a slowest layer with a 200-character name (truncates with an ellipsis), a cursor at −100000,−100000, 16 contexts (warning colour above 4), and 9,999 MB.
+- **Tests:**
+  - unit: the HUD formatters;
+  - e2e: Alt+H toggles it; RGBA over a known solid fixture equals the fixture colour ±1; the HUD causes 0 React commits per frame with the HUD on during playback;
+  - perf: the HUD's cost during playback is ≤ 0.5 ms per frame.
+- **Done when:**
+  - [ ] every line shows correct values;
+  - [ ] the cost budget holds.
+- **Commit:** `feat: add the canvas HUD with fps, layer and composite times, pixel readout and context count`
+
+### Step 0.13 — Present mode (F), focus mode (Ctrl+\), bottom panel closed
+- **Goal:** clean fullscreen presenting and a panel-free canvas (X §3.6, AD §3).
+- **Files:**
+  - `src/features/canvas/present.ts` (new);
+  - `sketch-viewport.tsx:304` (root), with an `onReseed` prop;
+  - `app.tsx:395-400` (a toolbar maximize icon, with a Tooltip "Present (F)");
+  - `src/app/use-layout.ts`:
+    - `DEFAULT_SIZES.bottom = 0` (`:9`), while the last size defaults to 240 so `toggle` (`:56-59`) restores something useful;
+    - a `focus` flag that zeroes all three panels without overwriting `last`;
+    - the flag is not persisted.
+- **Details:**
+  - **Present (F):**
+    1. save the camera and panel sizes;
+    2. `root.requestFullscreen()`;
+    3. fit the artboard;
+    4. hide every overlay (handles, label, badge, HUD, banner);
+    5. set the portal container to `root` (0.7).
+  - **While presenting:**
+    - the cursor hides after 2 s still;
+    - a minimal transport (play/pause, new seed) fades in on pointer move and out after 2 s;
+    - Space plays and pauses;
+    - R reseeds every unlocked layer as one undo step (**DN-7**; `randomSeed` at `document.ts:91`);
+    - Esc, or the `fullscreenchange` exit, restores the camera and panels exactly.
+  - **If `requestFullscreen` rejects:** fall back to an in-window present (fixed overlay at the window size) with the same rules.
+  - **Focus mode (Ctrl+\):** toggles `focus`; Esc does not exit it.
+  - Existing saved layouts keep their bottom size (your last choice wins).
+- **State page:** `states/present`: entering; idle (cursor hidden, no transport); pointer moved (transport shown); a 1×1 artboard; 16384²; DPR 3; the fullscreen-denied fallback.
+- **Tests:**
+  - e2e (V12): enter Present and wait 2.1 s, then a screenshot has zero pixels outside {artwork, ground}. The check: mask the fitted artboard rect; every other pixel equals the ground colour exactly. After Esc, the camera `{x,y,k}` and the panel sizes deep-equal the values before;
+  - e2e: R changes the seeds and one undo restores them all;
+  - e2e: Ctrl+\ hides the panels, and pressing it again restores the previous sizes;
+  - e2e: a fresh profile starts with the bottom panel closed.
+- **Done when:**
+  - [ ] V12 passes;
+  - [ ] focus mode works;
+  - [ ] a fresh start shows 4 regions (19 §3.4).
+- **Commit:** `feat: add Present mode, focus mode, and keep the bottom panel closed by default`
+
+### Step 0.14 — Snapshot compare (Shift+F5, hold F5, split)
+- **Goal:** compare the live picture with a saved one (X §3.6).
+- **Files:**
+  - `src/features/canvas/snapshots.ts` (new): a ring of 8, each `{texture, w, h, takenAt, layers: [{id, seed, values}]}`;
+  - `view-menu.tsx`: the Compare group;
+  - `sketch-viewport.tsx`: a snapshot Sprite above `board` under the camera, and a split mask.
+- **Details:**
+  - **Shift+F5:** `app.renderer.extract.texture(board)` into an owned RenderTexture at artboard resolution, capped at 4096 px on the long side.
+  - **Hold F5:** show the snapshot in place of the live picture; on release, back to live. `preventDefault` on F5 and Shift+F5 (no reload).
+  - **Split:** a vertical wipe line in screen space (1 px white, 24 px hit area, draggable, arrow keys move it 8 px). The snapshot shows left of the line, the live picture right.
+  - **The Compare menu:** a list of snapshots ("12:04:31 · seed 4127"), Restore settings (one undo step), Delete, Clear all.
+  - Snapshots die with the session, and `texture.destroy(true)` runs on eviction (AC §9).
+- **State page:** `states/snapshots`: none, 1, 8 (the ring is full and the oldest is evicted), split at 0%, 50% and 100%, a 16384² artboard (capped at 4096), a snapshot of a different artboard size (shown fitted, with a note "Different size").
+- **Tests:**
+  - e2e: take a snapshot, change the seed, hold F5, and the composite readback equals the snapshot; release gives the live picture; F5 never reloads;
+  - Restore puts the seeds and values back, undoable;
+  - leak: 50 snapshots → texture count ≤ 8, and the heap returns.
+- **Done when:**
+  - [ ] all three ways of comparing work;
+  - [ ] no leak;
+  - [ ] restore is one undo step.
+- **Commit:** `feat: add snapshot compare with hold-to-show and a split wipe`
+
+### Step 0.15 — Artboard inspector, artboard label, floating error banner
+- **Goal:** size presets move from the toolbar to the inspector, the label stops colliding, and errors no longer move the canvas.
+- **Files:**
+  - `src/components/artboard-settings.tsx` (new), shown in the inspector's empty state (`inspector.tsx:60-61`, replacing "Nothing selected");
+  - `app.tsx:40-47` (`ARTBOARD_PRESETS`) and `:383-394`: the toolbar Select is removed;
+  - `sketch-viewport.tsx:312-322` (label) and `:304-310` (banner).
+- **Details:**
+  - **Artboard section** (≤ 5 rows, 19 §3.4):
+    - **Size:** a Select with Match bottom layer (`'auto'`), Square 1080×1080, Portrait 4:5 1080×1350, Story 9:16 1080×1920, HD 1920×1080, 4K 3840×2160, Wallpaper 2560×1440, A4 2480×3508, A3 3508×4961, Banner 1500×500, and Custom;
+    - **Width** and **Height** NumberFields (integers 1–16384), with a swap-orientation IconButton;
+    - **Background**, as today.
+  - A size that matches no preset shows "Custom" (old 800² projects do). The value goes through the existing `'artboard'` action (`document.ts:148`).
+  - **Label:**
+    - placed outside the edge at the top left: the name, then W × H in tabular numbers;
+    - its max width is half the artboard's screen width minus 16 px, with an ellipsis, so it never reaches the top-centre rotate stem (consistency pass: from 2.10 there is no stem, only rotate zones; the width rule stays);
+    - hidden when the artboard is under 40 screen px wide;
+    - clicking it clears the selection, so the inspector shows the artboard.
+  - **Banner:** an absolute overlay docked to the top of `hostRef`, not a grid row, so the camera never moves.
+- **State page:** `states/artboard-settings`: each preset, Custom, 1×1, 16384×16384, a typed 0 or 99999 (clamped with a message), and a 320 px wide inspector. Extend `states/sketch-viewport` with the label at 1% zoom, a 200-character project name, and a banner with a 3-line error.
+- **Tests:**
+  - unit: preset matching (size → preset or Custom); clamping;
+  - e2e: choosing 4:5 makes the artboard 1080×1350 and an undo reverts it; showing an error banner leaves the artboard's screen rect unchanged (±0 px); clicking the label shows the artboard section;
+  - pixel: the 0.3 goldens are unchanged.
+- **Done when:**
+  - [ ] the toolbar has no size Select;
+  - [ ] the inspector has ≤ 5 artboard rows;
+  - [ ] the banner causes no jump;
+  - [ ] the label never overlaps the stem.
+- **Commit:** `feat: move artboard sizes to the inspector and float the label and error banner`
+
+---
+
+### Preset rules for steps 0.16–0.23 (R §3, 17 §2.2)
+
+Every rebuilt preset meets these rules, and a shared test (`src/lib/presets.browser.test.ts`) checks each:
+- **Palette:** a `palette` param (0.18), with weighted accents so one is rare. The background and ink come from the palette, never `#070707` / `#f5f5f5`.
+- **Margin:** a margin of 6–10% of the short side, as a `margin` param in relative units, so 4:5 and 9:16 keep it.
+- **Line weights:** 2–3 px at 1080 with one heavier accent weight, scaled by `min(w, h)/1080`.
+- **Sliders:** 3–6 named for what you see. The rest go below a `more: true` flag, which the inspector shows after the core rows (the More fold arrives with Phase 1 metadata; until then, the order puts the core rows first).
+- **Seed and repeats:** frame = f(params, seed, t), and the 0.4 harness passes.
+- **First frame:** complete at frame 0, in under 300 ms at 1080² (measured).
+- **Loops:** animated presets declare `loop` seconds, and frame `loop × fps` hashes equal to frame 0.
+- **Metadata:** each catalogue entry gains `category`, `tags` and `shows` ("Shows: …"), plus a one-line `next` ("Try this next: …").
+
+### Step 0.16 — Preset repeat audit and determinism fixes
+- **Goal:** fix every failure in `tests/reports/repeat-baseline.md` (0.4) before anything is rewritten.
+- **Files:** `src/lib/geo-presets.ts:446` (Boids: move `flock` into a step function rebuilt from the seed when params change, then step from frame 0); `src/lib/presets.ts:28` (Flow field) and `:472` (Swarm: `Math.random` in setup is seeded, so check it against the report); plus whatever else the report lists.
+- **Details:**
+  - The worker already seeds `Math.random`, so expect the failures to be module state that survives a settings change, rather than unseeded randomness (AE §4).
+  - Each fix removes its entry from the known-failures list.
+  - Old projects keep their own inline copy of the old code, so the 0.3 goldens are unaffected.
+- **Tests:** the repeat harness, with the known-failures list empty.
+- **Done when:**
+  - [ ] all presets pass all four repeat checks.
+- **Commit:** `fix: make Boids, Flow field and Swarm repeat exactly`
+
+### Step 0.17 — Vendored palette data
+- **Goal:** the palette libraries are in the repo, with their licences.
+- **Files:**
+  - `src/lib/palettes/` (**DN-1**):
+    - `chromotome.json` (~200 palettes), `wada.json` (348 combinations), `riso.json` (inks), each converted by `scripts/vendor-palettes.mjs` to `Palette = {id, name, background, ink, accents[], weights[], source, licence}`;
+    - `index.ts` (lazy `loadLibrary(source)`);
+    - `defaults.ts`: the ~20 palettes the presets name, bundled so the first load stays small;
+    - `LICENSES/` with each MIT text.
+  - `src/lib/licences.json`: chromotome, riso-colors, and the dictionary-of-colour-combinations dataset, with a credit line for Sanzo Wada.
+- **Details:**
+  - **Mapping:**
+    - chromotome: `{colors, stroke, background}` → accents, ink, background, with equal weights except the last colour at 0.4;
+    - Wada: the first colour is the background, the darkest is the ink, the rest are accents;
+    - riso: each ink is a single swatch, used by the riso family and by Generate.
+  - nice-color-palettes and Lospec are **not** bundled (R §4).
+- **Tests:** unit: every palette parses; colours are valid hex; weights sum to > 0; ids are unique; `defaults.ts` ids all exist in the libraries.
+- **Done when:**
+  - [ ] the data and licences are committed;
+  - [ ] the licence check passes.
+- **Commit:** `feat: vendor chromotome, Sanzo Wada and riso palette data`
+
+### Step 0.18 — Palette setting, palette picker, seed dice
+- **Goal:** one `palette` setting that works the same on every preset, plus a dice button with history (R §3.3–3.4).
+- **Files:**
+  - `src/lib/params.ts:5-9`: a new kind `{kind: 'palette'; key; label; value: Palette}`, declared in code as `palette: { palette: 'chromotome/tundra3' }`. `analyzeSketch` resolves the id through `defaults.ts`; an unknown id is a param error at its position. `ParamValue` gains `Palette` (**DN-3**), and `mergeValues` (`:147`) keeps an old value when it is a valid palette.
+  - `sketch.worker.ts:421-509`: no change beyond passing the object (it is structured-clonable). Sketches read `params.palette.background`, `.ink`, `.accents` and `.weights`.
+  - `html-page.ts`: serialise the palette value in the inlined params.
+  - `paramsAt`: palettes are not keyable, so the inspector hides the key mark for this kind.
+  - `src/components/palette-field.tsx` (new), in `inspector.tsx:164-179`, `ParamControl` (`:273`):
+    - a swatch strip button that opens a Popover (0.7);
+    - Tabs: Chromotome, Wada, Riso, Generate;
+    - a virtual-free grid of swatch rows (≤ 400 rows, lazy library load);
+    - Shuffle (random palette from the current tab, seeded by `Date.now`, which is fine because it is an edit, not render state);
+    - Generate: OKLCH analogous, complementary, triad, or one accent, using culori (already a dependency; move it to runtime dependencies, 19 §2).
+  - **Seed dice** (`inspector.tsx:117-120`): the `seed` icon becomes `dices`, with ← → IconButtons stepping through a per-layer seed history of 20 (session only). Each step is an undo entry.
+- **Uses:** culori (MIT, moved to dependencies; licence page).
+- **State page:** `states/palette-field`: every tab; 0 palettes (empty-state text); a 12-colour palette; a palette named with 120 characters; the Generate tab at each scheme; inside a 240 px inspector; the dice history at its start and end.
+- **Tests:**
+  - unit + fast-check: `analyzeSketch` round trip for the palette kind; `mergeValues` keeps valid palettes and drops invalid ones; the Generate schemes always give ≥ 2 distinct colours with contrast ≥ 3:1 between background and ink;
+  - browser: picking a palette changes the param and is one undo step;
+  - e2e: export PNG and HTML after a palette change, and preview equals export.
+- **Done when:**
+  - [ ] the palette kind works end to end;
+  - [ ] the dice and history work;
+  - [ ] the old-project goldens are unchanged.
+- **Commit:** `feat: add a palette setting with picker and shuffle, and seed dice with history`
+
+### Step 0.19 — Catalogue: merges, drops, Library examples shelf
+- **Goal:** the catalogue matches R §6.1 and 19.
+- **Files:** `src/lib/presets.ts:26-562`, `src/lib/geo-presets.ts`, `app.tsx:51-53`.
+- **Details:**
+  - **Merge:** Flow field → Flow lines (as a "Particles" style, 0.20); Voronoi drift → Voronoi stained glass; Sketchy shapes → Pencil study (as a Rough mode); Colour bands + Waves → Joy-division lines (0.23).
+  - **Drop:** Orbits, Dashed rings, OKLCH rings.
+  - **Shelf:** Falling bodies, Swinging chains and Swarm get `shelf: 'library'`.
+  - **Remaining for later:** Boids, Stipple and Noise grid get the palette, margin and 2 px weights only (light touch); Noise grid is replaced in Phase 4.
+  - **New fields:** `Preset` (`presets.ts:13-24`) gains `category`, `tags`, `shows`, `next` and `shelf?`.
+  - **Categories by look:** Flow, Geometry, Growth, Cellular, Particles, Line, Loops.
+  - **The starter document** (`app.tsx:51-53`) switches from Flow field to Flow lines at seed 4127; update the 0.2 tests' expected hashes in the same commit.
+  - Dropped ids stay loadable: old projects have inline code, and nothing looks a preset up by id.
+- **Tests:** unit: no duplicate ids; every preset has a category and 3–6 core params; no shelf item appears in the gallery groups.
+- **Done when:**
+  - [ ] the catalogue matches the tables;
+  - [ ] the goldens are unchanged.
+- **Commit:** `refactor: merge, drop and regroup presets by look with a Library examples shelf`
+
+### Step 0.20 — Preset picker with thumbnails cached in idb-keyval
+- **Goal:** pick by look, with pictures (R §3.7–3.8).
+- **Files:**
+  - `src/features/presets/preset-picker.tsx` (new; **DN-1**), replacing the Presets tab of `src/components/layer-dialogs.tsx` (`:15-21`, `:84`, `:98-108`; Paste stays);
+  - `src/features/presets/thumbnails.ts` (new);
+  - `package.json`: `idb-keyval` (Apache-2.0, licence page with NOTICE).
+- **Details:**
+  - **Layout:** a grid of 160 px cards in category sections, with a search field matching name, tags and "shows". The Library examples shelf is a final collapsed section with a "Library example" label.
+  - **Card:** the thumbnail, the name, and a "Shows:" caption. Enter or a double click adds the preset; a dice button on hover adds it with a random seed.
+  - **Thumbnails** (**DN-8**):
+    - `renderThumbnail(preset)` is injected from `app.tsx` (it uses `renderFrames` at 256 px and density 1, frame 0, default seed), then `convertToBlob({type: 'image/webp'})`;
+    - cached in idb-keyval under `thumb:${id}:${hash(code)}`, so editing a preset's code invalidates it;
+    - at most 2 renders at once, requested in `requestIdleCallback` order of visibility, with a skeleton until ready;
+    - object URLs are revoked on unmount.
+- **State page:** `states/preset-picker`: thumbnails loading, loaded and failed (shows the name only); 0 search results; a 120-character name; 200 presets; a 320×200 dialog; keyboard focus on a card.
+- **Tests:**
+  - browser: the cache hits on a second open (no render); a code change misses;
+  - e2e: searching "flow" shows Flow lines; Enter adds the layer;
+  - perf: the picker opens in ≤ 150 ms with a warm cache; a cold cache never blocks input (no LoAF > 50 ms).
+- **Done when:**
+  - [ ] the picker is grouped by look with thumbnails;
+  - [ ] the cache works;
+  - [ ] the leak test still passes.
+- **Commit:** `feat: show presets by look with cached thumbnails`
+
+### Step 0.21 — Rebuild five geometry presets
+- **Goal:** five of the "Now" presets (17 §2.4) rebuilt to the rules, as `geo` Canvas 2D sketches.
+- **Files:** `src/lib/geo-presets.ts` (`:50`, `:316`, `:261`, `:97`, `:158`), with Voronoi drift's relaxation folded in from `presets.ts:238`.
+- **Details:**
+
+  | Preset (catalogue #) | Design intent (R) | Core sliders | Default palette | A/S |
+  |---|---|---|---|---|
+  | **Flow lines** (15) | Jobard–Lefer evenly spaced streamlines; colour by angle, weight by length; complete at frame 0 (the reveal becomes an optional "Draw on" toggle); a "Particles" style from Flow field draws trails statelessly, by integrating N seeded particles for L steps each frame | Calm ↔ Chaos, Spacing, Length, Weight, Style | chromotome warm | S (draw-on optional) |
+  | **Contour map** (23) | Marching squares with filled bands from the palette; every 5th line heavier (index contours) | Levels, Scale, Fill on/off, Weight | Wada muted | S, with a looping drift where `loop` = 8 s (noise on a circle) |
+  | **Recursive grid** (53) | Subdivision with weighted split ratios; palette fills with one rare accent; Mondrian and Bauhaus styles | Depth, Split bias, Gutter, Style | Bauhaus primaries (our own) | S |
+  | **Voronoi stained glass** (57+58) | Relaxed cells (Lloyd steps precomputed, so frame 0 is complete), inset, rounded, palette-filled, thick "lead" lines, a few highlighted cells | Cells, Relax, Inset, Lead width | chromotome jewel | S |
+  | **Offset rings** (108) | Seeded, composed blob placement (rule of thirds); union and inward offsets; dashes on alternate rings | Blobs, Rings, Spacing, Dash | riso 2-ink | S, with loop 6 s on the dash phase |
+
+- **Tests:** the shared preset test; a unit test of Flow lines' even spacing (no two streamlines closer than 0.5 × spacing); pixel: each frame 0 vs its stored new golden in `tests/fixtures/presets/`.
+- **Done when:**
+  - [ ] all five pass the preset rules and have new goldens.
+- **Commits:** one per preset, e.g. `feat: rebuild Flow lines with palette, margin and a complete first frame`, then the same for Contour map, Recursive grid, Voronoi stained glass and Offset rings.
+
+### Step 0.22 — Rebuild L-system plants, Life & friends, Pencil study (plus light touches)
+- **Goal:** the remaining three kept "Now" presets, plus palette and margins on Boids, Stipple and Noise grid.
+- **Files:** `geo-presets.ts:211`, `:524`, `:446`, `:11`; `presets.ts:383` (with the Sketchy shapes code from `geo-presets.ts:394`), `:434`.
+- **Details:**
+
+  | Preset | Design intent | Core sliders | Palette | A/S |
+  |---|---|---|---|---|
+  | **L-system plants** (41) | Named species (Bush, Fern, Weed, Seaweed) as a select, not 0/1/2; a ground line; seeded variation; wind sway as a periodic angle offset | Species, Depth, Angle, Wind | Wada greens | A, loop 6 s |
+  | **Life & friends** (111) | Rules Life, HighLife, Brian's Brain, Day & Night; colour by cell age; a seeded soup that is warmed up for N steps before frame 0, then wraps on a torus; the state at frame f is computed by stepping from the seed (the repeat harness proves seek = play) | Rule, Density, Speed, Cell | chromotome | A |
+  | **Pencil study** (103 merged) | A composed still life (three objects on a table line, rule of thirds) in place of random shapes; a Rough mode from Sketchy shapes; paper from the palette background | Pencil, Hatch, Roughness, Objects | Wada paper and ink | S |
+
+  - **Light touch:** Boids (colour by heading), Stipple and Noise grid get palette, margin and weights only.
+  - **Speed:** Life's warm-up must keep frame 0 under 300 ms at 1080²; cap the grid at 270×270 cells.
+- **Tests:** the shared test; a unit test that the Life rules match their known oscillators (blinker period 2 under Life); a seek-vs-play test for Life at frames 0, 100 and 500.
+- **Done when:**
+  - [ ] all six meet the rules (the three light ones only palette, margin, weight and repeat).
+- **Commits:** `feat: rebuild L-system plants with named species and a looping sway`, `feat: rebuild Life & friends with rule families and colour by age`, `feat: rebuild Pencil study as a composed still life with a rough mode`, `feat: add palettes and margins to Boids, Stipple and Noise grid`
+
+### Step 0.23 — New presets: Attractor dust, Joy-division lines
+- **Goal:** the two new "Now" presets.
+- **Files:** `geo-presets.ts` (or `presets.ts` if p5 suits better), two new entries.
+- **Details:**
+
+  | Preset | Design intent | Core sliders | Palette | A/S |
+  |---|---|---|---|---|
+  | **Attractor dust** (31) | Clifford / De Jong attractor; up to 1M points accumulated into a density buffer (Float32Array) and tone-mapped with log density into a palette gradient, which is complete at frame 0; a slow loop that oscillates a and b on a circle | Attractor (Clifford/De Jong), a, b, Points, Glow | chromotome dark | S, with loop 10 s |
+  | **Joy-division lines** (19, merging Colour bands and Waves) | Stacked horizontal lines with central noise peaks; each line fills with the background to hide the lines behind it; the palette picks the background and line colour, with a "Bands" style filling between lines with palette colours (the Colour bands look) | Lines, Peak, Calm ↔ Chaos, Style | ink on paper | A, loop 8 s (noise on a circle) |
+
+  - **Attractor speed:** 1M points must hold the first-frame budget. Measure it; if it is over 300 ms, render progressively from frame 0 at 250k points and refine while paused.
+- **Tests:** the shared test; the Attractor's first-frame perf assertion.
+- **Done when:**
+  - [ ] both presets meet the rules;
+  - [ ] the 10 "Now" presets are all in the picker.
+- **Commits:** `feat: add the Attractor dust preset`, `feat: add the Joy-division lines preset`
+
+---
+
+### Step 0.24 — GIF with one palette for all frames
+- **Goal:** no colour flicker in GIFs (Y §5).
+- **Files:** `src/features/export/encode.ts:150-163`; `export-dialog.tsx:366` (the note's wording).
+- **Details** (**DN-2**):
+  - **The choice:** a **sample pre-pass**.
+    1. Render k = min(16, total) evenly strided frames through the same `renderFrames` with a sparse `frames` list (it accepts any ascending list, `render-types.ts:38`). Take every 4th pixel of each, and build one `quantize(sample, 256)` palette.
+    2. The main pass then streams all frames through `applyPalette(data, palette)`, and writes `palette` only on the first `writeFrame` (later frames get no `palette` option, so they use the global table).
+  - **Why not buffer:** 200 frames at 1080² are about 930 MB of RGBA.
+  - **Why not a full second render:** it doubles the export time. The pre-pass costs about k/total extra.
+  - **It relies on 0.4/0.16 determinism:** a sparse render must equal the same frame in sequence, which the repeat harness proves. Accumulating sketches still simulate from frame 0, so the pre-pass costs up to one extra run to the last sample; this is shown as progress "Choosing colours…".
+  - **Dithering** stays as it is (ours).
+  - **The note** changes from "256 colours per frame" to "One palette of 256 colours for the whole GIF".
+- **Tests:**
+  - browser: decode the GIF with `ImageDecoder`, giving frame 0 with a global colour table and later frames with no local table (parse the bytes: the local colour table flag is 0);
+  - the palette of an evenly lit looping fixture is constant, and frame-to-frame ΔE of a static region is 0;
+  - the 0.2 GIF preview-equals-export PSNR still holds;
+  - perf: the GIF export time is ≤ 1.15× the old path on M.
+- **Done when:**
+  - [ ] no local colour tables after frame 0;
+  - [ ] no flicker on the fixture;
+  - [ ] the note is updated.
+- **Commit:** `fix: use one colour palette for every GIF frame`
+
+### Step 0.25 — Heavy panels load when opened, with idle prefetch; font preload
+- **Goal:** CodeMirror, xyflow, the export pipeline and the timeline leave the first download (AC §6).
+- **Files:**
+  - `app.tsx`: `React.lazy` for `CodePanel` (`:10`), `NodeCodePanel` (`:12`), `NodeEditor` (`:24`), `Timeline` (`:18`) and `ExportDialog` (`:33`). `ExportDialog` mounts only after its first open, then stays mounted (`:518-528`). `renderFrames` and `renderSvg` (`:31-32`) are reached through the lazy export module and the thumbnail injector.
+  - `src/lib/idle.ts`: `whenIdle(fn)` (`requestIdleCallback`, or `setTimeout` 1 s).
+  - `vite.config.ts`:
+    - a small `transformIndexHtml` plugin that injects `<link rel="preload" as="font" type="font/woff2" crossorigin>` for the emitted `InterVariable` asset only;
+    - `build.rolldownOptions.output.advancedChunks.groups = [{ name: 'vendor-react', test: /react|react-dom|@base-ui/ }]`. Confirm the exact option name in Vite 8.4's docs before writing it (AE §6).
+  - The italic (`base.css:5-18`) is already fetched on first use by `.tok-str`. Verify it in the network panel and record it; no change is expected.
+- **Details:**
+  - **Prefetch:** after the first frame, `whenIdle` imports, in order: ExportDialog, Timeline, CodePanel, NodeEditor. Hovering a bottom tab or the Export button prefetches at once.
+  - **Suspense fallbacks:** the panel's own Skeleton (DESIGN §6.20), so there is no layout jump.
+- **State page:** none new. Break-ui: open each lazy panel at 4× CPU slow-down on a cold cache; the Skeleton shows, then the panel, with no jump.
+- **Tests:**
+  - e2e: the network log at startup has no CodeMirror, xyflow or mediabunny chunk; after 3 s idle, they are fetched;
+  - perf: opening a panel after the first load ≤ 150 ms; cold start ≤ 1.5 s;
+  - the leak test still passes.
+- **Done when:**
+  - [ ] the panels are lazy;
+  - [ ] the prefetch works;
+  - [ ] the preload is in `dist/index.html`.
+- **Commit:** `perf: load code, nodes, timeline and export panels on demand with idle prefetch`
+
+### Step 0.26 — First-load budget check
+- **Goal:** first-load JS ≤ 250 KB gzip, enforced by `npm run check`, or a recorded and agreed exception.
+- **Files:**
+  - `scripts/check-bundle.mjs`: reads `dist/.vite/manifest.json` (set `build.manifest: true`), walks the entry chunk plus its static imports, and gzips each (level 9), failing if the sum is over budget;
+  - `perf/bundle-budget.json` (`{ "firstLoadGzipKB": 250 }`);
+  - `package.json`: `"check:bundle": "vite build && node scripts/check-bundle.mjs"`, which runs in `gate` (a build in every `check` would be slow, **DN-5**).
+- **Details** (**DN-6**): if the measured size is over 250 KB, then in order:
+  1. **Record** the breakdown from the visualizer (React, Pixi, Base UI, our code).
+  2. **Try a lazy Pixi:** render the shell and panels first, import `pixi.js` in the viewport's effect, and show the existing booting state (`sketch-viewport.tsx:342-374`). Keep it only if cold start to first edit stays ≤ 1.5 s.
+  3. If it is still over, **stop and ask you**: present the numbers and propose a budget of measured + 10% as the Phase 0 figure, written into 19 §3.3 and `bundle-budget.json`, with a Phase 1 revisit (the viewport may move into a worker with the three-layer display). This is never silently raised.
+- **Tests:** the script itself; a unit test with a fixture manifest.
+- **Done when:**
+  - [ ] the check passes against 250 KB, or against a budget you approved, recorded in the phase report.
+- **Commit:** `perf: check the first-load size against its budget`
+
+---
+
+## Phase 0 gate checklist
+
+Run `npm run gate` on a clean clone, then the manual items.
+
+**README §3:**
+- [ ] 1. Every step's tests pass, and `npm run check` (check:ds + typecheck + lint + `npm test`) is green.
+- [ ] 2. Preview equals export for PNG, video, GIF, SVG and the web page (0.2) on SwiftShader, with 0 skipped.
+- [ ] 3. Old projects render pixel-identical against the 0.3 goldens, and `approved-differences.json` is empty or every entry is approved by you.
+- [ ] 4. Speed (19 §3.3), for what Phase 0 touched, with no regression over 20% against `perf/baselines.json`:
+  - pan and zoom main thread ≤ 8 ms per frame;
+  - no task > 50 ms;
+  - panel open ≤ 150 ms;
+  - cold start ≤ 1.5 s;
+  - first-load ≤ 250 KB gzip (or the approved figure);
+  - open project ≤ 1 s;
+  - autosave ≤ 5 ms;
+  - PNG 4K ≤ 3 s;
+  - heap ≤ +10% after 10 open/close cycles;
+  - WebGL contexts ≤ 4, or a recorded breach.
+
+  The GPU-bound rows are run locally at DPR 1.25.
+- [ ] 5. Complexity: a fresh start with nothing selected shows 4 regions (toolbar, layers, canvas, inspector); the artboard section ≤ 5 rows; preset core sliders ≤ 6.
+- [ ] 6. Break-ui on the whole app:
+  - 1×1 and 16384² artboards;
+  - 50 layers, and a layer 100,000 px away (fixture L);
+  - DPR 3;
+  - a 320×200 viewport;
+  - 200-character names;
+  - an empty document;
+  - 8 snapshots;
+  - the picker with every thumbnail failed.
+- [ ] 7. The phase report is appended below: what was built, deviations (DN-1 placement, any budget exception), the measured budgets table, and known issues.
+- [ ] 8. Your hands-on sign-off, then the final commit; push only if asked.
+
+**Canvas rules (X §4):**
+- [ ] V1: 60 fps pan and zoom, 4 layers at 3840×2160, DPR 2, with no React commit (0.8);
+- [ ] V2: ≤ 0.5 px drift over 20 steps (0.8);
+- [ ] V6: moiré energy ≤ 10% of the baseline (0.10);
+- [ ] V7: backbuffer matches the new DPR within 1 frame (0.10);
+- [ ] V8: Space tap and hold never conflict (0.9);
+- [ ] V9: camera not in undo, and restored on reload (0.8);
+- [ ] V12: Present has zero UI pixels, and Esc restores exactly (0.13).
+
+**Presets:**
+- [ ] the 10 "Now" presets exist, and each has a palette, the seed dice, a 6–10% margin, 2–3 px weights, a complete frame 0 in under 300 ms, and exact repeats (0.4 harness, known-failures empty);
+- [ ] the animated ones loop exactly;
+- [ ] the merges, drops and shelf match 19;
+- [ ] the picker is grouped by look with cached thumbnails;
+- [ ] the GIF has a single global palette (0.24);
+- [ ] every existing export has a passing test;
+- [ ] the licence page lists every shipped package, vendored library, font and palette dataset.
+
+---
+
+## Risks and fallbacks
+
+| Risk | Sign | Fallback |
+|---|---|---|
+| vitest or `@vitest/browser` doesn't support Vite 8.4 or TS 7 | install peer warnings; type errors | Pin the newest compatible version; a separate `tsconfig.test.json`; if browser mode fails, run the browser suites as Playwright specs (same assertions) |
+| SwiftShader renders Pixi or p5 WEBGL differently from a GPU | goldens differ locally against CI | Goldens are always made and compared on SwiftShader; local GPU runs use tolerances in perf only |
+| d3-zoom defaults fight the custom wheel and Space rules | double pans; zoom on plain wheel | The filter rejects every wheel event, and all wheel input is ours; d3 keeps only drag, touch and transform maths. Last resort: our own drag-pan, keeping only d3's `ZoomTransform` |
+| Handles re-render through React during gestures (breaking V1) | the commit counter rises during a pan | The CSS transform set by ref (0.8); if they still re-render, hide the handles during the gesture and show them on end (Phase 1 replaces them anyway) |
+| Pixi v8.23 mipmap API or upload cost | errors; upload > 2 ms | Mipmaps only when paused; at worst, a pre-scaled bitmap at `k < 0.5` through `createImageBitmap(resizeWidth)` |
+| Fullscreen popups invisible (portals to body) | the View menu doesn't show in Present | The portal container context (0.7); Present hides menus anyway |
+| F5, Ctrl+= or Ctrl+\ not capturable in some browsers | reload or browser zoom | `preventDefault` works in Chromium (the target); also offer Compare and zoom items in the View menu |
+| Determinism failures beyond Boids and Flow field | the 0.4 report | Fix each in 0.16 before its rewrite; a preset that cannot be made exact moves to the shelf with a "doesn't repeat exactly" tag |
+| Attractor or Life misses 300 ms | first-frame perf assertion | Fewer points or cells by default, with progressive refinement while paused |
+| The GIF pre-pass is slow for accumulating sketches | export time > 1.15× | Fall back to buffering indexed frames when `total × w × h ≤ 256 MB`; otherwise accept the pre-pass and record it |
+| The 250 KB budget fails because of Pixi | check-bundle | The DN-6 sequence: record, lazy Pixi, then ask you; never raised silently |
+| The WebGL context count goes over 4 with several Pixi layers | contexts.spec | Recorded as a Phase 1 item (the fixed worker jobs in 19 §3.1); no Phase 0 fix |
+| Palette data inflates the first load | check-bundle | Only `defaults.ts` is static; the libraries are dynamic imports |
+| The layer rules force different folders from README §4 | lint errors | DN-1, with README §4 updated in the same commit as 0.5 and 0.8 |
+| Your existing saved layout keeps the bottom panel open | not a bug | Your choice wins; the fresh-profile test covers the default |
+
+---
+
+## Phase report
+
+*(Appended at the gate: built, deviations, measured budgets, known issues.)*
