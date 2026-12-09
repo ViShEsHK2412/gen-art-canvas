@@ -3,7 +3,7 @@ import { setKey, valueAt, type Ease, type Track } from './animation';
 import { analyzeSketch, clampNumber, mergeValues, type CodeProblem, type ParamSpec, type ParamValue, type ParamValues } from './params';
 import { normalizeLibraries } from './libraries';
 import type { P5Major, Preset, Runtime } from './presets';
-import { isNodeLayer, NODES } from '@/nodes/node-layer';
+import { exposedTarget, exposureOf, graphOf, isNodeLayer, nodeLayerCode, NODES } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 
 export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply' | 'overlay' | 'difference' | 'lighten' | 'darken';
@@ -228,7 +228,8 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
       return action.state;
     case 'resetParams': {
       // Back to the code's defaults: set values and keyframes both.
-      const next = update(action.id, l => ({ ...l, values: mergeValues(l.params, {}) }));
+      // A node layer keeps its graph: only its exposed parameters go back.
+      const next = update(action.id, l => ({ ...l, values: isNodeLayer(l) ? { ...mergeValues(l.params, {}), graph: l.values.graph ?? '' } : mergeValues(l.params, {}) }));
       return { ...next, tracks: next.tracks.filter(t => t.layerId !== action.id) };
     }
     case 'draft':
@@ -246,14 +247,28 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
     }
     case 'restart':
       return update(action.id, l => ({ ...l, run: l.run + 1 }));
-    case 'graph':
-      return update(action.id, l => {
+    case 'graph': {
+      const next = update(action.id, l => {
         if (!isNodeLayer(l)) return l;
-        const graph = JSON.stringify(action.graph);
+        // An exposed input whose node or input is gone stops being a parameter.
+        const exposed = action.graph.exposed?.filter(x => exposedTarget(action.graph, x));
+        const g: GraphDef = exposed?.length ? { ...action.graph, exposed } : { nodes: action.graph.nodes, edges: action.graph.edges };
+        const graph = JSON.stringify(g);
         if (graph === l.values.graph) return l;
-        const need = NODES.librariesOf(action.graph).filter(id => !l.libraries.includes(id));
-        return { ...l, values: { ...l.values, graph }, libraries: need.length ? normalizeLibraries([...l.libraries, ...need]) : l.libraries };
+        const need = NODES.librariesOf(g).filter(id => !l.libraries.includes(id));
+        const libraries = need.length ? normalizeLibraries([...l.libraries, ...need]) : l.libraries;
+        if (exposureOf(g) === exposureOf(graphOf(l))) return { ...l, values: { ...l.values, graph }, libraries };
+        // The exposed inputs changed: the layer's code declares them as parameters, so write it again.
+        const code = nodeLayerCode(g);
+        const a = analyzeSketch(code);
+        if (!a.ok) return l;
+        return { ...l, code, draft: code, runnable: a.runnable, params: a.params, values: { ...mergeValues(a.params, l.values), graph }, problem: null, libraries };
       });
+      const layer = next.layers.find(l => l.id === action.id);
+      if (layer === state.layers.find(l => l.id === action.id)) return state;
+      const keep = new Set(layer?.params.map(p => p.key));
+      return { ...next, tracks: next.tracks.filter(t => t.layerId !== action.id || keep.has(t.param)) };
+    }
     case 'artboard':
       return { ...state, artboard: action.size };
   }

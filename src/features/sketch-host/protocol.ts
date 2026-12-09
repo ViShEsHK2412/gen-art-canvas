@@ -1,4 +1,4 @@
-import type { NodeInfo } from '@/nodes/nodes';
+import type { NodeInfo, NodeReport } from '@/nodes/nodes';
 import type { ParamValues } from '@/lib/params';
 import type { Runtime } from '@/lib/presets';
 import type { SketchPhase } from '@/lib/sketch-types';
@@ -106,12 +106,13 @@ export interface SvgMessage {
   truncated: boolean;
 }
 
-export type { NodeInfo };
+export type { NodeInfo, NodeReport };
 
 /** A node layer's results changed. */
 export interface NodesMessage {
   type: 'nodes';
   info: NodeInfo;
+  report: NodeReport;
 }
 
 export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage | SvgMessage | NodesMessage;

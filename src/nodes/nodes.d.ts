@@ -44,6 +44,14 @@ export interface GraphNode {
   x: number;
   y: number;
   values: Record<string, number | string | boolean>;
+  /** The group node this node sits in; absent at the top level. */
+  group?: string;
+  /** A group node's name. */
+  label?: string;
+  /** Passes its input straight through instead of running. */
+  bypass?: boolean;
+  /** Shows a thumbnail of its result inside the node. */
+  preview?: boolean;
 }
 
 export interface GraphEdge {
@@ -54,25 +62,51 @@ export interface GraphEdge {
   toPort: string;
 }
 
+/** A node input shown as a layer parameter (a slider in the inspector, keyframeable). */
+export interface ExposedInput {
+  /** The layer parameter's key: an identifier unique in the layer. */
+  key: string;
+  node: string;
+  input: string;
+  /** The slider's name; defaults to the node and input names. */
+  label?: string;
+}
+
 export interface GraphDef {
   nodes: GraphNode[];
   edges: GraphEdge[];
+  exposed?: ExposedInput[];
 }
 
 export interface RunEnv {
   t: number;
   frame: number;
+  /** The layer's parameter values, for exposed inputs. */
+  params?: Record<string, unknown>;
   width?: number;
   height?: number;
 }
 
 /** What each node produced on the last run, by node id: a count of shapes or points, a number, or an error. */
-export type NodeInfo = Record<string, { count?: number; value?: number; error?: string }>;
+export type NodeInfo = Record<string, { count?: number; value?: number; error?: string; bypassed?: boolean }>;
+
+/** What a run tells the editor besides each node's info. */
+export interface NodeReport {
+  /** Nodes whose result is new this run: the wires out of them light up. */
+  changed: string[];
+  /** The Viewer node showing on the canvas, if one is on. */
+  viewing: string | null;
+  /** New 184 × 72 thumbnails (drawn at 2x) of nodes with their preview on. */
+  previews?: Record<string, ImageBitmap>;
+}
 
 export interface RunResult {
   output: { shapes: Shape[]; background: string; clear: boolean; stroke: string; width: number } | null;
   info: NodeInfo;
   ran: number;
+  changed?: string[];
+  previews?: { id: string; version: number; type: 'shapes' | 'points'; data: unknown[] }[];
+  viewing?: string | null;
 }
 
 export interface Nodes {
@@ -84,6 +118,8 @@ export interface Nodes {
   runner(): { run(graph: GraphDef | string, env: RunEnv): RunResult };
   draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, result: RunResult, width: number, height: number): void;
   report(result: RunResult): void;
+  /** A previewed node's thumbnail, as the editor shows it. */
+  previewOf(preview: NonNullable<RunResult['previews']>[number]): ImageBitmap;
 }
 
 export function createNodes(geo: Geo): Nodes;

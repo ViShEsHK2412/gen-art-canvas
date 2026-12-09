@@ -1,14 +1,15 @@
 import { useId } from 'react';
-import { Button } from '@/design-system/components/button';
+import { Button, IconButton } from '@/design-system/components/button';
 import { Message } from '@/design-system/components/feedback';
 import { ColorField, Switch, TextField } from '@/design-system/components/fields';
 import { NumberField } from '@/design-system/components/number-field';
 import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
-import { defOf, isUnknown, NODES } from '@/nodes/node-layer';
+import { defOf, EXPOSABLE, exposedLabel, exposeKey, isGroup, isUnknown, membersOf, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
 import type { GraphDef, InputDef, NodeInfo } from '@/nodes/nodes';
-import { formatValue, inputLabel } from './node-editor';
+import { formatValue, inputLabel, setFlag } from './node-editor';
+import type { ReactNode } from 'react';
 
 export interface NodePropertiesProps {
   graph: GraphDef;
@@ -22,6 +23,7 @@ export interface NodePropertiesProps {
 export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePropertiesProps) {
   const base = useId();
   const node = nodeId ? graph.nodes.find(n => n.id === nodeId) : undefined;
+  if (node && isGroup(node)) return <GroupProperties graph={graph} groupId={node.id} locked={locked} onGraph={onGraph} />;
   const def = node && defOf(node, graph);
   if (!node || !def) {
     return (
@@ -36,7 +38,11 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePro
     onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? { ...n, values: { ...n.values, [key]: value } } : n)) }, `value:${node.id}:${key}`);
   const edited = Object.keys(own).length > 0;
   const reset = () => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? { ...n, values: {} } : n)) });
-  const remove = () => onGraph({ nodes: graph.nodes.filter(n => n.id !== node.id), edges: graph.edges.filter(e => e.from !== node.id && e.to !== node.id) });
+  const remove = () => onGraph(tidyGroups({ ...graph, nodes: graph.nodes.filter(n => n.id !== node.id), edges: graph.edges.filter(e => e.from !== node.id && e.to !== node.id) }));
+  const exposed = graph.exposed ?? [];
+  const exposureOf = (key: string) => exposed.find(x => x.node === node.id && x.input === key);
+  const expose = (key: string) => onGraph({ ...graph, exposed: [...exposed, { key: exposeKey(graph, node.id, key), node: node.id, input: key }] });
+  const unexpose = (key: string) => onGraph({ ...graph, exposed: exposed.filter(x => !(x.node === node.id && x.input === key)) });
   const sourceOf = (key: string) => {
     const e = graph.edges.find(x => x.to === node.id && x.toPort === key);
     const from = e && graph.nodes.find(n => n.id === e.from);
@@ -62,6 +68,17 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePro
       }
     >
       <p className="text-caption text-fg-tertiary">{def.help}</p>
+      {!isUnknown(def) && def.outputs.length > 0 && (
+        <PropertyRow label="Bypass">
+          <Switch label={`Bypass ${def.label} (B)`} hideLabel checked={!!node.bypass} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'bypass', on) : n)) })} />
+        </PropertyRow>
+      )}
+      {node.bypass && <p className="text-caption text-fg-tertiary">Bypassed: its first {def.outputs[0]?.type === 'number' ? 'number' : 'shapes'} input passes straight through{def.inputs.some(i => i.type === def.outputs[0]?.type) ? '' : ', and as it has none, it gives nothing'}.</p>}
+      {(def.outputs[0]?.type === 'shapes' || def.outputs[0]?.type === 'points') && (
+        <PropertyRow label="Preview">
+          <Switch label={`Show a preview in ${def.label} (P)`} hideLabel checked={!!node.preview} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'preview', on) : n)) })} />
+        </PropertyRow>
+      )}
       {isUnknown(def) && <Message tone="error" title="Unknown node">{def.help}</Message>}
       {result?.error && !isUnknown(def) && (
         <Message tone="error" title={`${def.label} failed`}>
@@ -83,7 +100,30 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePro
               <span className="truncate text-caption text-fg-tertiary">Connect {input.type === 'shapes' ? 'shapes' : 'points'}</span>
             </PropertyRow>
           );
-        return <InputControl key={input.key} id={id} input={input} value={own[input.key] ?? (input.value as number | string | boolean)} disabled={locked} onChange={v => set(input.key, v)} />;
+        const x = exposureOf(input.key);
+        const label = inputLabel(input);
+        const toggle = EXPOSABLE.has(input.type) && (
+          <IconButton
+            size="sm"
+            variant="ghost"
+            icon="sliders"
+            label={x ? `Stop showing ${label.toLowerCase()} as a layer slider` : `Show ${label.toLowerCase()} as a layer slider`}
+            pressed={!!x}
+            disabled={locked}
+            onClick={() => (x ? unexpose(input.key) : expose(input.key))}
+          />
+        );
+        if (x)
+          return (
+            <PropertyRow key={input.key} label={label}>
+              <Trailing end={toggle}>
+                <span className="truncate text-caption text-fg-tertiary" title={`Set by the layer slider ${exposedLabel(graph, x)}`}>
+                  Set by the layer slider {exposedLabel(graph, x)}
+                </span>
+              </Trailing>
+            </PropertyRow>
+          );
+        return <InputControl key={input.key} id={id} input={input} value={own[input.key] ?? (input.value as number | string | boolean)} disabled={locked} onChange={v => set(input.key, v)} end={toggle} />;
       })}
       {result && !result.error && (result.count !== undefined || result.value !== undefined) && (
         <p className="text-caption text-fg-tertiary">
@@ -99,7 +139,40 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph }: NodePro
   );
 }
 
-function InputControl({ id, input, value, disabled, onChange }: { id: string; input: InputDef; value: number | string | boolean; disabled: boolean; onChange: (v: number | string | boolean) => void }) {
+function GroupProperties({ graph, groupId, locked, onGraph }: { graph: GraphDef; groupId: string; locked: boolean; onGraph: NodePropertiesProps['onGraph'] }) {
+  const id = useId();
+  const group = graph.nodes.find(n => n.id === groupId)!;
+  const count = membersOf(graph, groupId).length;
+  const rename = (label: string) => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === groupId ? { ...n, label } : n)) }, `label:${groupId}`);
+  return (
+    <Section title="Group">
+      <p className="text-caption text-fg-tertiary">
+        {count === 1 ? '1 node' : `${count.toLocaleString('en-US')} nodes`} in this frame. Drag the frame to move them together. Ungrouping keeps the nodes.
+      </p>
+      <PropertyRow label="Name" htmlFor={`${id}-name`}>
+        <TextField id={`${id}-name`} label="Name" hideLabel value={group.label ?? ''} placeholder="Group" disabled={locked} onChange={rename} />
+      </PropertyRow>
+      <div>
+        <Button variant="ghost" size="sm" icon="group" disabled={locked} onClick={() => onGraph(ungroup(graph, groupId))}>
+          Ungroup
+        </Button>
+      </div>
+    </Section>
+  );
+}
+
+/** A control with a button after it, like the seed row. */
+function Trailing({ end, children }: { end: ReactNode; children: ReactNode }) {
+  if (!end) return <>{children}</>;
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 flex-1 items-center">{children}</div>
+      {end}
+    </div>
+  );
+}
+
+function InputControl({ id, input, value, disabled, onChange, end }: { id: string; input: InputDef; value: number | string | boolean; disabled: boolean; onChange: (v: number | string | boolean) => void; end: ReactNode }) {
   const label = inputLabel(input);
   switch (input.type) {
     case 'number': {
@@ -108,36 +181,46 @@ function InputControl({ id, input, value, disabled, onChange }: { id: string; in
       const ranged = input.min !== undefined && input.max !== undefined && input.max > input.min;
       return (
         <PropertyRow label={label} htmlFor={id}>
-          {ranged ? (
-            <ParamSlider id={id} label={label} value={v} min={input.min!} max={input.max!} step={step} disabled={disabled} onChange={onChange} />
-          ) : (
-            <NumberField id={id} label={label} letter={[...label][0]?.toUpperCase() ?? '#'} value={v} step={step} min={input.min} max={input.max} disabled={disabled} onChange={onChange} />
-          )}
+          <Trailing end={end}>
+            {ranged ? (
+              <ParamSlider id={id} label={label} value={v} min={input.min!} max={input.max!} step={step} disabled={disabled} onChange={onChange} />
+            ) : (
+              <NumberField id={id} label={label} letter={[...label][0]?.toUpperCase() ?? '#'} value={v} step={step} min={input.min} max={input.max} disabled={disabled} onChange={onChange} />
+            )}
+          </Trailing>
         </PropertyRow>
       );
     }
     case 'bool':
       return (
         <PropertyRow label={label}>
-          <Switch label={label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
+          <Trailing end={end}>
+            <Switch label={label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
+          </Trailing>
         </PropertyRow>
       );
     case 'color':
       return (
         <PropertyRow label={label}>
-          <ColorField label={label} value={String(value)} disabled={disabled} onChange={onChange} />
+          <Trailing end={end}>
+            <ColorField label={label} value={String(value)} disabled={disabled} onChange={onChange} />
+          </Trailing>
         </PropertyRow>
       );
     case 'select':
       return (
         <PropertyRow label={label}>
-          <Select label={label} hideLabel options={(input.options ?? []).map(o => ({ value: o, label: o }))} value={String(value)} disabled={disabled} onChange={onChange} />
+          <Trailing end={end}>
+            <Select label={label} hideLabel options={(input.options ?? []).map(o => ({ value: o, label: o }))} value={String(value)} disabled={disabled} onChange={onChange} />
+          </Trailing>
         </PropertyRow>
       );
     default:
       return (
         <PropertyRow label={label}>
-          <TextField label={label} hideLabel value={String(value)} disabled={disabled} onChange={onChange} />
+          <Trailing end={end}>
+            <TextField label={label} hideLabel value={String(value)} disabled={disabled} onChange={onChange} />
+          </Trailing>
         </PropertyRow>
       );
   }

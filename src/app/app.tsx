@@ -17,9 +17,10 @@ import { Timeline } from '@/components/timeline';
 import { createDocumentStore, emptyDocument, layerFromPreset, randomSeed, useDocument, useHistory, type DocumentState, type DocumentStore } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
-import { FPS, P5_VERSION, useHostPool, useNodeInfo } from '@/features/sketch-host/host-pool';
+import { FPS, P5_VERSION, useHostPool, useNodeView } from '@/features/sketch-host/host-pool';
 import { NodeEditor } from '@/components/node-editor';
 import { NodeProperties } from '@/components/node-properties';
+import { paramsAt } from '@/lib/animation';
 import { graphOf, isNodeLayer, NODE_PRESET } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
@@ -187,7 +188,8 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const graph = useMemo(() => (nodeValue === undefined ? null : graphOf({ values: { graph: nodeValue } })), [nodeValue]);
   const [nodePick, setNodePick] = useState<{ layer: string; node: string | null } | null>(null);
   const selectedNode = nodeLayer && nodePick?.layer === nodeLayer.id && graph?.nodes.some(n => n.id === nodePick.node) ? nodePick.node : null;
-  const nodeInfo = useNodeInfo(pool, nodeLayer?.id ?? null);
+  const nodeView = useNodeView(pool, nodeLayer?.id ?? null);
+  const nodeInfo = nodeView?.info;
   const onGraph = (g: GraphDef, merge?: string) => nodeLayer && dispatch({ type: 'graph', id: nodeLayer.id, graph: g, merge });
   const onSelectNode = (id: string | null) => nodeLayer && setNodePick({ layer: nodeLayer.id, node: id });
   const addNodeLayer = () => {
@@ -301,6 +303,16 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const { sizes } = layout;
   const vars = { '--left': `${sizes.left}px`, '--right': `${sizes.right}px`, '--bottom': `${sizes.bottom}px` } as CSSProperties;
   const frame = transport.frame;
+  // What the exposed inputs are set to at the playhead, keyframes included, for the nodes to show.
+  // Kept as JSON so the node editor redraws when one of them changes, not on every frame of playback.
+  const exposedJson =
+    nodeLayer && graph?.exposed?.length
+      ? (() => {
+          const at = paramsAt(nodeLayer.params, nodeLayer.values, selectedTracks, frame);
+          return JSON.stringify(Object.fromEntries(graph.exposed.map(x => [x.key, at[x.key]])));
+        })()
+      : null;
+  const layerValues = useMemo(() => (exposedJson ? (JSON.parse(exposedJson) as Record<string, unknown>) : undefined), [exposedJson]);
   const trackCount = doc.tracks.length;
   const bottomTabs = useMemo(
     () => (
@@ -413,6 +425,8 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           layerId={nodeLayer?.id ?? null}
           graph={graph ?? { nodes: [], edges: [] }}
           info={nodeInfo}
+          live={nodeView}
+          layerValues={layerValues}
           locked={nodeLayer?.locked ?? false}
           selectedNode={selectedNode}
           onSelectNode={onSelectNode}

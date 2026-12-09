@@ -609,6 +609,12 @@ The CodeMirror 6 theme is built from these tokens. Inter with `ss02`, tabular fi
 - Inputs that take wires (shapes, points, numbers) have a port; the rest (choices, colours, text, switches) are rows in tertiary text with no port, set in the inspector.
 - A node type the app does not know (a newer file) shows as "Unknown node" with an alert icon and the ports its wires use, so it can be seen and deleted.
 - Fit view leaves 32px around the nodes and never zooms past 100%. A new node goes at the centre of the view, or the nearest free spot, and the view pans to it if it lands outside.
+- Previews: P or the inspector's Preview switch puts the 72px strip (drawn at 2x) under the header, the node's shapes or points in fg.primary on the canvas ground, fitted to their own bounds with 6px padding. Dots shrink as points crowd, so a dense field reads as texture. Redrawn at most 10 times a second.
+- Bypass: B or the inspector's Bypass switch; the bypassed state above, and the header's status reads "Bypassed". The inspector says what passes through, or that nothing does.
+- Viewer: a sink in Output. While its On canvas switch is on, the canvas shows its input instead of the Output, its header reads "On canvas", and a notice (eye icon, line.strong boundary) sits at the editor's top left until it is turned off.
+- Lit wires (graph.wire-active): the wires out of every node whose result is new. An edit lights the chain below it for 300 ms; playback keeps Time-driven chains lit. Selection outranks it.
+- Groups are frames behind their nodes: a dashed line.strong boundary on overlay.hover, a 28px name bar (group icon, name, node count that never wraps) and 16px padding. The frame fits its nodes as they move; dragging it moves them all in one undo step. Selected: solid white boundary. Deleting a frame ungroups; its nodes stay. Ctrl+G groups the selection, Ctrl+Shift+G ungroups.
+- An input shown as a layer slider has a sliders mark after its name, and its value is the slider's at the playhead. In the inspector its row says which slider sets it; the sliders button after each settable input turns this on and off (pressed when on). The sliders themselves are in the layer's Parameters section, keyframeable like any parameter, named by the input ("Count") or, when two share a name, by node and input.
 
 ### 6.25 Canvas overlays
 

@@ -355,6 +355,12 @@ export function createNodes(geo) {
       outputs: [],
       run: v => ({ shapes: v.shapes }),
     },
+    {
+      type: 'viewer', label: 'Viewer', category: 'Output', help: 'Shows its shapes on the canvas in place of the Output while it is on, to check one step. Turn it off (or bypass it) before exporting.', sink: true,
+      inputs: [shapesIn(), { key: 'on', type: 'bool', value: true, label: 'On canvas' }],
+      outputs: [],
+      run: v => ({ shapes: v.shapes }),
+    },
   ];
   const BY_TYPE = new Map(TYPES.map(t => [t.type, t]));
 
@@ -391,7 +397,7 @@ export function createNodes(geo) {
    * a node only when its values, an upstream result or (for time nodes) the frame changed.
    */
   function runner() {
-    let source = null, graph = null, incoming = new Map(), sig = new Map(), timeful = new Set(), looped = new Set();
+    let source = null, graph = null, incoming = new Map(), sig = new Map(), timeful = new Set(), looped = new Set(), exposedBy = new Map();
     const cache = new Map(); // id -> { key, out, version }
     let ran = 0;
 
@@ -399,7 +405,9 @@ export function createNodes(geo) {
       graph = g;
       incoming = new Map();
       for (const e of g.edges) incoming.set(`${e.to}:${e.toPort}`, e);
-      sig = new Map(g.nodes.map(n => [n.id, `${n.type}|${JSON.stringify(n.values ?? {})}`]));
+      // Exposed inputs take their value from the layer's parameter of the same key.
+      exposedBy = new Map((g.exposed ?? []).map(x => [`${x.node}:${x.input}`, x.key]));
+      sig = new Map(g.nodes.map(n => [n.id, `${n.type}|${n.bypass ? 'b|' : ''}${JSON.stringify(n.values ?? {})}`]));
       // A node depends on time if it or anything upstream does.
       timeful = new Set();
       const byId = new Map(g.nodes.map(n => [n.id, n]));
@@ -428,10 +436,11 @@ export function createNodes(geo) {
         } catch {
           g = { nodes: [], edges: [] };
         }
-        prepare({ nodes: g.nodes ?? [], edges: g.edges ?? [] });
+        prepare({ nodes: g.nodes ?? [], edges: g.edges ?? [], exposed: g.exposed ?? [] });
       }
       ran = 0;
       const info = {};
+      const changed = new Set(); // nodes whose result is new this run: their wires light up
       const byId = new Map(graph.nodes.map(n => [n.id, n]));
       const visiting = new Set();
 
@@ -457,8 +466,15 @@ export function createNodes(geo) {
             values[input.key] = v === undefined ? input.value : v;
             parts.push(`${e.from}@${up.version}`);
           } else {
-            const own = node.values?.[input.key];
-            values[input.key] = own === undefined ? input.value : own;
+            const param = exposedBy.get(`${id}:${input.key}`);
+            const fromLayer = param !== undefined ? env.params?.[param] : undefined;
+            if (fromLayer !== undefined) {
+              values[input.key] = fromLayer;
+              parts.push(`${input.key}=${JSON.stringify(fromLayer)}`);
+            } else {
+              const own = node.values?.[input.key];
+              values[input.key] = own === undefined ? input.value : own;
+            }
           }
         }
         visiting.delete(id);
@@ -471,27 +487,53 @@ export function createNodes(geo) {
         }
         let out;
         try {
-          out = def.run(values, env) ?? {};
+          // A bypassed node passes its first input of each output's type straight through.
+          out = node.bypass ? passThrough(def, values) : (def.run(values, env) ?? {});
           const n = out.shapes?.length ?? out.points?.length;
           info[id] = n === undefined ? { value: typeof out.value === 'number' ? out.value : undefined } : { count: n };
+          if (node.bypass) info[id].bypassed = true;
         } catch (err) {
           out = Object.fromEntries(def.outputs.map(o => [o.key, o.type === 'number' ? 0 : []]));
           info[id] = { error: err instanceof Error ? err.message : String(err) };
         }
         ran++;
+        changed.add(id);
         const entry = { key, out, version: (hit?.version ?? 0) + 1, info: info[id] };
         cache.set(id, entry);
         return entry;
       }
 
       const sink = graph.nodes.find(n => n.type === 'output');
-      if (!sink) return { output: null, info, ran };
-      const result = evalNode(sink.id);
-      const n = byId.get(sink.id);
-      const v = id => n.values?.[id] ?? BY_TYPE.get('output').inputs.find(i => i.key === id).value;
-      return { output: { shapes: result.out.shapes ?? [], background: v('background'), clear: v('clear'), stroke: v('stroke'), width: v('width') }, info, ran };
+      // A Viewer that is on (and not bypassed) takes the Output's place on the canvas.
+      const viewer = graph.nodes.find(n => n.type === 'viewer' && !n.bypass && (n.values?.on ?? true) !== false);
+      const result = sink ? evalNode(sink.id) : null;
+      const shown = viewer ? evalNode(viewer.id) : result;
+      // Nodes with their preview on run too, wherever they are, so their thumbnails stay current.
+      const previews = [];
+      for (const n of graph.nodes) {
+        if (!n.preview) continue;
+        const d = BY_TYPE.get(n.type);
+        const port = d?.outputs[0];
+        if (!port || (port.type !== 'shapes' && port.type !== 'points')) continue;
+        const e = evalNode(n.id);
+        previews.push({ id: n.id, version: e.version, type: port.type, data: e.out[port.key] ?? [] });
+      }
+      if (!shown) return { output: null, info, ran, changed: [...changed], previews, viewing: null };
+      const n = sink ? byId.get(sink.id) : null;
+      const v = id => n?.values?.[id] ?? BY_TYPE.get('output').inputs.find(i => i.key === id).value;
+      return { output: { shapes: shown.out.shapes ?? [], background: v('background'), clear: v('clear'), stroke: v('stroke'), width: v('width') }, info, ran, changed: [...changed], previews, viewing: viewer ? viewer.id : null };
     }
     return { run };
+  }
+
+  /** A bypassed node's outputs: its first input of the same type, or nothing. */
+  function passThrough(def, values) {
+    const out = {};
+    for (const o of def.outputs) {
+      const from = def.inputs.find(i => i.type === o.type);
+      out[o.key] = from ? values[from.key] : o.type === 'number' ? 0 : [];
+    }
+    return out;
   }
 
   // ---- drawing ----------------------------------------------------------------------------------
@@ -532,16 +574,73 @@ export function createNodes(geo) {
     }
   }
 
-  let lastReport = '';
-  /** Sends node results to the editor when they change (a no-op outside the app). */
+  // ---- reporting to the editor ------------------------------------------------------------------
+  const PREVIEW_W = 368, PREVIEW_H = 144; // 184 × 72 at 2x
+  const PREVIEW_MS = 100; // a preview that changes every frame redraws at most 10 times a second
+  let lastReport = '', lastSent = 0;
+  const previewAt = new Map(); // id -> { version, at }
+
+  /** A node's result drawn small: fitted to its own bounds, so a tiny shape still reads. */
+  function previewOf(p) {
+    const c = new OffscreenCanvas(PREVIEW_W, PREVIEW_H);
+    const ctx = c.getContext('2d');
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const paths = p.type === 'points' ? [p.data] : p.data.map(s => s.path);
+    for (const path of paths) for (const q of path) {
+      if (q[0] < x0) x0 = q[0];
+      if (q[0] > x1) x1 = q[0];
+      if (q[1] < y0) y0 = q[1];
+      if (q[1] > y1) y1 = q[1];
+    }
+    if (x0 <= x1) {
+      const pad = 12, w = Math.max(x1 - x0, 1), h = Math.max(y1 - y0, 1);
+      const k = Math.min((PREVIEW_W - pad * 2) / w, (PREVIEW_H - pad * 2) / h);
+      ctx.translate(PREVIEW_W / 2, PREVIEW_H / 2);
+      ctx.scale(k, k);
+      ctx.translate(-(x0 + x1) / 2, -(y0 + y1) / 2);
+      ctx.fillStyle = ctx.strokeStyle = '#f5f5f5';
+      ctx.lineWidth = 1.5 / k;
+      ctx.lineJoin = ctx.lineCap = 'round';
+      ctx.beginPath();
+      if (p.type === 'points') {
+        // Dots shrink as points crowd, so a dense field reads as texture, not a solid block.
+        const shown = p.data.length > 20000 ? p.data.filter((_, i) => i % Math.ceil(p.data.length / 20000) === 0) : p.data;
+        const r = Math.max(0.5, Math.min(1.5, 1.5 * Math.sqrt(400 / Math.max(1, shown.length)))) / k;
+        for (const q of shown) ctx.rect(q[0] - r, q[1] - r, r * 2, r * 2);
+        ctx.fill();
+      } else {
+        for (const s of p.data) if (s.path.length) geo.trace(ctx, s.path, s.closed);
+        ctx.stroke();
+      }
+    }
+    return c.transferToImageBitmap();
+  }
+
+  /**
+   * Sends node results to the editor (a no-op outside the app): counts, values and errors when they
+   * change, the nodes that ran (their wires light up; resent while that goes on so it stays lit) and
+   * new previews.
+   */
   function report(result) {
     const send = globalThis.__reportNodes;
     if (typeof send !== 'function') return;
-    const s = JSON.stringify(result.info);
-    if (s === lastReport) return;
+    const now = Date.now();
+    const previews = {};
+    let any = false;
+    for (const p of result.previews ?? []) {
+      const last = previewAt.get(p.id);
+      if (last && (last.version === p.version || now - last.at < PREVIEW_MS)) continue;
+      previewAt.set(p.id, { version: p.version, at: now });
+      previews[p.id] = previewOf(p);
+      any = true;
+    }
+    const changed = result.changed ?? [];
+    const s = JSON.stringify([result.info, changed, result.viewing ?? null]);
+    if (!any && s === lastReport && !(changed.length && now - lastSent > 150)) return;
     lastReport = s;
-    send(result.info);
+    lastSent = now;
+    send(result.info, { changed, viewing: result.viewing ?? null, previews: any ? previews : undefined });
   }
 
-  return { TYPES, BY_TYPE, fits, wouldCycle, librariesOf, runner, draw, report };
+  return { TYPES, BY_TYPE, fits, wouldCycle, librariesOf, runner, draw, report, previewOf };
 }
