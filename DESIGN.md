@@ -709,7 +709,7 @@ Target: WCAG 2.2 AA for all chrome. Checklist each component must pass before it
 
 ## 10. Building components in code
 
-The app is React + TypeScript + Vite with Tailwind v4 and Radix-based (shadcn-style, copied in and owned) primitives, per the research. These rules follow outtrue's model, so its lint rules can enforce them from the first React commit.
+The app is React + TypeScript + Vite with Tailwind v4 and **Base UI** headless primitives styled only with our design tokens (the user's decision, 2026-12-09). These rules follow outtrue's model, so its lint rules can enforce them from the first React commit.
 
 **Folder and layers.** Primitives live in `src/design-system/components/`, with `src/design-system/INDEX.md` listing every one. Imports go one way only: `design-system` ← `lib` (shared types) ← `components` (app-level compositions such as Inspector, LayerTree) ← `features` (timeline, graph, code, canvas) ← `app`. A feature never imports from another feature; shared parts move down a layer. Primitives are imported from their own file (`@/design-system/components/button`), never through a barrel: outtrue can only recognise a primitive, and so check its `className`, through its real path.
 
@@ -726,7 +726,7 @@ The app is React + TypeScript + Vite with Tailwind v4 and Radix-based (shadcn-st
 | No reaching into a primitive | no `[&_svg]:size-4` at a call site |
 | Icon-only buttons require a label | `<IconButton icon="seed" label="New seed" />`; `label` is a required prop |
 | Composition is complete | `Dialog` requires `Dialog.Title`; `Field` requires `Field.Label`; `Menu` requires `Menu.Trigger` and `Menu.Content` |
-| Third-party UI is wrapped | Radix, CodeMirror, @xyflow/react, dockview and Tweakpane are imported only inside `src/design-system` |
+| Third-party UI is wrapped | Base UI, CodeMirror, @xyflow/react, dockview and Tweakpane are imported only inside `src/design-system` |
 | No raw values or inline styles | no `mt-[13px]`, `#fff`, `style={{ padding: 12 }}`; dynamic geometry (a slider's fill, a node's position) goes through a CSS variable such as `style={{ '--value': v }}` |
 | No `!important` | fix the cascade instead |
 | Primitives are named by function | `ParamSlider`, not `InspectorSliderLarge` |
