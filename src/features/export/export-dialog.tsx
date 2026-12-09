@@ -216,7 +216,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
       const result = await runExport(
         render,
         doc,
-        { format, width: out.width, height: out.height, density: scaleNow >= 2 ? scaleNow : 1, background: transparent ? 'transparent' : 'black', from: format === 'png' ? frame : from, to, fps: rate, quality },
+        { format, width: out.width, height: out.height, artboard, density: scaleNow >= 2 ? scaleNow : 1, background: transparent ? 'transparent' : 'black', from: format === 'png' ? frame : from, to, fps: rate, quality },
         dest,
         ctrl.signal,
         p => {

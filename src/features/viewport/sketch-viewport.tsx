@@ -1,11 +1,12 @@
 import 'pixi.js/advanced-blend-modes';
-import { Application, Container, Graphics, ImageSource, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, ImageSource, Matrix, Sprite, Texture } from 'pixi.js';
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
 import type { BlendMode } from '@/lib/document';
 import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
+import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 
 export interface ViewLayer {
   id: string;
@@ -15,6 +16,12 @@ export interface ViewLayer {
   blend: BlendMode;
   status: SketchStatus;
   frames: FrameSource | null;
+  /** Where it sits on the artboard, at the frame showing. */
+  transform?: LayerTransform;
+  /** The layer above that masks this one. */
+  maskedBy?: { id: string; inverted: boolean } | null;
+  /** A mask: not drawn itself; used by the layer below. */
+  isMask?: boolean;
 }
 
 export interface SketchViewportProps {
@@ -27,6 +34,10 @@ export interface SketchViewportProps {
   onNewLayer?: () => void;
   /** A layer shows a quick redraw while its exact frame is replayed in the background. */
   refining?: boolean;
+  /** Draws move, scale and rotate handles on the selected layer and reports drags. */
+  onTransform?: (id: string, patch: Partial<LayerTransform>) => void;
+  /** The selected layer cannot be moved (locked, or in a locked group). */
+  selectedLocked?: boolean;
   className?: string;
 }
 
@@ -45,6 +56,7 @@ interface Slot {
   h: number;
   off: () => void;
   frames: FrameSource | null;
+  transform: LayerTransform;
 }
 
 interface Scene {
@@ -90,10 +102,12 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, className }: SketchViewportProps) {
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
+  /** Each layer's picture size, for the handles. */
+  const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
   const [ready, setReady] = useState(false);
   const art = useRef(artboard);
   useEffect(() => {
@@ -116,11 +130,10 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       const L = current;
       if (!slot.sprite || !slot.w || !L) return;
       const { width: AW, height: AH } = art.current;
-      // Each layer is fitted inside the artboard (contain) and centred.
-      const s = Math.min(AW / slot.w, AH / slot.h) * L.zoom;
-      slot.sprite.width = slot.w * s;
-      slot.sprite.height = slot.h * s;
-      slot.sprite.position.set(L.x + (L.w - slot.w * s) / 2, L.y + (L.h - slot.h * s) / 2);
+      // Each layer is fitted inside the artboard (contain) and centred, then moved, scaled and rotated.
+      const m = placement(slot.w, slot.h, AW, AH, slot.transform);
+      const z = L.zoom;
+      slot.sprite.setFromMatrix(new Matrix(m[0] * z, m[1] * z, m[2] * z, m[3] * z, m[4] * z + L.x, m[5] * z + L.y));
       // Smooth scaling: a 400 × 400 sketch on a 1080 artboard should look like artwork, not pixel art.
       if (slot.sprite.texture.source.scaleMode !== 'linear') slot.sprite.texture.source.scaleMode = 'linear';
     };
@@ -208,12 +221,27 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     const applyOrder = () => {
       sc.board.removeChildren();
       for (const layer of layers) {
+        const slot = sc.slots.get(layer.id);
+        const sp = slot?.sprite;
+        if (!slot || !sp) continue;
+        const t = layer.transform ?? IDENTITY;
+        if (slot.transform !== t) {
+          slot.transform = t;
+          sc.fit(slot);
+        }
+        sp.visible = layer.visible || !!layer.isMask;
+        sp.alpha = layer.isMask ? 1 : layer.opacity;
+        sp.blendMode = layer.isMask ? 'normal' : layer.blend;
+        sc.board.addChild(sp);
+      }
+      // Masks: white shows, black hides (red × alpha); a sprite used as a mask is not drawn itself.
+      for (const layer of layers) {
         const sp = sc.slots.get(layer.id)?.sprite;
         if (!sp) continue;
-        sp.visible = layer.visible;
-        sp.alpha = layer.opacity;
-        sp.blendMode = layer.blend;
-        sc.board.addChild(sp);
+        const by = layer.maskedBy ? sc.slots.get(layer.maskedBy.id)?.sprite : null;
+        if (by) sp.setMask({ mask: by, inverse: layer.maskedBy!.inverted });
+        else if (sp.mask) sp.mask = null;
+        if (layer.isMask && !layers.some(l => l.maskedBy?.id === layer.id && sc.slots.get(l.id)?.sprite)) sp.visible = false;
       }
       sc.app.render();
     };
@@ -229,6 +257,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           slot.sprite = new Sprite(new Texture({ source: new ImageSource({ resource: bitmap, scaleMode: 'linear' }) }));
           slot.w = info.width;
           slot.h = info.height;
+          const id = [...sc.slots].find(([, x]) => x === slot)?.[0];
+          if (id) setSizes(s => (s[id]?.w === info.width && s[id]?.h === info.height ? s : { ...s, [id]: { w: info.width, h: info.height } }));
           sc.fit(slot);
           applyOrder();
           return;
@@ -252,7 +282,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     for (const layer of layers) {
       const slot = sc.slots.get(layer.id);
       if (!slot) {
-        const fresh: Slot = { sprite: null, w: 0, h: 0, off: () => {}, frames: layer.frames };
+        const fresh: Slot = { sprite: null, w: 0, h: 0, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY };
         fresh.off = subscribe(fresh, layer.frames);
         sc.slots.set(layer.id, fresh);
       } else if (slot.frames !== layer.frames) {
@@ -290,6 +320,13 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
             </span>
           </span>
         )}
+
+        {layout && onTransform && (() => {
+          const sel = layers.find(l => l.id === selectedId);
+          const size = sel && sizes[sel.id];
+          if (!sel || !size || !(sel.visible || sel.isMask)) return null;
+          return <TransformHandles key={sel.id} name={sel.name} size={size} artboard={artboard} layout={layout} transform={sel.transform ?? IDENTITY} locked={selectedLocked} onChange={patch => onTransform(sel.id, patch)} />;
+        })()}
 
         {layout && (
           <div className="absolute end-4 bottom-4 flex gap-2">
@@ -337,6 +374,112 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         )}
       </div>
     </div>
+  );
+}
+
+type Drag =
+  | { kind: 'move'; x0: number; y0: number; t0: LayerTransform }
+  | { kind: 'scale'; ax: number; ay: number; d0: number; t0: LayerTransform }
+  | { kind: 'rotate'; ax: number; ay: number; a0: number; t0: LayerTransform };
+
+/**
+ * The selected layer's box on the artboard: drag inside to move, a corner to scale around the anchor,
+ * the round handle to rotate (Shift: 15° steps). Arrows nudge by 1 (Shift: 10) when focused.
+ */
+function TransformHandles({ name, size, artboard, layout, transform, locked, onChange }: { name: string; size: { w: number; h: number }; artboard: { width: number; height: number }; layout: Layout; transform: LayerTransform; locked: boolean; onChange: (patch: Partial<LayerTransform>) => void }) {
+  const drag = useRef<Drag | null>(null);
+  const m = placement(size.w, size.h, artboard.width, artboard.height, transform);
+  const toScreen = (x: number, y: number): [number, number] => {
+    const [ax, ay] = applyMatrix(m, x, y);
+    return [layout.x + ax * layout.zoom, layout.y + ay * layout.zoom];
+  };
+  const corners = [toScreen(0, 0), toScreen(size.w, 0), toScreen(size.w, size.h), toScreen(0, size.h)];
+  const anchor = toScreen(transform.anchorX * size.w, transform.anchorY * size.h);
+  const topMid = toScreen(size.w / 2, 0);
+  // The rotate handle sits 24px out from the top edge, along the layer's own "up".
+  const bottomMid = toScreen(size.w / 2, size.h);
+  const upX = topMid[0] - bottomMid[0], upY = topMid[1] - bottomMid[1];
+  const len = Math.hypot(upX, upY) || 1;
+  const rot: [number, number] = [topMid[0] + (upX / len) * 24, topMid[1] + (upY / len) * 24];
+  const local = (e: React.PointerEvent) => {
+    const r = (e.currentTarget as Element).closest('svg')!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top] as const;
+  };
+  const start = (kind: Drag['kind']) => (e: React.PointerEvent) => {
+    if (locked || e.button !== 0) return;
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const [px, py] = local(e);
+    const t0 = transform;
+    drag.current =
+      kind === 'move'
+        ? { kind, x0: px, y0: py, t0 }
+        : kind === 'scale'
+          ? { kind, ax: anchor[0], ay: anchor[1], d0: Math.max(1, Math.hypot(px - anchor[0], py - anchor[1])), t0 }
+          : { kind, ax: anchor[0], ay: anchor[1], a0: Math.atan2(py - anchor[1], px - anchor[0]), t0 };
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const [px, py] = local(e);
+    if (d.kind === 'move') {
+      let dx = (px - d.x0) / layout.zoom, dy = (py - d.y0) / layout.zoom;
+      if (e.shiftKey) {
+        // Along one axis.
+        if (Math.abs(dx) > Math.abs(dy)) dy = 0;
+        else dx = 0;
+      }
+      onChange({ x: Math.round(d.t0.x + dx), y: Math.round(d.t0.y + dy) });
+    } else if (d.kind === 'scale') {
+      const k = Math.hypot(px - d.ax, py - d.ay) / d.d0;
+      onChange({ scale: Math.round(Math.max(0.01, d.t0.scale * k) * 1000) / 1000 });
+    } else {
+      let deg = d.t0.rotation + ((Math.atan2(py - d.ay, px - d.ax) - d.a0) * 180) / Math.PI;
+      deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg * 10) / 10;
+      onChange({ rotation: deg });
+    }
+  };
+  const end = () => {
+    drag.current = null;
+  };
+  const key = (e: React.KeyboardEvent) => {
+    if (locked) return;
+    const step = e.shiftKey ? 10 : 1;
+    const dir: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    const d = dir[e.key];
+    if (!d) return;
+    e.preventDefault();
+    onChange({ x: transform.x + d[0], y: transform.y + d[1] });
+  };
+  const pts = corners.map(p => p.join(',')).join(' ');
+  return (
+    <svg
+      className="transform-handles"
+      data-locked={locked || undefined}
+      tabIndex={0}
+      role="application"
+      aria-label={`${name} on the artboard: X ${Math.round(transform.x)}, Y ${Math.round(transform.y)}, scale ${Math.round(transform.scale * 100)}%, rotation ${Math.round(transform.rotation)}°.${locked ? ' Locked.' : ' Arrow keys move it; Shift moves 10.'}`}
+      onKeyDown={key}
+      onPointerMove={move}
+      onPointerUp={end}
+      onPointerCancel={end}
+    >
+      <polygon className="transform-handles__box" points={pts} onPointerDown={start('move')} />
+      {!locked && (
+        <>
+          <line className="transform-handles__stem" x1={topMid[0]} y1={topMid[1]} x2={rot[0]} y2={rot[1]} />
+          <circle className="transform-handles__rotate" cx={rot[0]} cy={rot[1]} r={4.5} onPointerDown={start('rotate')}>
+            <title>Rotate (Shift: 15° steps)</title>
+          </circle>
+          {corners.map(([x, y], i) => (
+            <rect key={i} className="transform-handles__corner" x={x - 3.5} y={y - 3.5} width={7} height={7} onPointerDown={start('scale')}>
+              <title>Scale</title>
+            </rect>
+          ))}
+          <path className="transform-handles__anchor" d={`M${anchor[0] - 5} ${anchor[1]}h10M${anchor[0]} ${anchor[1] - 5}v10`} />
+        </>
+      )}
+    </svg>
   );
 }
 

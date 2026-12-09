@@ -1,10 +1,12 @@
 // The project format: what is saved, and how it becomes a document again. Pure: no browser APIs.
 import { slug } from '@/lib/text';
-import { DEFAULT_DURATION, emptyDocument, MAX_DURATION, type Artboard, type BlendMode, type DocumentState, type Layer } from '@/lib/document';
+import { DEFAULT_DURATION, emptyDocument, MAX_DURATION, tidyLayers, type Artboard, type BlendMode, type DocumentState, type Layer } from '@/lib/document';
 import type { Ease, Key, Track } from '@/lib/animation';
 import { analyzeSketch, mergeValues, type ParamValues } from '@/lib/params';
 import { normalizeLibraries } from '@/lib/libraries';
 import type { P5Major, Runtime } from '@/lib/presets';
+import { isIdentity, readTransform, type LayerTransform, type MaskMode } from '@/lib/transform';
+import type { LayerGroup } from '@/lib/document';
 
 export const FORMAT = 'gen-art-canvas';
 export const VERSION = 1;
@@ -25,6 +27,11 @@ export interface SavedLayer {
   opacity: number;
   blend: BlendMode;
   values: ParamValues;
+  /** Absent when the layer was never moved. */
+  transform?: LayerTransform;
+  /** Absent when off. */
+  mask?: MaskMode;
+  group?: string;
 }
 
 export interface ProjectFile {
@@ -36,6 +43,8 @@ export interface ProjectFile {
   duration: number;
   loop: boolean;
   layers: SavedLayer[];
+  /** Absent in files saved before layer groups. */
+  groups?: LayerGroup[];
   tracks: Track[];
 }
 
@@ -67,7 +76,11 @@ export function toProjectFile(doc: DocumentState, name: string, inline: boolean)
       opacity: l.opacity,
       blend: l.blend,
       values: l.values,
+      ...(isIdentity(l.transform) && l.transform.anchorX === 0.5 && l.transform.anchorY === 0.5 ? {} : { transform: l.transform }),
+      ...(l.mask !== 'off' ? { mask: l.mask } : {}),
+      ...(l.group ? { group: l.group } : {}),
     })),
+    ...(doc.groups.length ? { groups: doc.groups } : {}),
     tracks: doc.tracks,
   };
 }
@@ -119,6 +132,23 @@ export async function fromProjectFile(raw: unknown, readCode: (path: string) => 
       opacity: Math.max(0, Math.min(1, num(s?.opacity, 1))),
       blend: BLENDS.has(s?.blend as BlendMode) ? (s!.blend as BlendMode) : 'normal',
       run: 0,
+      transform: readTransform(s?.transform),
+      mask: s?.mask === 'mask' || s?.mask === 'inverted' ? s.mask : 'off',
+      group: typeof s?.group === 'string' && s.group ? s.group : null,
+    });
+  }
+  // Groups: the ones some layer belongs to; a layer naming an unknown group gets one made for it.
+  const groups: LayerGroup[] = [];
+  const savedGroups = Array.isArray(p.groups) ? p.groups : [];
+  for (const id of new Set(layers.map(l => l.group).filter((g): g is string => !!g))) {
+    const g = savedGroups.find(x => x && x.id === id);
+    groups.push({
+      id,
+      name: typeof g?.name === 'string' && g.name.trim() ? g.name.slice(0, 120) : `Group ${groups.length + 1}`,
+      visible: g?.visible !== false,
+      locked: g?.locked === true,
+      opacity: Math.max(0, Math.min(1, num(g?.opacity, 1))),
+      collapsed: g?.collapsed === true,
     });
   }
   const ids = new Set(layers.map(l => l.id));
@@ -137,7 +167,8 @@ export async function fromProjectFile(raw: unknown, readCode: (path: string) => 
   const artboard: Artboard = art && typeof art === 'object' && num(art.width, 0) >= 1 && num(art.height, 0) >= 1 ? { width: Math.round(art.width), height: Math.round(art.height) } : 'auto';
   const doc: DocumentState = {
     ...emptyDocument(),
-    layers,
+    layers: tidyLayers(layers),
+    groups,
     selectedId: layers.at(-1)?.id ?? null,
     artboard,
     tracks,

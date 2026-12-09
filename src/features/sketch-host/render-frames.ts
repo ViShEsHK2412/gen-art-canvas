@@ -1,8 +1,10 @@
+import { isTransformKey } from '@/lib/transform';
 import { libraryUrls } from '@/lib/libraries';
 import { paramsAt } from '@/lib/animation';
 import { compose } from '@/lib/compose';
 import type { Layer } from '@/lib/document';
-import { RenderCancelled, RenderError, renderLayers, type RenderOptions } from '@/lib/render-types';
+import { RenderCancelled, RenderError, renderLayers, renderStack, type RenderOptions } from '@/lib/render-types';
+import { transformAt } from '@/lib/transform';
 import { FPS, type HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
 import { guestUrl } from './host-pool';
@@ -30,7 +32,8 @@ interface Running {
 export async function renderFrames(opts: RenderOptions): Promise<void> {
   const { doc, width, height, density, background, frames, signal } = opts;
   const layers = renderLayers(doc);
-  if (!layers.length) throw new RenderError('Nothing to export: every layer is hidden or has no code that runs.');
+  const stack = renderStack(doc);
+  if (!stack.length) throw new RenderError('Nothing to export: every layer is hidden or has no code that runs.');
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new RenderError(`This browser could not make a ${width} × ${height} canvas. Try a smaller size.`);
@@ -48,7 +51,7 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
 
   try {
     for (const layer of layers) {
-      const tracks = doc.tracks.filter(t => t.layerId === layer.id && t.keys.length > 0);
+      const tracks = doc.tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && !isTransformKey(t.param));
       const host = new SketchHost({
         runtime: layer.runtime,
         code: layer.runnable,
@@ -104,10 +107,19 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
           return p;
         }),
       );
+      const byId = new Map(running.map(r => [r.layer.id, r]));
+      const at = (l: Layer) => transformAt(l.transform, doc.tracks.filter(t => t.layerId === l.id), target);
       compose(
         ctx,
-        running.map(r => ({ bitmap: r.bitmap!, opacity: r.layer.opacity, blend: r.layer.blend })),
+        stack.map(s => ({
+          bitmap: byId.get(s.layer.id)!.bitmap!,
+          opacity: s.opacity,
+          blend: s.layer.blend,
+          transform: at(s.layer),
+          mask: s.mask ? { bitmap: byId.get(s.mask.layer.id)!.bitmap!, transform: at(s.mask.layer), inverted: s.mask.inverted } : null,
+        })),
         background,
+        opts.artboard,
       );
       await opts.onFrame(canvas, i);
     }

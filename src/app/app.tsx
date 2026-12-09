@@ -16,7 +16,8 @@ import { LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
 import { Timeline } from '@/components/timeline';
-import { createDocumentStore, emptyDocument, layerFromPreset, randomSeed, useDocument, useHistory, type DocumentState, type DocumentStore } from '@/lib/document';
+import { createDocumentStore, emptyDocument, layerFromPreset, editable, randomSeed, stackOf, useDocument, useHistory, type DocumentState, type DocumentStore, type LayerGroup } from '@/lib/document';
+import { isTransformKey, transformAt, type LayerTransform } from '@/lib/transform';
 import { PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
 import { FPS, P5_VERSION, useHostPool, useLayerLog, useNodeView } from '@/features/sketch-host/host-pool';
@@ -212,10 +213,28 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const sizeKey = doc.artboard === 'auto' ? 'auto' : `${doc.artboard.width}x${doc.artboard.height}`;
   const artboardChoice = ARTBOARD_PRESETS.find(p => p.value === sizeKey)?.value ?? 'auto';
 
-  const viewLayers = useMemo<ViewLayer[]>(
-    () => doc.layers.map(l => ({ id: l.id, name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, status: statuses[l.id] ?? { kind: 'empty' }, frames: snapshot.hosts.get(l.id) ?? null })),
-    [doc.layers, statuses, snapshot],
-  );
+  // Transforms follow the playhead only when one is keyframed, so a still document never re-renders per frame.
+  const transformTracks = useMemo(() => doc.tracks.filter(t => isTransformKey(t.param) && t.keys.length), [doc.tracks]);
+  const transformFrame = transformTracks.length ? transport.frame : 0;
+  const viewLayers = useMemo<ViewLayer[]>(() => {
+    const stack = new Map(stackOf(doc, () => true).map(s => [s.layer.id, s]));
+    const maskOf = new Map([...stack.values()].flatMap(s => (s.mask ? [[s.mask.layer.id, s.layer.id] as const] : [])));
+    return doc.layers.map(l => {
+      const s = stack.get(l.id);
+      return {
+        id: l.id,
+        name: l.name,
+        visible: !!s,
+        opacity: s?.opacity ?? l.opacity,
+        blend: l.blend,
+        status: statuses[l.id] ?? { kind: 'empty' },
+        frames: snapshot.hosts.get(l.id) ?? null,
+        transform: transformTracks.some(t => t.layerId === l.id) ? transformAt(l.transform, transformTracks.filter(t => t.layerId === l.id), transformFrame) : l.transform,
+        maskedBy: s?.mask ? { id: s.mask.layer.id, inverted: s.mask.inverted } : null,
+        isMask: maskOf.has(l.id),
+      };
+    });
+  }, [doc, statuses, snapshot, transformTracks, transformFrame]);
 
   const toggle = useCallback(() => (transport.playing ? pool.transport.pause() : pool.transport.play()), [pool, transport.playing]);
   const openAdd = (code?: string) => {
@@ -283,7 +302,10 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   // Stable handlers for the memoized panels.
   const onSelectLayer = useStableCallback((id: string) => dispatch({ type: 'select', id }));
   const onRenameLayer = useStableCallback((id: string, nm: string) => dispatch({ type: 'rename', id, name: nm }));
-  const onMoveLayer = useStableCallback((id: string, to: number) => dispatch({ type: 'move', id, to }));
+  const onMoveLayer = useStableCallback((id: string, to: number, group?: string | null) => dispatch({ type: 'move', id, to, group }));
+  const onGroupLayer = useStableCallback((id: string) => dispatch({ type: 'group', ids: [id] }));
+  const onUngroup = useStableCallback((group: string) => dispatch({ type: 'ungroup', group }));
+  const onGroupSet = useStableCallback((group: string, patch: Partial<Omit<LayerGroup, 'id'>>) => dispatch({ type: 'setGroup', group, patch }));
   const onToggleLayer = useStableCallback((id: string, field: 'visible' | 'locked') => {
     const l = store.getState().layers.find(x => x.id === id);
     if (l) dispatch({ type: 'set', id, patch: { [field]: !l[field] } });
@@ -291,6 +313,8 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const onRemoveLayer = useStableCallback(askDelete);
   const onAddLayer = useStableCallback(() => openAdd());
   const onRestartLayer = useStableCallback((id: string) => dispatch({ type: 'restart', id }));
+  // Artboard handles: on a keyframed value the drag sets the key at the playhead, as the inspector does.
+  const onDragTransform = useStableCallback((id: string, patch: Partial<LayerTransform>) => dispatch({ type: 'transform', id, patch, frame: pool.transport.getState().frame }));
   const onDraft = useStableCallback((draft: string) => selected && dispatch({ type: 'draft', id: selected.id, draft }));
   const onRunCode = useStableCallback(() => selected && !selected.locked && dispatch({ type: 'run', id: selected.id }));
   const onRevertCode = useStableCallback(() => selected && dispatch({ type: 'draft', id: selected.id, draft: selected.code }));
@@ -380,7 +404,11 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         {sizes.left > 0 ? (
           <LayerList
             layers={doc.layers}
+            groups={doc.groups}
             selectedId={doc.selectedId}
+            onGroup={onGroupLayer}
+            onUngroup={onUngroup}
+            onGroupSet={onGroupSet}
             statuses={statuses}
             onSelect={onSelectLayer}
             onRename={onRenameLayer}
@@ -393,7 +421,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           <div />
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
-        <SketchViewport layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} />
+        <SketchViewport layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (
           <Inspector
@@ -404,6 +432,13 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             onToggleKey={key => selected && dispatch({ type: 'toggleKey', id: selected.id, key, frame })}
             onParam={(key, value) => selected && dispatch({ type: 'param', id: selected.id, key, value, frame })}
             onSet={patch => selected && dispatch({ type: 'set', id: selected.id, patch })}
+            onTransform={patch => selected && dispatch({ type: 'transform', id: selected.id, patch })}
+            onResetTransform={() => selected && dispatch({ type: 'resetTransform', id: selected.id })}
+            canMask={!!selected && doc.layers.indexOf(selected) > 0 && doc.layers[doc.layers.indexOf(selected) - 1]!.group === selected.group}
+            groupLocked={!!selected && doc.groups.some(g => g.id === selected.group && g.locked)}
+            group={selected?.group ? doc.groups.find(g => g.id === selected.group) : undefined}
+            onGroupSet={patch => selected?.group && onGroupSet(selected.group, patch)}
+            onUngroup={() => selected?.group && onUngroup(selected.group)}
             onResetParams={() => selected && dispatch({ type: 'resetParams', id: selected.id })}
             onNewSeed={() => selected && dispatch({ type: 'set', id: selected.id, patch: { seed: randomSeed() } })}
             onDelete={() => selected && askDelete(selected.id)}

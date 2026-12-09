@@ -1,3 +1,4 @@
+import { isTransformKey } from '@/lib/transform';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { paramsAt, type Track } from '@/lib/animation';
 import type { DocumentState, Layer } from '@/lib/document';
@@ -140,7 +141,7 @@ export class HostPool {
         }
         continue;
       }
-      const tracks = doc.tracks.filter(t => t.layerId === layer.id && t.keys.length > 0);
+      const tracks = doc.tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && !isTransformKey(t.param));
       const key = `${layer.runtime}|${layer.p5}|${layer.libraries.join(',')}|${layer.seed}|${layer.run}|${layer.runnable}`;
       const existing = this.entries.get(layer.id);
       if (existing && existing.key === key) {

@@ -8,6 +8,7 @@ import { TimelineKey } from '@/design-system/components/timeline-key';
 import { EASES, type Ease, type Track } from '@/lib/animation';
 import type { Layer } from '@/lib/document';
 import type { ParamValue } from '@/lib/params';
+import { isTransformKey, transformSpec } from '@/lib/transform';
 import type { TickSource } from '@/lib/sketch-types';
 
 export interface TimelineProps {
@@ -94,7 +95,7 @@ export function Timeline(props: TimelineProps) {
   const rows = useMemo(() => {
     const out: { layer: Layer; tracks: Track[] }[] = [];
     for (const layer of [...layers].reverse()) {
-      const ts = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && layer.params.some(p => p.key === t.param));
+      const ts = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && (isTransformKey(t.param) || layer.params.some(p => p.key === t.param)));
       if (ts.length) out.push({ layer, tracks: ts });
     }
     return out;
@@ -255,7 +256,7 @@ function LayerRows(props: {
       </div>
       <div className="timeline__track" />
       {tracks.map(t => {
-        const spec = layer.params.find(p => p.key === t.param)!;
+        const spec = (isTransformKey(t.param) ? transformSpec(t.param) : layer.params.find(p => p.key === t.param))!;
         return (
           <TrackRow key={t.param} label={spec.label}>
             {t.keys.map(k => {
