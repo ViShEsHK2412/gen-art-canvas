@@ -415,3 +415,30 @@ Every tool creates an **object** from [15](15-how-everything-connects.md). The t
 | Snapping on rotated resizes | Off for that case, as in tldraw and Excalidraw |
 | HarfBuzz is large (434 KB) | Loaded only when Text is first used |
 | Document v2 breaks old projects | Migration plus a test that opens every saved example and compares pixels |
+
+---
+
+## 8. Honest check: what is missing and what is too much
+
+### Missing from the plan (added here)
+
+| Gap | Why it matters | Where it goes |
+|---|---|---|
+| **Fast playback of many animated copies** | The 3-layer display (§2.3) is designed for editing. A Repeat of 5,000 copies with per-copy drivers changes every frame, and redrawing all of it in Canvas 2D every frame will be too slow. Cavalry, Figma and Graphite all draw on the GPU. | Phase 4: animated generative objects draw through Pixi (instanced or `SmoothGraphics`), the escalation path in O §4.3. Benchmark: 5,000 animated copies at 60 fps. |
+| **Style model** | Today a shape has only stroke, fill and width. Real work needs gradient fills, several fills and strokes, caps, joins, dashes, variable width and blend modes per object. | Phase 2 (basic) and Phase 6 (gradients, multiple strokes, variable width). |
+| **Effects (blur, glow, shadow, grain)** | The flower example used "glow", and generative art leans heavily on glow and grain. Nothing in the plan draws them. | Phase 6: Pixi filters per object or group, exported the same way. |
+| **SVG import and paste** | Shapes from Figma, Illustrator or the web should paste in as editable paths. This is the fastest way to bring in a logo. | Phase 3, next to the pen (Paper `parseSVGPath`). |
+| **Animating a shape itself** | Keyframing the points of a path and morphing one shape into another is standard in After Effects and Cavalry. Our tracks only cover numbers. | Phase 5 (drivers): path keys, plus a Morph modifier. |
+| **Keeping exports working** | Video, PNG, SVG and the web page must render the new document. That is not written into any phase. | A rule for every phase: exports pass, preview equals export. |
+
+### Too much (cut or deferred, based on the research and on this being a personal tool)
+
+| Item | Why it is too much now | Decision |
+|---|---|---|
+| Collaboration-ready ops (research 06) | Single user (personal scope). | Keep ops for undo and the evaluator; skip all collaboration work. |
+| PathKit fallback plus Clipper area guard plus fuzz corpus | Three layers of safety before a single boolean has failed. | Start with Paper and a small awkward-shapes test set. Add PathKit only if real failures appear. |
+| Engine extras from research 07: cold LRU cache, signature hashing, runtime graph expansion, fields, list lifting, simulation zones | Built for huge graphs. Our documents are small, and per-copy drivers cover most of what fields do. | Version-based caching only. Add the others only when a real case needs them. |
+| Tiled raster scheduler | Penpot needs it for very large documents. | Draw the visible area in one piece first; tile only if measured slow. |
+| Graphite "awake" snap targets, G/R/S, Shape builder | Power-user features. | Phase 9 or later. |
+| 200+ modifiers | Collecting the list is useful, but building it is not. | Build about 15, then add one at a time as artwork needs them (the one-file modifier format makes this cheap). |
+| Two-way editing of generated code | No tool does this reliably (Apparatus warning). | The code view stays read-only plus "Convert to code". |
