@@ -5,6 +5,7 @@ import { AddLayerDialogPage, LayoutPage } from './phase1b-pages';
 import { DriverPage, ProjectBarPage, TimelinePage } from './phase2-pages';
 import { ExportDialogPage } from './phase3-pages';
 import { LibrariesInspectorPage, LibrariesPastePage } from './phase4-pages';
+import { NodeEditorPage, NodePalettePage } from './nodes-pages';
 import { SketchViewportStates } from './sketch-viewport/page';
 import { StatusBarPage } from './status-bar-pages';
 
@@ -23,6 +24,8 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/libraries': () => <LibrariesInspectorPage />,
   'states/libraries-paste': () => <LibrariesPastePage />,
   'states/status-bar': () => <StatusBarPage />,
+  'states/node-editor': () => <NodeEditorPage />,
+  'states/node-palette': () => <NodePalettePage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

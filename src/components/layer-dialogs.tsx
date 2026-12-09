@@ -9,13 +9,15 @@ import { Select } from '@/design-system/components/select';
 import { TabPanel, Tabs } from '@/design-system/components/tabs';
 import { analyzeSketch } from '@/lib/params';
 import { GEO_PRESETS } from '@/lib/geo-presets';
+import { NODE_PRESET } from '@/nodes/node-layer';
 import { BLANK, pastedPreset, PRESETS, RUNTIME_LABEL, type P5Major, type Preset } from '@/lib/presets';
 
 const GEO_IDS = new Set(GEO_PRESETS.map(p => p.id));
-/** The preset list, grouped: drawing with geo, sketches with add-on libraries, the rest, blanks. */
+/** The preset list, grouped: sketches, drawing with geo, a node graph, sketches with add-on libraries, blanks. */
 const GROUPS: ReadonlyArray<{ label: string; items: readonly Preset[] }> = [
   { label: 'Sketches', items: PRESETS.filter(p => !GEO_IDS.has(p.id) && !p.libraries?.length) },
   { label: 'Geometry', items: GEO_PRESETS },
+  { label: 'Nodes', items: [NODE_PRESET] },
   { label: 'With libraries', items: PRESETS.filter(p => !GEO_IDS.has(p.id) && !!p.libraries?.length) },
   { label: 'Blank', items: [BLANK.p5, BLANK.canvas, BLANK.pixi] },
 ];
@@ -100,7 +102,7 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
                     <ListRow
                       key={p.id}
                       selected={p.id === choice.id}
-                      icon={p.id.startsWith('blank') ? 'code' : 'sketch'}
+                      icon={p.id.startsWith('blank') ? 'code' : p.id === NODE_PRESET.id ? 'graph' : 'sketch'}
                       title={p.description}
                       name={p.name}
                       meta={[p.runtime === 'canvas' ? 'canvas' : RUNTIME_LABEL[p.runtime], ...(p.libraries ?? []).map(id => libraryById(id)?.name)].filter(Boolean).join(' · ')}

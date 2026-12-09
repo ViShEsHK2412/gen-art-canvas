@@ -17,7 +17,11 @@ import { Timeline } from '@/components/timeline';
 import { createDocumentStore, emptyDocument, layerFromPreset, randomSeed, useDocument, useHistory, type DocumentState, type DocumentStore } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
-import { FPS, P5_VERSION, useHostPool } from '@/features/sketch-host/host-pool';
+import { FPS, P5_VERSION, useHostPool, useNodeInfo } from '@/features/sketch-host/host-pool';
+import { NodeEditor } from '@/components/node-editor';
+import { NodeProperties } from '@/components/node-properties';
+import { graphOf, isNodeLayer, NODE_PRESET } from '@/nodes/node-layer';
+import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
 import { paceNote, StatusBar } from '@/components/status-bar';
 import { renderFrames } from '@/features/sketch-host/render-frames';
@@ -59,7 +63,7 @@ export function App() {
   return <Editor initial={boot.doc} initialName={boot.name} />;
 }
 
-type BottomTab = 'code' | 'timeline';
+type BottomTab = 'code' | 'timeline' | 'nodes';
 interface Confirm {
   title: string;
   body: string;
@@ -177,6 +181,19 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   }, [doc.layers, snapshot, playing, fps]);
 
   const selected = doc.layers.find(l => l.id === doc.selectedId) ?? null;
+  // ---- node layers: the graph, the node selected in the editor, each node's last result --------
+  const nodeLayer = selected && isNodeLayer(selected) ? selected : null;
+  const nodeValue = nodeLayer?.values.graph;
+  const graph = useMemo(() => (nodeValue === undefined ? null : graphOf({ values: { graph: nodeValue } })), [nodeValue]);
+  const [nodePick, setNodePick] = useState<{ layer: string; node: string | null } | null>(null);
+  const selectedNode = nodeLayer && nodePick?.layer === nodeLayer.id && graph?.nodes.some(n => n.id === nodePick.node) ? nodePick.node : null;
+  const nodeInfo = useNodeInfo(pool, nodeLayer?.id ?? null);
+  const onGraph = (g: GraphDef, merge?: string) => nodeLayer && dispatch({ type: 'graph', id: nodeLayer.id, graph: g, merge });
+  const onSelectNode = (id: string | null) => nodeLayer && setNodePick({ layer: nodeLayer.id, node: id });
+  const addNodeLayer = () => {
+    dispatch({ type: 'add', preset: NODE_PRESET });
+    setBottomTab('nodes');
+  };
   const selectedTracks = useMemo(() => doc.tracks.filter(t => t.layerId === selected?.id), [doc.tracks, selected?.id]);
   const anyReady = doc.layers.some(l => snapshot.statuses[l.id]?.kind === 'ready');
   const overall: SketchStatus = transport.playing ? { kind: 'running', fps: transport.fps } : anyReady ? { kind: 'paused' } : selected ? (statuses[selected.id] ?? { kind: 'empty' }) : { kind: 'empty' };
@@ -292,6 +309,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         items={[
           { value: 'code', label: 'Code' },
           { value: 'timeline', label: trackCount ? `Timeline (${trackCount})` : 'Timeline' },
+          { value: 'nodes', label: 'Nodes' },
         ]}
         value={bottomTab}
         onChange={setBottomTab}
@@ -370,13 +388,14 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             onResetParams={() => selected && dispatch({ type: 'resetParams', id: selected.id })}
             onNewSeed={() => selected && dispatch({ type: 'set', id: selected.id, patch: { seed: randomSeed() } })}
             onDelete={() => selected && askDelete(selected.id)}
+            nodes={nodeLayer && graph ? <NodeProperties graph={graph} nodeId={selectedNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} /> : undefined}
           />
         ) : (
           <div />
         )}
       </div>
 
-      <Splitter label="Resize code and timeline panel" orientation="horizontal" grows="backward" value={sizes.bottom} min={LIMITS.bottom.min} max={layout.max.bottom} onChange={v => layout.set('bottom', v)} onReset={() => layout.reset('bottom')} />
+      <Splitter label="Resize bottom panel" orientation="horizontal" grows="backward" value={sizes.bottom} min={LIMITS.bottom.min} max={layout.max.bottom} onChange={v => layout.set('bottom', v)} onReset={() => layout.reset('bottom')} />
       {sizes.bottom === 0 ? (
         <div />
       ) : bottomTab === 'code' ? (
@@ -387,6 +406,18 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           onDraft={onDraft}
           onRun={onRunCode}
           onRevert={onRevertCode}
+        />
+      ) : bottomTab === 'nodes' ? (
+        <NodeEditor
+          heading={bottomTabs}
+          layerId={nodeLayer?.id ?? null}
+          graph={graph ?? { nodes: [], edges: [] }}
+          info={nodeInfo}
+          locked={nodeLayer?.locked ?? false}
+          selectedNode={selectedNode}
+          onSelectNode={onSelectNode}
+          onGraph={onGraph}
+          onAddNodeLayer={addNodeLayer}
         />
       ) : (
         <Panel label="Timeline">
@@ -436,7 +467,10 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         projectName={name}
         onBusy={busy => busy && pool.transport.pause()}
       />
-      <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} onClose={() => setAdding(false)} onAdd={preset => dispatch({ type: 'add', preset })} />
+      <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} onClose={() => setAdding(false)} onAdd={preset => {
+          dispatch({ type: 'add', preset });
+          if (preset.id === NODE_PRESET.id) setBottomTab('nodes');
+        }} />
       <DeleteLayerDialog
         name={deletingLayer?.name ?? null}
         onCancel={() => setDeleting(null)}

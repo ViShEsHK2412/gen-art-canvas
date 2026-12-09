@@ -2,7 +2,7 @@
 
 A JavaScript-first 2D generative art environment: a vector editor, a node graph, first-class code (p5, canvas, WebGL, WebGPU, any 2D library) and a timeline, all editing one shared document.
 
-Status: Phase 5 (geometry and procedural drawing) done; the node graph is in progress. Stack p5, q5, Canvas 2D or PixiJS sketches as layers with blend modes; `export const params` becomes live sliders; key any parameter and scrub a timeline (exact, deterministic seeking); undo/redo everything; projects autosave and save to a folder; export MP4, WebM, GIF, a PNG or a PNG sequence, rendered frame by frame so the file matches the preview exactly, at up to 4× the sketch's resolution; an SVG of any frame (paths and text as shapes, for print and plotters); or a standalone web page that plays the project offline. Each sketch layer can switch on add-on libraries (Matter.js, Planck.js, d3-delaunay, Clipper, chroma.js, Culori, p5.brush); pasted code that calls one gets it automatically. Eleven geometry presets (stipple, flow lines, Voronoi cells, offset rings, L-systems, subdivision, contours, dashed rings, sketchy shapes, boids, Game of Life) work with sliders alone.
+Status: Phase 5 (geometry and procedural drawing) done; the node graph is in progress (engine, node layers and the editor are in; groups, exposed parameters, previews and more nodes are next). Stack p5, q5, Canvas 2D or PixiJS sketches as layers with blend modes; `export const params` becomes live sliders; key any parameter and scrub a timeline (exact, deterministic seeking); undo/redo everything; projects autosave and save to a folder; export MP4, WebM, GIF, a PNG or a PNG sequence, rendered frame by frame so the file matches the preview exactly, at up to 4× the sketch's resolution; an SVG of any frame (paths and text as shapes, for print and plotters); or a standalone web page that plays the project offline. Each sketch layer can switch on add-on libraries (Matter.js, Planck.js, d3-delaunay, Clipper, chroma.js, Culori, p5.brush); pasted code that calls one gets it automatically. Eleven geometry presets (stipple, flow lines, Voronoi cells, offset rings, L-systems, subdivision, contours, dashed rings, sketchy shapes, boids, Game of Life) work with sliders alone.
 
 ## How sketches run
 
@@ -38,6 +38,12 @@ Randomness comes from the layer's seed. `noise` has its own generator, so callin
 | [`design-system/`](design-system/) | Tokens, CSS, the Lucide icon sprite, the Inter font, checks and a live showcase |
 | [`src/`](src/) | The app: React primitives (`design-system/`), shared types (`lib/`), app parts (`components/`), features (`features/`), the shell (`app/`) |
 
+## Node layers
+
+Add layer, Node graph builds a drawing from connected nodes instead of code. The Nodes tab (next to Code and Timeline) is the editor: drag from an output port to an input to connect, Delete removes the selection, double-click the canvas or press Add node to search the 37 node types (shapes, points, generators such as Voronoi, flow lines, L-systems and contours, modifiers such as offset, booleans, hatching and hand-drawn lines, repeaters, values such as Time and Math). Selecting a node puts its inputs in the inspector. Port shapes say what flows: a diamond for shapes, a triangle for points, a square for numbers; a number output can drive any number input, so Time can animate anything.
+
+The graph is saved in the layer's `graph` parameter, so undo, saving, exports and SVG work as for any layer. The engine ([`src/nodes/nodes.js`](src/nodes/nodes.js)) runs in the sketch worker on `geo`. It evaluates only what the Output node needs, caches every node's result, and reruns a node only when its inputs, its upstream results or (for nodes fed by Time) the frame change. A 200-node chain runs in about 12 ms the first time; an edit reruns only the nodes below it. A failing node shows its error and passes empty results on, so the rest of the graph keeps drawing; loops are refused when you connect and ignored if a file contains one. Nodes that need Voronoi (d3-delaunay) or offsets and booleans (Clipper) switch those libraries on for the layer.
+
 ## Run it
 
 ```sh
@@ -72,4 +78,4 @@ Dark only, monochrome, Inter only, no corner radius. See [DESIGN.md](DESIGN.md).
 
 Vishesh Kathuria.
 
-Third-party assets: Inter (SIL Open Font License 1.1, `design-system/fonts/LICENSE-Inter-OFL.txt`), Lucide icons (ISC, `design-system/icons/LICENSE-Lucide-ISC.txt`). Guest libraries keep their own licences: p5 (LGPL-2.1), q5 (LGPL-3.0), PixiJS (MIT), Clipper (Boost Software License 1.0, in the file's header), Matter.js, Planck.js, Culori and p5.brush (MIT), d3-delaunay (ISC), chroma.js (BSD-3-Clause and Apache-2.0).
+Third-party assets: Inter (SIL Open Font License 1.1, `design-system/fonts/LICENSE-Inter-OFL.txt`), Lucide icons (ISC, `design-system/icons/LICENSE-Lucide-ISC.txt`). Guest libraries keep their own licences: p5 (LGPL-2.1), q5 (LGPL-3.0), PixiJS (MIT), Clipper (Boost Software License 1.0, in the file's header), React Flow (MIT), Matter.js, Planck.js, Culori and p5.brush (MIT), d3-delaunay (ISC), chroma.js (BSD-3-Clause and Apache-2.0).

@@ -46,6 +46,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
     "@lezer/highlight": "1.2.5",
+    "@xyflow/react": "13.0.3",
     "acorn": "8.19.0",
     "clipper-lib": "6.4.2",
     "gifenc": "^1.0.3",

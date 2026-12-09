@@ -5,6 +5,7 @@
 // classic worker cannot parse. Types come in through inline import() type references instead.
 type HostToWorker = import('./protocol').HostToWorker;
 type WorkerToHost = import('./protocol').WorkerToHost;
+type NodeInfo = import('./protocol').NodeInfo;
 
 // Everything lives in this closure: the global scope belongs to p5 global mode and the user's sketch,
 // so a sketch that declares `function init()` or `step` never collides with the worker's own names.
@@ -663,8 +664,15 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   RECORD = m.record === true;
   if (RECORD) recordPath2D();
   // geo: the geometry toolkit (src/geo/geo.js), a global in every sketch, its noise seeded per layer.
-  if (m.geo) g.geo = new Function(`${m.geo}
-return createGeo;`)()(m.seed);
+  // nodes: the node graph engine (src/nodes/nodes.js) that node layers run, built on that geo.
+  if (m.geo) {
+    const [createGeo, createNodes] = new Function(`${m.geo}
+return [createGeo, createNodes];`)();
+    g.geo = createGeo(m.seed);
+    g.nodes = createNodes(g.geo);
+    // Node layers report each node's result (a count, a value or an error) for the editor.
+    g.__reportNodes = (info: NodeInfo) => post({ type: 'nodes', info });
+  }
   if (runtime === 'p5' && !(await initP5(m.libraryUrl))) return;
   if (runtime === 'pixi') {
     try {

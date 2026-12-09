@@ -416,7 +416,7 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | EmptyState | `.empty` | — | — | React ready |
 | CodeSurface | `.code` | — | — | React ready (CodeMirror theme in Phase 0) |
 | Timeline parts | `.timeline`, `.key`, `.playhead`, `.timecode` | key ease: smooth, linear, hold | — | React ready (Timeline, TimelineKey) |
-| Graph parts | `.graph`, `.node`, `.port`, `.wire` | node state: normal, selected, error, bypassed; port type: value, geometry, field | — | css ready |
+| Graph parts | `.graph`, `.node`, `.port`, GraphCanvas, GraphPort | node state: normal, selected, error, bypassed; port type: value, geometry, field | xyflow | built |
 | Canvas overlays | `.selection`, `.handle`, `.size-label`, `.guide` | — | — | css ready |
 | Splitter | `.splitter` | vertical, horizontal | — | React ready |
 | CommandPalette | `.command` inside a dialog | — | — | css ready |
@@ -604,6 +604,11 @@ The CodeMirror 6 theme is built from these tokens. Inter with `ss02`, tabular fi
 - Port shapes name the type: square for values, diamond for geometry, triangle for fields. Connected ports are filled.
 - Wires: bezier curves; idle gray.7, data that changed this frame gray.10, selected white and 2px.
 - States: selected (white boundary and ring), error (inverted header and an error line naming the fix), bypassed (50% opacity, dashed boundary).
+- Built on xyflow through `GraphCanvas` and `GraphPort` (src/design-system/components/graph.tsx); never import xyflow directly. A port's hit area is 16px over its 8px shape.
+- Rows truncate: a long name or value ends in an ellipsis inside the node, and the inspector shows it whole. The header's count uses grouped digits. An error line stops at three lines; the inspector's Message has all of it.
+- Inputs that take wires (shapes, points, numbers) have a port; the rest (choices, colours, text, switches) are rows in tertiary text with no port, set in the inspector.
+- A node type the app does not know (a newer file) shows as "Unknown node" with an alert icon and the ports its wires use, so it can be seen and deleted.
+- Fit view leaves 32px around the nodes and never zooms past 100%. A new node goes at the centre of the view, or the nearest free spot, and the view pans to it if it lands outside.
 
 ### 6.25 Canvas overlays
 

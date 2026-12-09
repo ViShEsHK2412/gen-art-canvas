@@ -34,7 +34,7 @@
       "licenseFile": "LICENSE",
       "global": "d3",
       "description": "Fast Delaunay triangulation and Voronoi diagrams.",
-      "detect": "\\bd3\\.(Delaunay|Voronoi)\\b",
+      "detect": "\\bd3\\.(Delaunay|Voronoi)\\b|\\bgeo\\.(voronoi|delaunay|relax)\\(",
       "runtimes": ["p5", "canvas", "pixi"]
     },
     {

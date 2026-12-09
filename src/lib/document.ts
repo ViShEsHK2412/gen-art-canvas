@@ -3,6 +3,8 @@ import { setKey, valueAt, type Ease, type Track } from './animation';
 import { analyzeSketch, clampNumber, mergeValues, type CodeProblem, type ParamSpec, type ParamValue, type ParamValues } from './params';
 import { normalizeLibraries } from './libraries';
 import type { P5Major, Preset, Runtime } from './presets';
+import { isNodeLayer, NODES } from '@/nodes/node-layer';
+import type { GraphDef } from '@/nodes/nodes';
 
 export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply' | 'overlay' | 'difference' | 'lighten' | 'darken';
 export const BLEND_MODES: ReadonlyArray<{ value: BlendMode; label: string }> = [
@@ -123,7 +125,12 @@ export type Action =
   | { type: 'resetParams'; id: string }
   | { type: 'draft'; id: string; draft: string }
   | { type: 'run'; id: string }
-  | { type: 'restart'; id: string };
+  | { type: 'restart'; id: string }
+  /**
+   * A node layer's new graph. `merge` names a continuous gesture (dragging one node, scrubbing one
+   * input) so it makes one undo step. Libraries its nodes need are switched on.
+   */
+  | { type: 'graph'; id: string; graph: GraphDef; merge?: string };
 
 const MAX_NAME = 120;
 
@@ -239,6 +246,14 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
     }
     case 'restart':
       return update(action.id, l => ({ ...l, run: l.run + 1 }));
+    case 'graph':
+      return update(action.id, l => {
+        if (!isNodeLayer(l)) return l;
+        const graph = JSON.stringify(action.graph);
+        if (graph === l.values.graph) return l;
+        const need = NODES.librariesOf(action.graph).filter(id => !l.libraries.includes(id));
+        return { ...l, values: { ...l.values, graph }, libraries: need.length ? normalizeLibraries([...l.libraries, ...need]) : l.libraries };
+      });
     case 'artboard':
       return { ...state, artboard: action.size };
   }
@@ -284,6 +299,8 @@ function mergeKey(a: Action): string | null {
   switch (a.type) {
     case 'param':
       return `param:${a.id}:${a.key}`;
+    case 'graph':
+      return a.merge ? `graph:${a.id}:${a.merge}` : null;
     case 'set':
       return `set:${a.id}:${Object.keys(a.patch).sort().join(',')}`;
     case 'moveKey':
