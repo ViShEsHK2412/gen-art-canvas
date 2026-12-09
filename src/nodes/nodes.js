@@ -617,6 +617,9 @@ export function createNodes(geo) {
 
   // ---- drawing ----------------------------------------------------------------------------------
   /** Draws a run's output: background, then shapes in order, batching runs of the same style. */
+  /** Points per canvas path when drawing the Output; far below where Chrome stops drawing. */
+  const DRAW_CHUNK = 200_000;
+
   function draw(ctx, result, width, height) {
     const o = result?.output;
     if (!o) {
@@ -636,9 +639,13 @@ export function createNodes(geo) {
       const stroke = st ? st.stroke : o.stroke, fill = st ? st.fill : null, w = st ? st.width : o.width;
       ctx.beginPath();
       let j = i;
-      for (; j < list.length && list[j].style === st; j++) {
+      // Chrome silently draws nothing for one path of several million points: stroke in chunks,
+      // split between shapes (never inside one), so even-odd fills within a shape are unchanged.
+      let points = 0;
+      for (; j < list.length && list[j].style === st && (j === i || points < DRAW_CHUNK); j++) {
         const s = list[j];
         if (s.path.length) geo.trace(ctx, s.path, s.closed);
+        points += s.path.length;
       }
       if (fill) {
         ctx.fillStyle = fill;
