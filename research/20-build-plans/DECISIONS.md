@@ -2,7 +2,9 @@
 
 This file collects every "DECISION NEEDED" the phase planners raise. Each has a recommendation; the user approves or changes them. Once decided, a decision moves to the "Decided" table, and the phase file is updated to match.
 
-## Open
+## All approved
+
+**2026-12-12: the user approved every recommendation below as written.** Each phase file already follows these recommendations. If one turns out wrong while building, raise it with the user before changing it.
 
 ### Phase 0 (phase-0.md)
 | # | Question | Recommendation |
@@ -140,3 +142,4 @@ This file collects every "DECISION NEEDED" the phase planners raise. Each has a 
 | — | dagre for node auto layout and Tidy (L), Phase 7 | 2026-12-09 |
 | — | D1: one main controller + up to 3 extras | 2026-12-09 |
 | — | Start with Phase 0 | 2026-12-09 |
+| — | All 85 recommendations in this file | 2026-12-12 |
