@@ -6,6 +6,9 @@ import { SWIFTSHADER_ARGS } from './e2e/browser-args';
 const chromium = { browserName: 'chromium' as const, deviceScaleFactor: 1, launchOptions: { args: SWIFTSHADER_ARGS } };
 
 export default defineConfig({
+  // Every browser renders in software (SwiftShader): more than 4 at once starves the sketches until
+  // their 10 s setup watchdog fires.
+  workers: 4,
   globalSetup: './e2e/pixel/swiftshader-guard.ts',
   webServer: { command: 'npm run dev', port: 5173, reuseExistingServer: true, timeout: 120_000 },
   use: { baseURL: 'http://localhost:5173' },

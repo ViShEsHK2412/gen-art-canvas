@@ -44,9 +44,11 @@ export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera
     const off = camera.subscribe(sync);
 
     let cancelTween = () => {};
+    let heading: CameraState | null = null;
     const animateTo = (target: CameraState) => {
       cancelTween();
-      cancelTween = animateCamera(camera, target);
+      heading = target;
+      cancelTween = animateCamera(camera, target, undefined, () => (heading = null));
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -60,13 +62,17 @@ export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera
         const pinch = e.deltaMode === 0 && Math.abs(e.deltaY) < 50;
         if (pinch) {
           cancelTween();
+          heading = null;
           camera.set(zoomAt(t, clampK(t.k * 2 ** (-e.deltaY * 0.01)), px, py));
         } else {
-          animateTo(zoomAt(t, nextPreset(t.k, e.deltaY < 0 ? 1 : -1), px, py));
+          // Quick wheel notches add up: each steps from where the last was heading.
+          const from = heading ?? t;
+          animateTo(zoomAt(from, nextPreset(from.k, e.deltaY < 0 ? 1 : -1), px, py));
         }
         return;
       }
       cancelTween();
+      heading = null;
       let dx = e.deltaX * unit;
       let dy = e.deltaY * unit;
       if (e.shiftKey && dx === 0) [dx, dy] = [dy, dx];
@@ -84,7 +90,7 @@ export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera
 }
 
 /** Eases the camera to a target (wheel presets, keys, the View menu): 120 ms ease-out. Returns a cancel. */
-export function animateCamera(camera: Camera, target: CameraState, ms = TWEEN_MS): () => void {
+export function animateCamera(camera: Camera, target: CameraState, ms = TWEEN_MS, done?: () => void): () => void {
   const from = camera.get();
   const t0 = performance.now();
   let raf = 0;
@@ -96,6 +102,7 @@ export function animateCamera(camera: Camera, target: CameraState, ms = TWEEN_MS
     const s = target.k === from.k ? e : (k - from.k) / (target.k - from.k);
     camera.set({ k, x: from.x + (target.x - from.x) * s, y: from.y + (target.y - from.y) * s });
     if (p < 1) raf = requestAnimationFrame(step);
+    else done?.();
   };
   raf = requestAnimationFrame(step);
   return () => cancelAnimationFrame(raf);

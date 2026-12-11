@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { centredAt, fit, nextPreset, zoomAt, type Camera } from './camera';
+import { centredAt, fit, nextPreset, zoomAt, type Camera, type CameraState } from './camera';
 import { animateCamera } from './use-camera-input';
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -54,8 +54,33 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
       if (g.zoom && !g.space) el.dataset.zoom = g.zoom;
       else delete el.dataset.zoom;
     };
-    const go = (target: ReturnType<Camera['get']>) => animateCamera(camera, target);
+    // One animation at a time: a new key press cancels the last and starts from where it was heading,
+    // so pressing Ctrl+= three times quickly lands three presets up.
+    let heading: CameraState | null = null;
+    let cancel = () => {};
+    const go = (target: CameraState) => {
+      cancel();
+      heading = target;
+      cancel = animateCamera(camera, target, undefined, () => (heading = null));
+    };
+    const from = () => heading ?? camera.get();
     const artRect = (): Rect => ({ x: 0, y: 0, ...latest.current.artboard() });
+
+    const zoomBy = (dir: 1 | -1) => {
+      const t = from();
+      const v = view();
+      go(zoomAt(t, nextPreset(t.k, dir), v.width / 2, v.height / 2));
+    };
+    const c = {
+      zoomIn: () => zoomBy(1),
+      zoomOut: () => zoomBy(-1),
+      actual: () => go(centredAt(artRect(), view(), 1)),
+      fitArtboard: () => go(fit(artRect(), view(), FIT_PAD)),
+      fitSelection: () => {
+        const sel = latest.current.selection();
+        go(sel ? fit(sel, view(), SELECTION_PAD, SELECTION_MAX_K) : fit(artRect(), view(), FIT_PAD));
+      },
+    };
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -77,22 +102,19 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
       // Ctrl/Cmd or Shift with = and −: the next preset around the centre (never the browser's zoom).
       if ((plus || minus) && (mod || e.shiftKey)) {
         e.preventDefault();
-        const t = camera.get();
-        const v = view();
-        go(zoomAt(t, nextPreset(t.k, plus ? 1 : -1), v.width / 2, v.height / 2));
+        zoomBy(plus ? 1 : -1);
         return;
       }
       if (mod) return;
       if (e.shiftKey && e.code === 'Digit0') {
         e.preventDefault();
-        go(centredAt(artRect(), view(), 1));
+        c.actual();
       } else if (e.shiftKey && e.code === 'Digit1') {
         e.preventDefault();
-        go(fit(artRect(), view(), FIT_PAD));
+        c.fitArtboard();
       } else if (e.shiftKey && e.code === 'Digit2') {
         e.preventDefault();
-        const sel = latest.current.selection();
-        go(sel ? fit(sel, view(), SELECTION_PAD, SELECTION_MAX_K) : fit(artRect(), view(), FIT_PAD));
+        c.fitSelection();
       } else if (e.code === 'KeyZ' && !e.shiftKey) {
         g.zoom = e.altKey ? 'out' : 'in';
         setMode();
@@ -136,7 +158,7 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
         e.preventDefault();
         e.stopPropagation();
         const r = el.getBoundingClientRect();
-        const t = camera.get();
+        const t = from();
         go(zoomAt(t, nextPreset(t.k, g.zoom === 'in' ? 1 : -1), e.clientX - r.left, e.clientY - r.top));
       }
     };
@@ -161,6 +183,7 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
     // Capture: runs before the handles, so Space-drag and Z-click never move a layer.
     el.addEventListener('pointerdown', onDown, { capture: true });
     return () => {
+      cancel();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', reset);

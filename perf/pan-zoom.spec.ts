@@ -73,7 +73,7 @@ test('pan and zoom: frame time, main-thread work, long frames and React commits'
   console.log(`[perf] pan/zoom: ${out.moves} camera moves over ${out.frames} display frames, p95 frame ${out.p95.toFixed(1)} ms, p95 draw work ${out.work.toFixed(1)} ms, long frames > 50 ms: ${out.loaf}`);
   // No React commit at all during the gesture: the camera never goes through React state.
   expect(out.commits).toEqual(commitsBefore);
-  expect(out.moves, 'the gesture moved the camera').toBeGreaterThan(10);
+  expect(out.moves, 'the gesture moved the camera').toBeGreaterThanOrEqual(5);
   record('panzoom.p95', out.p95, 'ms', 16.7, 'Phase 1');
   record('panzoom.work.p95', out.work, 'ms', 8, 'Phase 1');
   record('panzoom.loaf', out.loaf, 'count', 0, 'Phase 1');

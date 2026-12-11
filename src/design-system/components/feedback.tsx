@@ -17,9 +17,10 @@ export function Status({ state, children, className }: { state: StatusState; chi
 
 export type BadgeTone = 'neutral' | 'strong' | 'inverse';
 
-export function Badge({ tone = 'neutral', icon, children, className }: { tone?: BadgeTone; icon?: IconName; children: ReactNode; className?: string }) {
+/** `solid`: an opaque ground, for badges over artwork (the canvas). */
+export function Badge({ tone = 'neutral', icon, solid = false, children, className }: { tone?: BadgeTone; icon?: IconName; solid?: boolean; children: ReactNode; className?: string }) {
   return (
-    <span className={cn('badge', className)} data-tone={tone === 'neutral' ? undefined : tone}>
+    <span className={cn('badge', className)} data-tone={tone === 'neutral' ? undefined : tone} data-solid={solid || undefined}>
       {icon && <Icon name={icon} size="sm" />}
       {children}
     </span>

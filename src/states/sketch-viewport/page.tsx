@@ -19,7 +19,7 @@ export function SketchViewportStates() {
   const [active, setActive] = useParam<string>('__state', list[0]?.id ?? 'empty');
   const state = list.find(s => s.id === active) ?? list[0]!;
   // One frame source per state, size and dataset: switching states never re-renders a stale picture.
-  const frames = useMemo(() => (state.frame ? mockFrames(state.frame.w, state.frame.h) : null), [state]);
+  const frames = useMemo(() => (state.frame ? mockFrames(state.frame.w, state.frame.h, state.pattern) : null), [state]);
 
   const artboard = state.artboard ?? { width: 1080, height: 1080 };
   // A camera at the state's zoom, centred on a 960 × 600 canvas (the 320 px width re-centres on resize).
