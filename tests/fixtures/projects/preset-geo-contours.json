@@ -1,0 +1,33 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-geo-contours",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5x-12",
+      "name": "Contour map",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  levels: { value: 16, min: 2, max: 60, step: 1 },\n  scale: { value: 0.003, min: 0.0005, max: 0.015, step: 0.0005, label: 'Noise scale' },\n  resolution: { value: 6, min: 2, max: 24, step: 1, label: 'Sampling' },\n  speed: { value: 0.1, min: 0, max: 1, step: 0.01 },\n  weight: { value: 1, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nexport function draw({ ctx, t, width, height, params }) {\n  const s = params.scale;\n  const z = t * params.speed + params.variation * 3.1;\n  const field = (x, y) => geo.noise(x * s, y * s, z) + 0.5 * geo.noise(x * s * 2.1, y * s * 2.1, z + 9);\n  const levels = Array.from({ length: params.levels }, (_, i) => -1.2 + (2.4 * (i + 0.5)) / params.levels);\n  const lines = geo.contours(field, width, height, params.resolution, levels);\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = params.weight;\n  ctx.lineJoin = 'round';\n  ctx.beginPath();\n  geo.trace(ctx, lines);\n  ctx.stroke();\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "levels": 16,
+        "scale": 0.003,
+        "resolution": 6,
+        "speed": 0.1,
+        "weight": 1,
+        "variation": 1,
+        "color": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

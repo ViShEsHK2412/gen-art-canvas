@@ -1,0 +1,34 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-geo-flow-lines",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5s-x",
+      "name": "Flow lines",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  spacing: { value: 10, min: 4, max: 60, step: 0.5, label: 'Spacing' },\n  scale: { value: 0.0025, min: 0.0005, max: 0.01, step: 0.0005, label: 'Noise scale' },\n  turn: { value: 2, min: 0, max: 8, step: 0.1 },\n  length: { value: 400, min: 10, max: 1500, label: 'Max length' },\n  reveal: { value: 4, min: 0, max: 20, step: 0.5, label: 'Draw-on (s)' },\n  weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', lines: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  const { spacing, scale, turn, length, variation } = params;\n  const key = [spacing, scale, turn, length, variation, width, height].join();\n  if (key !== cache.key) {\n    const field = (x, y) => geo.noise(x * scale, y * scale, variation * 7.31) * turn * Math.PI;\n    const lines = geo.withSeed(variation, () =>\n      geo.flowLines(field, geo.poisson(width, height, spacing), { step: 2, steps: length / 2, gap: spacing, box: [0, 0, width, height] }),\n    );\n    cache = { key, lines };\n  }\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  const shown = params.reveal > 0 ? Math.min(1, t / params.reveal) : 1;\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = params.weight;\n  ctx.lineCap = 'round';\n  ctx.beginPath();\n  for (const line of cache.lines) {\n    const n = Math.max(2, Math.round(line.length * shown));\n    geo.trace(ctx, line.slice(0, n));\n  }\n  ctx.stroke();\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "spacing": 10,
+        "scale": 0.0025,
+        "turn": 2,
+        "length": 400,
+        "reveal": 4,
+        "weight": 1.25,
+        "variation": 1,
+        "color": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

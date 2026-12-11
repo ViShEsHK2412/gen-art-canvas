@@ -1,0 +1,31 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-pixi-swarm",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5p-u",
+      "name": "Swarm (Pixi)",
+      "runtime": "pixi",
+      "p5": "2",
+      "code": "// PixiJS. setup() and draw() get the app, the PIXI namespace, time in seconds and your params.\nexport const params = {\n  count: { value: 12000, min: 1000, max: 60000, step: 1000 },\n  speed: { value: 1, min: 0, max: 4, step: 0.05 },\n  spread: { value: 380, min: 40, max: 540 },\n  dot: { value: 3, min: 1, max: 12, step: 0.5, label: 'Dot size' },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet field, dots = [], texture, made = '';\n\nexport function setup({ app, PIXI }) {\n  field = new PIXI.ParticleContainer({ dynamicProperties: { position: true, color: false } });\n  app.stage.addChild(field);\n  app.stage.blendMode = 'add';\n}\n\nfunction build(PIXI, app, params) {\n  field.removeParticles();\n  texture?.destroy(true);\n  texture = app.renderer.generateTexture(new PIXI.Graphics().circle(0, 0, params.dot * 2).fill(0xffffff));\n  dots = [];\n  for (let i = 0; i < params.count; i++) {\n    const p = new PIXI.Particle({ texture, anchorX: 0.5, anchorY: 0.5, scaleX: 0.5, scaleY: 0.5, tint: params.color, alpha: 0.35 });\n    p.a = Math.random() * Math.PI * 2;\n    p.r = Math.sqrt(Math.random());\n    p.w = 0.3 + Math.random() * 0.7;\n    field.addParticle(p);\n    dots.push(p);\n  }\n}\n\nexport function draw({ app, PIXI, t, width, height, params }) {\n  const key = [params.count, params.dot, params.color].join();\n  if (key !== made) {\n    build(PIXI, app, params);\n    made = key;\n  }\n  const cx = width / 2 + Math.sin(t * 0.3) * 80;\n  const cy = height / 2 + Math.cos(t * 0.23) * 80;\n  for (const p of dots) {\n    const a = p.a + t * params.speed * p.w;\n    const r = p.r * params.spread * (0.85 + 0.15 * Math.sin(t * 2 + p.a * 3));\n    p.x = cx + Math.cos(a) * r;\n    p.y = cy + Math.sin(a * 1.02) * r;\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "count": 12000,
+        "speed": 1,
+        "spread": 380,
+        "dot": 3,
+        "color": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

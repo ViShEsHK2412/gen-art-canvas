@@ -1,0 +1,27 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-blank-p5",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k62-17",
+      "name": "Untitled sketch",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  size: { value: 200, min: 10, max: 800 },\n};\n\nfunction setup() {\n  createCanvas(1080, 1080);\n}\n\nfunction draw() {\n  background(7);\n  noStroke();\n  fill(245);\n  circle(width / 2, height / 2, params.size);\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "size": 200
+      }
+    }
+  ],
+  "tracks": []
+}

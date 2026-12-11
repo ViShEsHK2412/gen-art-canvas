@@ -1,0 +1,36 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-colour-bands",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5l-q",
+      "name": "Colour bands",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "chroma"
+      ],
+      "code": "export const params = {\n  from: '#0b1d51',\n  mid: '#e0475b',\n  to: '#f7c873',\n  mode: { value: 'oklch', options: ['oklch', 'lab', 'lch', 'rgb'] },\n  bands: { value: 28, min: 2, max: 120 },\n  wave: { value: 50, min: 0, max: 200 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n};\n\nlet scale = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.mid, p.to, p.mode].join();\n  if (key !== built) {\n    scale = chroma.scale([p.from, p.mid, p.to]).mode(p.mode);\n    built = key;\n  }\n  const step = height / p.bands;\n  // Top band first; each one below covers the one above from its wavy edge down.\n  for (let i = 0; i < p.bands; i++) {\n    ctx.fillStyle = scale(p.bands === 1 ? 0 : i / (p.bands - 1)).hex();\n    ctx.beginPath();\n    ctx.moveTo(0, height);\n    for (let x = 0; x <= width; x += 12) {\n      const y = i * step + Math.sin(x * 0.006 + t * p.speed + i * 0.35) * p.wave * Math.sin(i * 0.2 + t * p.speed * 0.3);\n      ctx.lineTo(x, i === 0 ? 0 : y);\n    }\n    ctx.lineTo(width, height);\n    ctx.closePath();\n    ctx.fill();\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "from": "#0b1d51",
+        "mid": "#e0475b",
+        "to": "#f7c873",
+        "mode": "oklch",
+        "bands": 28,
+        "wave": 50,
+        "speed": 1
+      }
+    }
+  ],
+  "tracks": []
+}

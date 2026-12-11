@@ -1,0 +1,36 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-pencil-study",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5n-s",
+      "name": "Pencil study",
+      "runtime": "p5",
+      "p5": "2",
+      "libraries": [
+        "p5-brush"
+      ],
+      "code": "export const params = {\n  shapes: { value: 12, min: 1, max: 60 },\n  pencil: { value: '2B', options: ['2B', 'HB', '2H', 'cpencil', 'charcoal', 'pen', 'rotring', 'marker'] },\n  hatch: { value: 7, min: 2, max: 40, label: 'Hatch spacing' },\n  angle: { value: 45, min: 0, max: 180, label: 'Hatch angle' },\n  wobble: { value: 1, min: 0, max: 6, step: 0.1 },\n  ink: '#262626',\n  paper: '#f2efe8',\n};\n\nlet base = 0;\nlet drawn = '';\n\nfunction setup() {\n  createCanvas(1080, 1080, WEBGL);\n  angleMode(DEGREES);\n  brush.scaleBrushes(2.5);\n  base = floor(random(1e9));\n}\n\nfunction draw() {\n  // Brush strokes are slow, so the drawing is redone only when a parameter changes.\n  const key = JSON.stringify(params);\n  if (key === drawn) return;\n  drawn = key;\n  randomSeed(base);\n  noiseSeed(base);\n  background(params.paper);\n  if (params.wobble > 0) brush.wiggle(params.wobble);\n  else brush.noField();\n  brush.set(params.pencil, params.ink, 1.6);\n  brush.hatch(params.hatch, params.angle, { rand: 0.1 });\n  const w = width * 0.4;\n  for (let i = 0; i < params.shapes; i++) {\n    const x = random(-w, w);\n    const y = random(-w, w);\n    const s = random(60, 220);\n    if (random() < 0.5) brush.rect(x, y, s, s * random(0.5, 1.5), 'center');\n    else brush.circle(x, y, s / 2);\n  }\n  brush.noHatch();\n  brush.line(-w, w + 60, w, w + 60);\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "shapes": 12,
+        "pencil": "2B",
+        "hatch": 7,
+        "angle": 45,
+        "wobble": 1,
+        "ink": "#262626",
+        "paper": "#f2efe8"
+      }
+    }
+  ],
+  "tracks": []
+}

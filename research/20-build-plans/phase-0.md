@@ -835,3 +835,8 @@ Run `npm run gate` on a clean clone, then the manual items.
   - Video frames are decoded with mediabunny, not a `<video>` element: in headless Chromium `<video>` → canvas returned crushed blacks (7 → 0) though the files are correct (full-range BT.709; a grey ramp round-trips exactly).
   - The web page export gained `#paused` (opens holding frame 0). With it, the page matches the PNG export with **0** differing pixels at 1080².
   - `GAC_NO_WEBGL=1` makes the guard launch without WebGL, to prove the run fails rather than skips.
+- **0.3** done. Fixtures and goldens are made by the `golden` vitest project in update mode (`npm run fixtures:update` runs it with `VITE_UPDATE_GOLDENS=1`), because building a project needs the app's TypeScript modules; `scripts/make-project-fixtures.mjs` is the wrapper. Differences from the plan:
+  - the spec is a vitest browser test (`tests/golden/old-projects.browser.test.ts`, same SwiftShader Chromium), run by `npm run test:golden` inside `npm run gate`, not by `check` (it takes about 7 minutes);
+  - goldens are rendered at half size (540 on the long side) to keep the repo small (5.6 MB for 62 PNGs); 'auto' artboards render at the 1080² fallback;
+  - the 6 composites are groups, masks (plain and inverted), all 8 blend modes, keyframes (a param and @rotation), a node layer, and an 800² artboard.
+  - Passed twice in a row (32/32 both times). `vite.config.ts` and `package.json` in this commit already carry the `generate` project and perf scripts from 0.5.
