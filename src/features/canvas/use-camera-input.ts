@@ -13,7 +13,7 @@ const TWEEN_MS = 120;
  * held) and touch pinch. The wheel is ours: Ctrl+wheel zooms around the cursor (a trackpad pinch
  * smoothly, a mouse wheel by presets), a plain wheel pans and Shift swaps the axes.
  */
-export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera, spaceHeld: RefObject<boolean>): void {
+export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera, gesture: RefObject<{ space: boolean }>): void {
   useEffect(() => {
     const host = el.current;
     if (!host) return;
@@ -23,7 +23,7 @@ export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera
       .filter((e: Event) => {
         if (e.type === 'mousedown') {
           const m = e as MouseEvent;
-          return m.button === 1 || (m.button === 0 && !!spaceHeld.current);
+          return m.button === 1 || (m.button === 0 && gesture.current.space);
         }
         return e.type.startsWith('touch');
       })
@@ -80,7 +80,7 @@ export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera
       host.removeEventListener('wheel', onWheel);
       sel.on('.zoom', null);
     };
-  }, [el, camera, spaceHeld]);
+  }, [el, camera, gesture]);
 }
 
 /** Eases the camera to a target (wheel presets, keys, the View menu): 120 ms ease-out. Returns a cancel. */

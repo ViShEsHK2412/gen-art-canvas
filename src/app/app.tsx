@@ -108,7 +108,6 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const [store] = useState<DocumentStore>(() => createDocumentStore(initial));
   // The canvas camera: outside the document (never in undo) and outside React state.
   const [camera] = useState(() => createCamera());
-  const spaceHeld = useRef(false);
   const doc = useDocument(store);
   const history = useHistory(store);
   const { dispatch } = store;
@@ -315,11 +314,13 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     if (l && !l.locked) setDeleting(id);
   };
 
-  // ---- keyboard: Space, undo/redo, save/open ---------------------------------------------------
+  // ---- keyboard: undo/redo, save/open (the canvas owns Space and the zoom keys) -------------------
   const actions = useRef({ toggle, save, open, exportOpen: () => {} });
   useEffect(() => {
     actions.current = { toggle, save, open, exportOpen: () => doc.layers.length > 0 && setExporting(true) };
   });
+  // Stable, so the memoized canvas does not re-render when play state changes.
+  const togglePlay = useCallback(() => actions.current.toggle(), []);
   useEffect(() => {
     const typing = (t: Element | null) => !!t?.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
     const onKey = (e: KeyboardEvent) => {
@@ -344,9 +345,6 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       } else if (mod && !typing(t) && k === 'y') {
         e.preventDefault();
         store.redo();
-      } else if (e.code === 'Space' && !e.repeat && !t?.closest('input, textarea, select, button, dialog, [role="slider"], [role="option"], [role="separator"], [contenteditable="true"], .cm-editor')) {
-        e.preventDefault();
-        a.toggle();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -493,7 +491,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <SketchViewport camera={camera} viewKey={name} spaceHeld={spaceHeld} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

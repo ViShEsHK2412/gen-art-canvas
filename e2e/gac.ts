@@ -4,6 +4,7 @@ export interface GacLayer {
   name: string;
   visible: boolean;
   runnable: string;
+  transform?: { x: number; y: number; scale: number; rotation: number };
 }
 
 export interface Gac {

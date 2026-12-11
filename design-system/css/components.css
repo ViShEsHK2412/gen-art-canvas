@@ -1177,6 +1177,12 @@ html[data-resizing] * { user-select: none; }
 
 /* Transform handles on the artboard (DESIGN.md §6.25): a 1px white box, 7px square corners with a dark
    fill and white edge, a round rotate handle on a stem, the anchor as a small cross. */
+/* Canvas pointer modes: Space held (drag pans) and Z held (click zooms) override every cursor inside. */
+.canvas-host[data-pan] { cursor: grab; }
+.canvas-host[data-pan="dragging"] { cursor: grabbing; }
+.canvas-host[data-zoom="in"] { cursor: zoom-in; }
+.canvas-host[data-zoom="out"] { cursor: zoom-out; }
+.canvas-host[data-pan] *, .canvas-host[data-zoom] * { cursor: inherit; }
 /* The canvas camera layer: its transform is set by the camera (--_cam), never by React. */
 .camera-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; transform: var(--_cam, none); }
 .transform-handles { position: absolute; top: 0; left: 0; max-width: none; overflow: visible; pointer-events: none; outline: none; }
