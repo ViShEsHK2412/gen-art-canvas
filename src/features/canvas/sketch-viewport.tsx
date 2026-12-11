@@ -10,7 +10,8 @@ import { exposeForTests } from '@/lib/dev-hook';
 import { contexts, frameDeltas, frameWork, owned } from '@/lib/perf';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState } from './camera';
-import { useCameraInput } from './use-camera-input';
+import { useCanvasKeys } from './use-canvas-keys';
+import { animateCamera, useCameraInput } from './use-camera-input';
 import { debounced, readView, writeView } from './view-store';
 
 export interface ViewLayer {
@@ -47,8 +48,8 @@ export interface SketchViewportProps {
   camera?: Camera;
   /** Saves the camera per project under this key (the project name). */
   viewKey?: string;
-  /** True while Space is held: a left drag then pans. */
-  spaceHeld?: React.RefObject<boolean>;
+  /** A Space tap (pressed and released quickly, without moving the pointer). */
+  onTogglePlay?: () => void;
   className?: string;
 }
 
@@ -77,7 +78,6 @@ interface Scene {
 /** Space around the artboard when it is fitted. */
 const PAD = 48;
 const LABEL_MIN = 240;
-const NO_SPACE = { current: false };
 /** A token as a hex colour for Pixi: tokens are authored in OKLCH, so let the browser resolve them. */
 const cssVar = (name: string): string => {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -109,7 +109,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, spaceHeld = NO_SPACE, className }: SketchViewportProps) {
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -124,7 +124,20 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   useEffect(() => {
     art.current = artboard;
   }, [artboard]);
-  useCameraInput(hostRef, camera, spaceHeld);
+  const gesture = useCanvasKeys(hostRef, camera, {
+    artboard: () => art.current,
+    onTogglePlay,
+    selection: () => {
+      const sel = layers.find(l => l.id === selectedId);
+      const size = sel && sizes[sel.id];
+      if (!sel || !size) return null;
+      const m = placement(size.w, size.h, artboard.width, artboard.height, sel.transform ?? IDENTITY);
+      const pts = [applyMatrix(m, 0, 0), applyMatrix(m, size.w, 0), applyMatrix(m, size.w, size.h), applyMatrix(m, 0, size.h)];
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    },
+  });
+  useCameraInput(hostRef, camera, gesture);
 
   // The Pixi scene, created once per mount. Renders on demand: a new frame, a resize, a layer change.
   useEffect(() => {
@@ -234,6 +247,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       exposeForTests('readComposite', () => {
         const t = camera.get();
         const { width: AW, height: AH } = art.current;
+        // Apply the camera now: its own update waits for the next display frame.
+        applyCamera(t);
         app.render();
         const r = app.renderer.resolution;
         const x0 = Math.max(0, t.x), y0 = Math.max(0, t.y);
@@ -399,6 +414,11 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     applyOrder();
   }, [layers, ready]);
 
+  const fitArtboard = () => {
+    const el = hostRef.current;
+    if (el) animateCamera(camera, fitCamera({ x: 0, y: 0, width: artboard.width, height: artboard.height }, { width: el.clientWidth, height: el.clientHeight }, PAD));
+  };
+
   const problemLayer = layers.find(l => l.id === selectedId && isProblem(l.status)) ?? layers.find(l => isProblem(l.status));
   const problem = problemLayer && isProblem(problemLayer.status) ? problemLayer.status : null;
   const failing = layers.filter(l => isProblem(l.status)).length;
@@ -412,7 +432,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           <SketchProblemMessage layerName={problemLayer.name} status={problem} others={failing - 1} onRestart={onRestart && (() => onRestart(problemLayer.id))} />
         </div>
       )}
-      <div ref={hostRef} className="relative row-start-2 min-h-0 min-w-0 overflow-hidden">
+      <div ref={hostRef} className="canvas-host relative row-start-2 min-h-0 min-w-0 overflow-hidden">
         <span
           ref={labelRef}
           hidden={layers.length === 0}
@@ -444,9 +464,12 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
               Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
             </Badge>
           )}
-          <Badge>
-            <span ref={zoomRef} className="tabular-nums" />
-          </Badge>
+          {/* Double-click fits the artboard (Shift+1 from the keyboard). */}
+          <span onDoubleClick={fitArtboard}>
+            <Badge>
+              <span ref={zoomRef} className="tabular-nums" />
+            </Badge>
+          </span>
         </div>
 
         {layers.length === 0 && (
