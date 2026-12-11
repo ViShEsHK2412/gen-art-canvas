@@ -73,8 +73,11 @@ Measured against the roadmap ([research/11](research/11-development-roadmap.md) 
 
 ```sh
 npm install
+npx playwright install chromium   # once: the browser the tests run in
 npm run dev          # http://localhost:5173/ (Space play/pause, Ctrl+Z/Ctrl+Shift+Z undo/redo, Ctrl+S save, Ctrl+O open, Ctrl+Shift+E export, Ctrl+V paste a sketch; in the Nodes tab Ctrl+G group, B bypass, P preview)
-npm run check        # tokens, contrast, icons, design-system rules, TypeScript, Oxlint + outtrue
+npm run check        # tokens, contrast, icons, design-system rules, TypeScript, Oxlint + outtrue, unit and browser tests
+npm test             # unit tests (*.test.ts) and browser tests (*.browser.test.ts) with vitest
+npm run gate         # check + build + Playwright e2e, pixel and speed tests (the end-of-step and phase gate)
 npm run build        # production build in dist/
 npm run showcase     # design-system showcase at http://localhost:4173/showcase/
 ```

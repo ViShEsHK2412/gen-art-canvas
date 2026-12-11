@@ -10,3 +10,8 @@ Thumbs.db
 .env
 .env.*
 public/vendor/
+
+# test output
+test-results/
+playwright-report/
+perf/results/
