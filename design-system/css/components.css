@@ -684,6 +684,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .badge[data-tone="strong"] { color: var(--color-fg-primary); border-color: var(--color-line-strong); }
 .badge[data-tone="inverse"] { color: var(--color-fg-inverse); background: var(--color-surface-inverse); border-color: var(--color-surface-inverse); }
 .badge .icon { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+/* Badges over artwork (the canvas): a solid ground keeps them readable on any picture. */
+.badge[data-solid] { background: var(--color-surface-base); }
 
 /* Status mark: shape carries the meaning, colour never does. */
 .status { display: inline-flex; align-items: center; gap: var(--space-3); font-size: var(--font-size-ui); color: var(--color-fg-secondary); font-variant-numeric: tabular-nums; } /* tabular: "Playing, 57 fps" ticks without nudging its neighbours */

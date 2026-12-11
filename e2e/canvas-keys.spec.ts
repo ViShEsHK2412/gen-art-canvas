@@ -4,6 +4,18 @@ import { openStarter } from './helpers';
 
 const cam = (page: Page) => page.evaluate(() => window.__gac.camera.get());
 const playing = (page: Page) => page.getByRole('button', { name: 'Pause (Space)' }).isVisible();
+/** Waits until the camera stops moving (its animations take a few frames, longer under load). */
+async function still(page: Page) {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await cam(page));
+      const same = now === last;
+      last = now;
+      return same;
+    }, { intervals: [150], timeout: 10_000 })
+    .toBe(true);
+}
 /** Nothing focused, as after clicking empty space. */
 const blur = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
@@ -86,12 +98,12 @@ test('Ctrl+= zooms the canvas, not the page', async ({ page }) => {
   const dpr = await page.evaluate(() => devicePixelRatio);
   const before = await cam(page);
   await page.keyboard.press('Control+Equal');
-  await page.waitForTimeout(300);
+  await still(page);
   expect(await page.evaluate(() => devicePixelRatio)).toBe(dpr);
   expect((await cam(page)).k).toBeGreaterThan(before.k);
   await page.keyboard.press('Control+Minus');
   await page.keyboard.press('Control+Minus');
-  await page.waitForTimeout(300);
+  await still(page);
   expect((await cam(page)).k).toBeLessThan(before.k);
 });
 
@@ -101,24 +113,24 @@ test('Shift+0, Shift+1 and Shift+2 give 100%, fit and fit selection', async ({ p
     return { w: h.clientWidth, h: h.clientHeight, a: window.__gac.readComposite()!.artboard };
   });
   await page.keyboard.press('Shift+Digit0');
-  await page.waitForTimeout(300);
+  await still(page);
   expect((await cam(page)).k).toBe(1);
   await page.keyboard.press('Shift+Digit1');
-  await page.waitForTimeout(300);
+  await still(page);
   const fitK = Math.min((host.w - 96) / host.a.width, (host.h - 96) / host.a.height);
   expect((await cam(page)).k).toBeCloseTo(fitK, 6);
   // The starter layer fills the artboard, so fitting it uses its 64 px padding.
   await page.keyboard.press('Shift+Digit2');
-  await page.waitForTimeout(300);
+  await still(page);
   const selK = Math.min((host.w - 128) / host.a.width, (host.h - 128) / host.a.height);
   expect((await cam(page)).k).toBeCloseTo(selK, 6);
 });
 
 test('double-clicking the zoom badge fits the artboard', async ({ page }) => {
   await page.keyboard.press('Shift+Digit0');
-  await page.waitForTimeout(300);
+  await still(page);
   await page.locator('.canvas-host').getByText('100%', { exact: true }).dblclick();
-  await page.waitForTimeout(300);
+  await still(page);
   expect((await cam(page)).k).toBeLessThan(1);
 });
 
@@ -130,7 +142,7 @@ test('Z held: a click zooms in at the point (Alt: out) and moves no layer', asyn
   await page.keyboard.down('KeyZ');
   expect(await page.locator('.canvas-host').getAttribute('data-zoom')).toBe('in');
   await page.mouse.click(x, y);
-  await page.waitForTimeout(300);
+  await still(page);
   const zin = await cam(page);
   expect(zin.k).toBeGreaterThan(before.k);
   // The point under the cursor stays put.
@@ -138,7 +150,7 @@ test('Z held: a click zooms in at the point (Alt: out) and moves no layer', asyn
   expect(((local[0]! - zin.x) / zin.k) - ((local[0]! - before.x) / before.k)).toBeCloseTo(0, 3);
   await page.keyboard.down('Alt');
   await page.mouse.click(x, y);
-  await page.waitForTimeout(300);
+  await still(page);
   await page.keyboard.up('Alt');
   await page.keyboard.up('KeyZ');
   expect((await cam(page)).k).toBeLessThan(zin.k);

@@ -7,7 +7,7 @@ export type DataSet = 'demo' | 'worst';
 export interface ViewportState {
   id: string;
   label: string;
-  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera';
+  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera' | 'Display';
   status: SketchStatus;
   /** Canvas size of the mock frame; null renders no picture (nothing has drawn yet). */
   frame: { w: number; h: number } | null;
@@ -22,32 +22,54 @@ export interface ViewportState {
   offsetX?: number;
   /** Saves under this view key; 'corrupt' first writes a broken camera there, which must fall back to fit. */
   viewKey?: string;
+  /** The picture: the default waves, 1 px lines every 3 px, a pixel pattern, or waves on transparency. */
+  pattern?: Pattern;
 }
 
+export type Pattern = 'waves' | 'lines' | 'pixels' | 'transparent';
+
 /** A still picture from a "sketch": draws once, delivered on subscribe, never resolves further. */
-export function mockFrames(w: number, h: number): FrameSource {
+export function mockFrames(w: number, h: number, pattern: Pattern = 'waves'): FrameSource {
   return {
     subscribe(listener: FrameListener) {
       let live = true;
       const c = new OffscreenCanvas(w, h);
       const ctx = c.getContext('2d');
-      if (ctx) {
-        ctx.fillStyle = '#070707';
-        ctx.fillRect(0, 0, w, h);
-        ctx.strokeStyle = 'rgba(245,245,245,0.35)';
-        const step = Math.max(4, Math.round(Math.min(w, h) / 24));
-        for (let y = step; y < h; y += step) {
-          ctx.beginPath();
-          for (let x = 0; x <= w; x += 4) ctx.lineTo(x, y + Math.sin(x * 0.01 + y * 0.03) * step * 0.4);
-          ctx.stroke();
-        }
-      }
+      if (ctx) draw(ctx, w, h, pattern);
       void createImageBitmap(c).then(bmp => (live ? listener(bmp, { frame: 0, timeMs: 0, width: w, height: h }) : bmp.close()));
       return () => {
         live = false;
       };
     },
   };
+}
+
+function draw(ctx: OffscreenCanvasRenderingContext2D, w: number, h: number, pattern: Pattern) {
+  if (pattern === 'lines' || pattern === 'pixels') {
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const v = pattern === 'lines' ? (x % 3 === 0 || y % 3 === 0 ? 245 : 7) : ((x * 7 + y * 13) % 5) * 60;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        img.data[i + 3] = 255;
+      }
+    ctx.putImageData(img, 0, 0);
+    return;
+  }
+  // Waves; on 'transparent' nothing fills behind them, so the checkerboard shows through.
+  if (pattern === 'waves') {
+    ctx.fillStyle = '#070707';
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.strokeStyle = 'rgba(245,245,245,0.35)';
+  ctx.lineWidth = pattern === 'transparent' ? 6 : 1;
+  const step = Math.max(4, Math.round(Math.min(w, h) / 24));
+  for (let y = step; y < h; y += step) {
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 4) ctx.lineTo(x, y + Math.sin(x * 0.01 + y * 0.03) * step * 0.4);
+    ctx.stroke();
+  }
 }
 
 const SQUARE = { w: 1080, h: 1080 };
@@ -113,5 +135,8 @@ export function states(data: DataSet): ViewportState[] {
     { id: 'cam-100', label: 'Zoom 100%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 1 },
     { id: 'cam-6400', label: 'Zoom 6400%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 64 },
     { id: 'cam-corrupt', label: 'Saved camera corrupt (fits)', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, viewKey: 'states-corrupt' },
+    { id: 'q-lines', label: '1 px lines at 33% (mipmaps)', group: 'Display', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 1 / 3, pattern: 'lines' },
+    { id: 'q-pixels', label: 'Pixels at 800% (sharp)', group: 'Display', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 8, pattern: 'pixels' },
+    { id: 'q-transparent', label: 'Transparent background', group: 'Display', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent' },
   ];
 }

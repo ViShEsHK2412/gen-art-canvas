@@ -34,6 +34,9 @@ export async function settle(page: Page): Promise<void> {
         const now = await page.evaluate(() => {
           const g = (window as unknown as { __gac: { snapshot(): { refining: Set<string>; hosts: Map<string, unknown> }; readComposite(): { png: string } | null } }).__gac;
           const snap = g.snapshot();
+          // A stopped layer will never settle: say so instead of timing out on a blank canvas.
+          const stopped = Object.values((snap as unknown as { statuses: Record<string, { kind: string }> }).statuses).find(st => st.kind === 'hung' || st.kind === 'error');
+          if (stopped) throw new Error(`a layer ${stopped.kind === 'hung' ? 'stopped responding' : 'failed'} before the canvas settled (often a starved machine)`);
           if (snap.refining.size > 0 || snap.hosts.size === 0) return '';
           return g.readComposite()?.png ?? '';
         });

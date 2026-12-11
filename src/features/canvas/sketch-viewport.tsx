@@ -1,5 +1,5 @@
 import 'pixi.js/advanced-blend-modes';
-import { Application, Container, Graphics, ImageSource, Matrix, Sprite, Texture } from 'pixi.js';
+import { AlphaFilter, Application, Container, Graphics, ImageSource, Matrix, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
@@ -57,6 +57,12 @@ interface Slot {
   sprite: Sprite | null;
   w: number;
   h: number;
+  /** Whether its texture carries mipmaps (decided when the texture is made; changing it remakes it). */
+  mips: boolean;
+  /** When its last picture arrived: a layer that keeps sending pictures is playing. */
+  lastFrameAt: number;
+  /** Re-checks the mipmap choice once pictures stop arriving. */
+  settle: ReturnType<typeof setTimeout> | undefined;
   off: () => void;
   frames: FrameSource | null;
   transform: LayerTransform;
@@ -73,11 +79,27 @@ interface Scene {
   requestRender: () => void;
   /** Render now, recording the frame's timing (for camera moves, which already arrive once per frame). */
   paint: () => void;
+  /** Counts a picture upload for the next frame's mipmap cost check. */
+  uploaded: (mips: boolean) => void;
+  /** Chooses a layer's mipmaps and scaling for the current zoom and play state. */
+  quality: (slot: Slot) => void;
 }
 
 /** Space around the artboard when it is fitted. */
 const PAD = 48;
 const LABEL_MIN = 240;
+/** Below this zoom, pictures are drawn from mipmaps, so fine detail averages instead of shimmering. */
+const MIP_BELOW = 0.75;
+/** At and above this zoom, pixels are drawn sharp (nearest neighbour). */
+const NEAREST_FROM = 4;
+/** A layer is playing while its pictures arrive closer together than this. */
+const PLAYING_MS = 300;
+/** While playing, mipmaps are kept only if uploading and building them costs less than this per layer. */
+const MIP_BUDGET_MS = 2;
+/** Checkerboard squares, in screen pixels. */
+const CHECK = 8;
+/** Tests can turn mipmaps off to measure what they fix. */
+const flags = { mipmaps: true };
 /** A token as a hex colour for Pixi: tokens are authored in OKLCH, so let the browser resolve them. */
 const cssVar = (name: string): string => {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -96,7 +118,21 @@ export function formatZoom(zoom: number): string {
   return `${Math.max(0.1, Math.round(pct * 10) / 10)}%`;
 }
 
+/** One 16 × 16 tile of the transparency checkerboard: 8 px squares in gray.2 and gray.3, drawn sharp. */
+function checkerTexture(): Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = CHECK * 2;
+  const g = c.getContext('2d')!;
+  g.fillStyle = cssVar('--gray-2');
+  g.fillRect(0, 0, CHECK * 2, CHECK * 2);
+  g.fillStyle = cssVar('--gray-3');
+  g.fillRect(0, 0, CHECK, CHECK);
+  g.fillRect(CHECK, CHECK, CHECK, CHECK);
+  return new Texture({ source: new ImageSource({ resource: c, scaleMode: 'nearest' }) });
+}
+
 function closeSprite(slot: Slot) {
+  clearTimeout(slot.settle);
   if (!slot.sprite) return;
   (slot.sprite.texture.source.resource as ImageBitmap | undefined)?.close();
   owned.remove(slot.w, slot.h);
@@ -146,9 +182,14 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     let disposed = false;
     let ro: ResizeObserver | undefined;
     let offCamera = () => {};
+    let offDpr = () => {};
     // The camera moves `world`; layers sit in it in artboard units, clipped to the artboard.
     const world = new Container();
     const board = new Container();
+    // The layers blend among themselves in their own pass (as in an export, over transparency), and the
+    // result is drawn over the checkerboard: otherwise "difference" would blend with the checks.
+    board.filters = [new AlphaFilter({ alpha: 1, resolution: 'inherit' })];
+    const checker = new TilingSprite({ texture: checkerTexture(), width: 1, height: 1 });
     const mask = new Graphics();
     const outline = new Graphics();
     const slots = new Map<string, Slot>();
@@ -160,8 +201,29 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       // Each layer is fitted inside the artboard (contain) and centred, then moved, scaled and rotated.
       const m = placement(slot.w, slot.h, AW, AH, slot.transform);
       slot.sprite.setFromMatrix(new Matrix(m[0], m[1], m[2], m[3], m[4], m[5]));
-      // Smooth scaling: a 400 × 400 sketch on a 1080 artboard should look like artwork, not pixel art.
-      if (slot.sprite.texture.source.scaleMode !== 'linear') slot.sprite.texture.source.scaleMode = 'linear';
+      quality(slot);
+    };
+
+    /** Upload-plus-mipmap time per layer while playing; above the budget, playing layers drop mipmaps. */
+    let playMipsOk = true;
+    let slowUploads = 0;
+    /** Sharp pixels from 400%, mipmaps below 75% (while paused, or while they are cheap). */
+    const quality = (slot: Slot) => {
+      const sp = slot.sprite;
+      if (!sp) return;
+      const k = camera.get().k;
+      const playing = performance.now() - slot.lastFrameAt < PLAYING_MS;
+      const mips = flags.mipmaps && k < MIP_BELOW && (!playing || playMipsOk);
+      const mode = k >= NEAREST_FROM ? 'nearest' : 'linear';
+      if (mips !== slot.mips) {
+        // Mip levels are fixed when a texture is made, so switching remakes it from the same picture.
+        const old = sp.texture;
+        sp.texture = new Texture({ source: new ImageSource({ resource: old.source.resource as ImageBitmap, scaleMode: mode, autoGenerateMipmaps: mips }) });
+        old.destroy(true);
+        slot.mips = mips;
+      } else if (sp.texture.source.scaleMode !== mode) {
+        sp.texture.source.scaleMode = mode;
+      }
     };
 
     /** Everything that follows the camera, set directly: no React render while panning or zooming. */
@@ -170,6 +232,9 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       const { width: AW, height: AH } = art.current;
       world.position.set(t.x, t.y);
       world.scale.set(t.k);
+      // Squares stay 8 screen px at every zoom.
+      checker.tileScale.set(1 / t.k);
+      for (const slot of slots.values()) quality(slot);
       mask.position.set(t.x, t.y);
       mask.scale.set(t.k);
       // The outline stays one screen pixel wide at every zoom, so it is drawn in screen space.
@@ -194,6 +259,10 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     const relayout = () => {
       const { width: AW, height: AH } = art.current;
       mask.clear().rect(0, 0, AW, AH).fill(0xffffff);
+      if (scene.current) scene.current.app.renderer.background.color = cssVar('--color-canvas-ground');
+      checker.width = AW;
+      checker.height = AH;
+      board.filterArea = new Rectangle(0, 0, AW, AH);
       for (const slot of slots.values()) fit(slot);
       applyCamera(camera.get());
     };
@@ -221,15 +290,29 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       app.canvas.classList.add('block', 'size-full');
       el.prepend(app.canvas);
       board.mask = mask;
-      world.addChild(board);
+      world.addChild(checker, board);
       app.stage.addChild(world, mask, outline);
       let raf = 0;
       let lastFrame = 0;
+      /** Pictures uploaded since the last frame, with whether they build mipmaps. */
+      let uploads = 0;
+      let mipUploads = 0;
       const paint = () => {
         const t0 = performance.now();
+        // A density change the media query did not report (headless emulation fires no event).
+        const dpr = window.devicePixelRatio || 1;
+        if (dpr !== app.renderer.resolution) app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight), dpr);
         app.render();
         const now = performance.now();
         frameWork.push(now - t0);
+        // A frame whose uploads built mipmaps: judge the cost per layer; three slow frames in a row
+        // turn mipmaps off for playing layers (they come back when the layers pause).
+        if (mipUploads > 0) {
+          slowUploads = (now - t0) / uploads > MIP_BUDGET_MS ? slowUploads + 1 : 0;
+          if (slowUploads >= 3) playMipsOk = false;
+        }
+        uploads = 0;
+        mipUploads = 0;
         // Frame timing for the HUD and speed tests: gaps over 250 ms are pauses, not slow frames.
         if (lastFrame && t0 - lastFrame < 250) frameDeltas.push(t0 - lastFrame);
         lastFrame = t0;
@@ -242,7 +325,10 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           paint();
         });
       };
-      scene.current = { app, board, slots, relayout, fit, requestRender, paint };
+      scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
+        uploads++;
+        if (mips) mipUploads++;
+      }, quality };
       // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.
       exposeForTests('readComposite', () => {
         const t = camera.get();
@@ -260,6 +346,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         return { png: out.toDataURL('image/png'), zoom: t.k, width: out.width, height: out.height, artboard: art.current, whole: x0 === t.x && y0 === t.y && x1 === t.x + AW * t.k && y1 === t.y + AH * t.k };
       });
       exposeForTests('camera', camera);
+      exposeForTests('viewFlags', flags);
       offCamera = camera.subscribe(applyCamera);
       // First view: the saved camera for this project, or the artboard fitted.
       if (!camera.placed) {
@@ -269,7 +356,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       relayout();
       ro = new ResizeObserver(() => {
         const w = el.clientWidth, h = el.clientHeight;
-        app.renderer.resize(Math.max(1, w), Math.max(1, h));
+        const dpr = window.devicePixelRatio || 1;
+        app.renderer.resize(Math.max(1, w), Math.max(1, h), dpr);
         // A panel resize keeps the point at the centre of the canvas where it was.
         const t = camera.get();
         camera.set({ k: t.k, x: t.x + (w - size.w) / 2, y: t.y + (h - size.h) / 2 });
@@ -278,6 +366,22 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         app.render();
       });
       ro.observe(el);
+      // Screen density: follow it when the window moves to another screen or the page is zoomed.
+      const followDpr = () => {
+        const dpr = window.devicePixelRatio || 1;
+        const mq = matchMedia(`(resolution: ${dpr}dppx)`);
+        const onChange = () => {
+          mq.removeEventListener('change', onChange);
+          if (disposed) return;
+          app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight), window.devicePixelRatio || 1);
+          applyCamera(camera.get());
+          app.render();
+          followDpr();
+        };
+        mq.addEventListener('change', onChange);
+        offDpr = () => mq.removeEventListener('change', onChange);
+      };
+      followDpr();
       setReady(true);
     })();
 
@@ -285,6 +389,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       disposed = true;
       ro?.disconnect();
       offCamera();
+      offDpr();
       for (const slot of slots.values()) {
         slot.off();
         closeSprite(slot);
@@ -370,9 +475,18 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           bitmap.close();
           return;
         }
+        slot.lastFrameAt = performance.now();
+        // Once pictures stop coming (paused), look again: a paused layer may use mipmaps.
+        clearTimeout(slot.settle);
+        slot.settle = setTimeout(() => {
+          if (scene.current !== sc || !slot.sprite) return;
+          sc.quality(slot);
+          sc.requestRender();
+        }, PLAYING_MS + 50);
         if (!slot.sprite || info.width !== slot.w || info.height !== slot.h) {
           closeSprite(slot);
           owned.add(info.width, info.height);
+          slot.mips = false;
           slot.sprite = new Sprite(new Texture({ source: new ImageSource({ resource: bitmap, scaleMode: 'linear' }) }));
           slot.w = info.width;
           slot.h = info.height;
@@ -382,11 +496,13 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           applyOrder();
           return;
         }
+        sc.quality(slot);
         const src = slot.sprite.texture.source;
         const old = src.resource as ImageBitmap;
         src.resource = bitmap;
         src.update();
         old.close();
+        sc.uploaded(slot.mips);
         sc.requestRender();
       });
     };
@@ -401,7 +517,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     for (const layer of layers) {
       const slot = sc.slots.get(layer.id);
       if (!slot) {
-        const fresh: Slot = { sprite: null, w: 0, h: 0, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY };
+        const fresh: Slot = { sprite: null, w: 0, h: 0, mips: false, lastFrameAt: 0, settle: undefined, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY };
         fresh.off = subscribe(fresh, layer.frames);
         sc.slots.set(layer.id, fresh);
       } else if (slot.frames !== layer.frames) {
@@ -460,13 +576,13 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
 
         <div className="absolute end-4 bottom-4 flex gap-2">
           {refining && (
-            <Badge>
+            <Badge solid>
               Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
             </Badge>
           )}
           {/* Double-click fits the artboard (Shift+1 from the keyboard). */}
           <span onDoubleClick={fitArtboard}>
-            <Badge>
+            <Badge solid>
               <span ref={zoomRef} className="tabular-nums" />
             </Badge>
           </span>
