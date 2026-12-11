@@ -57,6 +57,7 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@codemirror/autocomplete": "6.20.4",
     "@codemirror/commands": "6.11.2",
     "@codemirror/lang-javascript": "6.2.5",

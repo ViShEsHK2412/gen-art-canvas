@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { cn } from '../cn';
+import { Tooltip } from './tooltip';
 import type { IconName } from '../icon-names';
 import { Icon } from './icon';
 
@@ -47,11 +48,17 @@ export interface IconButtonProps extends Omit<NativeButton, 'aria-label' | 'titl
   /** For toggles: on, off. Leave undefined for plain actions. */
   pressed?: boolean;
   look?: 'outline' | 'fill';
+  /** Keys shown in the tooltip: ['Ctrl', 'Z']. */
+  shortcut?: readonly string[];
 }
 
-/** A square button with only an icon. The label is required so it always has an accessible name. */
-export function IconButton({ variant = 'secondary', size = 'md', icon, label, pressed, look, className, type = 'button', ...rest }: IconButtonProps) {
-  return (
+/**
+ * A square button with only an icon. The label is required so it always has an accessible name; it
+ * also shows as a tooltip, with the shortcut when given. A disabled button gets no tooltip (it cannot
+ * be hovered or focused); say why elsewhere.
+ */
+export function IconButton({ variant = 'secondary', size = 'md', icon, label, shortcut, pressed, look, className, type = 'button', ...rest }: IconButtonProps) {
+  const button = (
     <button
       {...rest}
       type={type}
@@ -60,10 +67,15 @@ export function IconButton({ variant = 'secondary', size = 'md', icon, label, pr
       data-size={size === 'md' ? undefined : size}
       data-icon-only=""
       aria-label={label}
-      title={label}
       aria-pressed={pressed}
     >
       <Icon name={icon} look={look} />
     </button>
+  );
+  if (rest.disabled) return button;
+  return (
+    <Tooltip label={label} shortcut={shortcut}>
+      {button}
+    </Tooltip>
   );
 }

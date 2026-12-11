@@ -34,8 +34,8 @@ export default defineConfig({
   // The vendored p5 lives at /vendor/p5@<version>/ (scripts/vendor.mjs); its version comes from node_modules.
   test: {
     projects: [
-      { extends: true, test: { name: 'unit', environment: 'node', include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'], exclude: ['src/**/*.browser.test.ts'] } },
-      { extends: true, test: { name: 'browser', include: ['src/**/*.browser.test.ts', 'tests/browser/**/*.browser.test.ts'], exclude: ['src/**/*.slow.browser.test.ts'], browser: inBrowser } },
+      { extends: true, test: { name: 'unit', environment: 'node', include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'], exclude: ['src/**/*.browser.test.{ts,tsx}'] } },
+      { extends: true, test: { name: 'browser', include: ['src/**/*.browser.test.{ts,tsx}', 'tests/browser/**/*.browser.test.ts'], exclude: ['src/**/*.slow.browser.test.ts'], browser: inBrowser } },
       // Slow (minutes): old projects against their golden renders, and the repeat check of every preset. Runs in `npm run gate`, not `check`.
       // Writes generated fixtures (reference documents). Run on purpose only.
       { extends: true, test: { name: 'generate', include: ['tests/generate/**/*.browser.test.ts'], browser: inBrowser } },

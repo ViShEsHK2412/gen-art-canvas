@@ -783,9 +783,38 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   box-shadow: var(--shadow-floating);
 }
 
+/* Base UI positioners (src/design-system/components/menu, popover, tooltip) carry the layer. */
+.menu-positioner, .popover-positioner { z-index: var(--z-popover); }
+.tooltip-positioner { z-index: var(--z-tooltip); }
+.tooltip-positioner .tooltip { position: static; }
+/* A long menu scrolls inside the space the positioner reports instead of leaving the screen. */
+.menu {
+  max-height: var(--available-height, none); /* ds-allow: known-tokens (set by the Base UI positioner) */
+  max-width: min(360px, var(--available-width, 360px)); /* ds-allow: known-tokens (set by the Base UI positioner) */
+  overflow-y: auto;
+}
+.menu__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu__check { display: inline-flex; width: 16px; }
+/* The open menu is one focus stop: the highlighted item shows focus, not a ring round the list. */
+.menu:focus, .menu:focus-visible { outline: none; }
+.menu__empty { padding: var(--space-3) var(--space-5); font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
+.menu__item { cursor: default; user-select: none; }
+.menu__item[data-disabled] { color: var(--color-fg-disabled); }
+.menu__item[data-disabled] .icon { color: var(--color-icon-disabled); }
+.menu__item[data-popup-open]:not([data-highlighted]) { background: var(--color-overlay-hover); }
+.tooltip {
+  max-width: min(240px, var(--available-width, 240px)); /* ds-allow: known-tokens (set by the Base UI positioner) */
+  overflow-wrap: anywhere;
+}
+.popover {
+  max-width: min(360px, calc(100vw - var(--space-8)));
+  max-height: var(--available-height, none); /* ds-allow: known-tokens (set by the Base UI positioner) */
+  overflow: auto;
+}
+
 /* Enter for pointer-opened popovers only. Menus and tooltips appear instantly (high frequency). */
 @media (prefers-reduced-motion: no-preference) {
-  .popover[data-state="open"] { animation: pop-in var(--duration-enter) var(--ease-out) both; transform-origin: var(--origin, top left); }
+  .popover[data-via="pointer"][data-open] { animation: pop-in var(--duration-enter) var(--ease-out) both; transform-origin: var(--transform-origin, top left); /* ds-allow: known-tokens (set by the Base UI positioner) */ }
 }
 
 /* =========================================================================
