@@ -1,0 +1,85 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "composite-groups",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k4n-1",
+      "name": "Noise grid",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  cell: { value: 45, min: 10, max: 160, label: 'Cell size' },\n  amount: { value: 1, min: 0, max: 3, step: 0.05, label: 'Rotation' },\n  shape: { value: 'square', options: ['square', 'circle', 'line'] },\n  outline: true,\n};\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  rectMode(CENTER);\n}\n\nfunction draw() {\n  background(7);\n  const s = params.cell;\n  for (let y = s; y < height; y += s) {\n    for (let x = s; x < width; x += s) {\n      const n = noise(x * 0.004, y * 0.004, frameCount * 0.01);\n      push();\n      translate(x, y);\n      rotate(n * TWO_PI * params.amount);\n      if (params.outline) { stroke(245); noFill(); } else { noStroke(); fill(245); }\n      strokeWeight(0.5 + n * 2);\n      const d = s * 0.6 * n;\n      if (params.shape === 'circle') circle(0, 0, d);\n      else if (params.shape === 'line') line(-d / 2, 0, d / 2, 0);\n      else rect(0, 0, d, d);\n      pop();\n    }\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "cell": 45,
+        "amount": 1,
+        "shape": "square",
+        "outline": true
+      }
+    },
+    {
+      "id": "layer-mxjh4k4q-2",
+      "name": "OKLCH rings",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4128,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "group": "g1"
+    },
+    {
+      "id": "layer-mxjh4k4s-3",
+      "name": "Orbits",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  rings: { value: 14, min: 1, max: 30 },\n  spacing: { value: 34, min: 8, max: 80 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  dot: { value: 5, min: 1, max: 20, label: 'Dot size' },\n  fill: '#f5f5f5',\n};\n\nfunction setup() {\n  createCanvas(1080, 1080);\n}\n\nfunction draw() {\n  background(7);\n  translate(width / 2, height / 2);\n  noStroke();\n  for (let r = 1; r <= params.rings; r++) {\n    const n = r * 9;\n    const c = color(params.fill);\n    c.setAlpha(60 + (r / params.rings) * 195);\n    fill(c);\n    for (let i = 0; i < n; i++) {\n      const a = (i / n) * TWO_PI + frameCount * 0.004 * params.speed * (params.rings + 1 - r) * (r % 2 ? 1 : -1);\n      circle(cos(a) * r * params.spacing, sin(a) * r * params.spacing, params.dot + (r % 3));\n    }\n  }\n}\n",
+      "seed": 4129,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "rings": 14,
+        "spacing": 34,
+        "speed": 1,
+        "dot": 5,
+        "fill": "#f5f5f5"
+      },
+      "group": "g1"
+    }
+  ],
+  "groups": [
+    {
+      "id": "g1",
+      "name": "Group",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.6,
+      "collapsed": false
+    }
+  ],
+  "tracks": []
+}

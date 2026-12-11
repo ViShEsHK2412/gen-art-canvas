@@ -1,0 +1,35 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-falling-bodies",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5g-n",
+      "name": "Falling bodies",
+      "runtime": "p5",
+      "p5": "2",
+      "libraries": [
+        "matter"
+      ],
+      "code": "export const params = {\n  bodies: { value: 160, min: 10, max: 400, step: 10 },\n  size: { value: 26, min: 6, max: 60 },\n  gravity: { value: 1, min: 0, max: 3, step: 0.05 },\n  bounce: { value: 0.3, min: 0, max: 0.95, step: 0.05 },\n  every: { value: 4, min: 1, max: 30, label: 'Drop every (frames)' },\n  fill: '#f5f5f5',\n};\n\nlet engine;\nlet dropped = 0;\n\nfunction drop(y) {\n  const s = params.size * random(0.6, 1.4);\n  const x = random(s, width - s);\n  const opts = { restitution: params.bounce, friction: 0.1 };\n  const body = random() < 0.5 ? Matter.Bodies.circle(x, y, s / 2, opts) : Matter.Bodies.rectangle(x, y, s, s, { ...opts, angle: random(TWO_PI) });\n  Matter.Composite.add(engine.world, body);\n  dropped++;\n}\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  engine = Matter.Engine.create();\n  const wall = { isStatic: true };\n  Matter.Composite.add(engine.world, [\n    Matter.Bodies.rectangle(width / 2, height + 40, width, 80, wall),\n    Matter.Bodies.rectangle(-40, height / 2, 80, height * 2, wall),\n    Matter.Bodies.rectangle(width + 40, height / 2, 80, height * 2, wall),\n  ]);\n  // The first few are already in the air, so frame 0 shows something.\n  for (let i = 0; i < min(24, params.bodies); i++) drop(random(height * 0.05, height * 0.6));\n}\n\nfunction draw() {\n  engine.gravity.y = params.gravity;\n  if (dropped < params.bodies && frameCount % params.every === 0) drop(-params.size);\n  // A fixed step, so the same frame always shows the same pile.\n  Matter.Engine.update(engine, 1000 / 60);\n\n  background(7);\n  noStroke();\n  fill(params.fill);\n  for (const b of Matter.Composite.allBodies(engine.world)) {\n    if (b.isStatic) continue;\n    beginShape();\n    for (const v of b.vertices) vertex(v.x, v.y);\n    endShape(CLOSE);\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "bodies": 160,
+        "size": 26,
+        "gravity": 1,
+        "bounce": 0.3,
+        "every": 4,
+        "fill": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

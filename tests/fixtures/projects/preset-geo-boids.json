@@ -1,0 +1,35 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-geo-boids",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k61-15",
+      "name": "Boids",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  count: { value: 500, min: 10, max: 4000, step: 10 },\n  speed: { value: 3, min: 0.5, max: 10, step: 0.1 },\n  vision: { value: 40, min: 10, max: 150 },\n  separation: { value: 1.5, min: 0, max: 4, step: 0.1 },\n  alignment: { value: 1, min: 0, max: 4, step: 0.1 },\n  cohesion: { value: 1, min: 0, max: 4, step: 0.1 },\n  tail: { value: 10, min: 2, max: 40, label: 'Tail length' },\n  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nconst flock = [];\n\nfunction step(width, height, p) {\n  while (flock.length < p.count) flock.push({ x: geo.rand(width), y: geo.rand(height), vx: geo.rand(-1, 1), vy: geo.rand(-1, 1) });\n  flock.length = p.count;\n  // Neighbours come from a grid of cells one vision radius wide.\n  const cell = p.vision;\n  const cols = Math.ceil(width / cell), rows = Math.ceil(height / cell);\n  const grid = Array.from({ length: cols * rows }, () => []);\n  for (const b of flock) grid[Math.min(rows - 1, Math.floor(b.y / cell)) * cols + Math.min(cols - 1, Math.floor(b.x / cell))].push(b);\n  const v2 = p.vision * p.vision, near2 = v2 / 4;\n  for (const b of flock) {\n    let ax = 0, ay = 0, cx = 0, cy = 0, sx = 0, sy = 0, n = 0;\n    const gx = Math.floor(b.x / cell), gy = Math.floor(b.y / cell);\n    for (let y = gy - 1; y <= gy + 1; y++)\n      for (let x = gx - 1; x <= gx + 1; x++) {\n        for (const o of grid[((y + rows) % rows) * cols + ((x + cols) % cols)] ?? []) {\n          if (o === b) continue;\n          let dx = o.x - b.x, dy = o.y - b.y;\n          if (dx > width / 2) dx -= width; else if (dx < -width / 2) dx += width;\n          if (dy > height / 2) dy -= height; else if (dy < -height / 2) dy += height;\n          const d2 = dx * dx + dy * dy;\n          if (d2 > v2) continue;\n          n++;\n          ax += o.vx; ay += o.vy;\n          cx += dx; cy += dy;\n          if (d2 < near2) { sx -= dx / (d2 || 1); sy -= dy / (d2 || 1); }\n        }\n      }\n    if (n) {\n      b.vx += (ax / n - b.vx) * 0.05 * p.alignment + (cx / n) * 0.0015 * p.cohesion + sx * 0.6 * p.separation;\n      b.vy += (ay / n - b.vy) * 0.05 * p.alignment + (cy / n) * 0.0015 * p.cohesion + sy * 0.6 * p.separation;\n    }\n    const s = Math.hypot(b.vx, b.vy) || 1;\n    b.vx = (b.vx / s) * p.speed;\n    b.vy = (b.vy / s) * p.speed;\n    b.x = (b.x + b.vx + width) % width;\n    b.y = (b.y + b.vy + height) % height;\n  }\n}\n\nexport function draw({ ctx, width, height, params }) {\n  step(width, height, params);\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = params.weight;\n  ctx.lineCap = 'round';\n  ctx.beginPath();\n  const k = params.tail / params.speed;\n  for (const b of flock) {\n    ctx.moveTo(b.x, b.y);\n    ctx.lineTo(b.x - b.vx * k, b.y - b.vy * k);\n  }\n  ctx.stroke();\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "count": 500,
+        "speed": 3,
+        "vision": 40,
+        "separation": 1.5,
+        "alignment": 1,
+        "cohesion": 1,
+        "tail": 10,
+        "weight": 1.5,
+        "color": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

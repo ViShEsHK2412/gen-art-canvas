@@ -1,0 +1,286 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "composite-blend-modes",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k4z-8",
+      "name": "Noise grid",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  cell: { value: 45, min: 10, max: 160, label: 'Cell size' },\n  amount: { value: 1, min: 0, max: 3, step: 0.05, label: 'Rotation' },\n  shape: { value: 'square', options: ['square', 'circle', 'line'] },\n  outline: true,\n};\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  rectMode(CENTER);\n}\n\nfunction draw() {\n  background(7);\n  const s = params.cell;\n  for (let y = s; y < height; y += s) {\n    for (let x = s; x < width; x += s) {\n      const n = noise(x * 0.004, y * 0.004, frameCount * 0.01);\n      push();\n      translate(x, y);\n      rotate(n * TWO_PI * params.amount);\n      if (params.outline) { stroke(245); noFill(); } else { noStroke(); fill(245); }\n      strokeWeight(0.5 + n * 2);\n      const d = s * 0.6 * n;\n      if (params.shape === 'circle') circle(0, 0, d);\n      else if (params.shape === 'line') line(-d / 2, 0, d / 2, 0);\n      else rect(0, 0, d, d);\n      pop();\n    }\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "cell": 45,
+        "amount": 1,
+        "shape": "square",
+        "outline": true
+      }
+    },
+    {
+      "id": "layer-mxjh4k50-9",
+      "name": "OKLCH rings",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4128,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "normal",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": -120,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjh4k51-a",
+      "name": "OKLCH rings 2",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4129,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "add",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": -80,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjh4k53-b",
+      "name": "OKLCH rings 3",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4130,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "screen",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": -40,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjh4k55-c",
+      "name": "OKLCH rings 4",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4131,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "multiply",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": 0,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjh4k56-d",
+      "name": "OKLCH rings 5",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4132,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "overlay",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": 40,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjh4k57-e",
+      "name": "OKLCH rings 6",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4133,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "difference",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": 80,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjh4k57-f",
+      "name": "OKLCH rings 7",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4134,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "lighten",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": 120,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjh4k58-g",
+      "name": "OKLCH rings 8",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "culori"
+      ],
+      "code": "export const params = {\n  from: '#ff4d6d',\n  to: '#3a86ff',\n  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },\n  rings: { value: 14, min: 2, max: 160 },\n  wobble: { value: 90, min: 0, max: 300 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  background: '#070707',\n};\n\nlet mix = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.to, p.space].join();\n  if (key !== built) {\n    mix = culori.interpolate([p.from, p.to], p.space);\n    built = key;\n  }\n  ctx.fillStyle = p.background;\n  ctx.fillRect(0, 0, width, height);\n  const max = Math.min(width, height) * 0.46;\n  // Outermost ring first, so each smaller one sits on top.\n  for (let i = 0; i < p.rings; i++) {\n    const f = p.rings === 1 ? 0 : i / (p.rings - 1);\n    const r = max * (1 - f * 0.97);\n    const a = t * p.speed + i * 0.22;\n    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));\n    ctx.beginPath();\n    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 4135,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8,
+      "blend": "darken",
+      "values": {
+        "from": "#ff4d6d",
+        "to": "#3a86ff",
+        "space": "oklch",
+        "rings": 14,
+        "wobble": 90,
+        "speed": 1,
+        "background": "#070707"
+      },
+      "transform": {
+        "x": 160,
+        "y": 0,
+        "scale": 0.5,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    }
+  ],
+  "tracks": []
+}

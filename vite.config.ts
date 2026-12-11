@@ -15,6 +15,14 @@ const q5Version = versionOf('q5');
 const libraries = (JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')) as { libraries: { package: string }[] }).libraries;
 const libraryVersions = Object.fromEntries(libraries.map(l => [l.package, versionOf(l.package)]));
 
+// SwiftShader gives WebGL without a GPU, so pixel results are the same on every machine.
+const inBrowser = {
+  enabled: true,
+  headless: true,
+  provider: playwright({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } }),
+  instances: [{ browser: 'chromium' as const }],
+};
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
@@ -26,20 +34,11 @@ export default defineConfig({
   test: {
     projects: [
       { extends: true, test: { name: 'unit', environment: 'node', include: ['src/**/*.test.ts'], exclude: ['src/**/*.browser.test.ts'] } },
-      {
-        extends: true,
-        test: {
-          name: 'browser',
-          include: ['src/**/*.browser.test.ts', 'tests/browser/**/*.browser.test.ts'],
-          browser: {
-            enabled: true,
-            headless: true,
-            // SwiftShader gives WebGL without a GPU, so pixel results are the same on every machine.
-            provider: playwright({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } }),
-            instances: [{ browser: 'chromium' }],
-          },
-        },
-      },
+      { extends: true, test: { name: 'browser', include: ['src/**/*.browser.test.ts', 'tests/browser/**/*.browser.test.ts'], browser: inBrowser } },
+      // Slow (minutes): old projects against their golden renders. Runs in `npm run gate`, not `check`.
+      // Writes generated fixtures (reference documents). Run on purpose only.
+      { extends: true, test: { name: 'generate', include: ['tests/generate/**/*.browser.test.ts'], browser: inBrowser } },
+      { extends: true, test: { name: 'golden', include: ['tests/golden/**/*.browser.test.ts'], browser: inBrowser, testTimeout: 120_000 } },
     ],
   },
   define: { __P5_VERSION__: JSON.stringify(p5Version), __P5_V1_VERSION__: JSON.stringify(p5V1Version), __PIXI_VERSION__: JSON.stringify(pixiVersion), __Q5_VERSION__: JSON.stringify(q5Version), __LIBRARY_VERSIONS__: JSON.stringify(libraryVersions) },

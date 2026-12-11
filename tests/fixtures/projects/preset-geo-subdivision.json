@@ -1,0 +1,36 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-geo-subdivision",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5w-11",
+      "name": "Subdivided grid",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  depth: { value: 6, min: 1, max: 12, step: 1 },\n  smallest: { value: 40, min: 8, max: 300, label: 'Min size' },\n  split: { value: 0.8, min: 0, max: 1, step: 0.05, label: 'Split' },\n  jitter: { value: 0.5, min: 0, max: 1, step: 0.05 },\n  gutter: { value: 10, min: 0, max: 60, step: 0.5 },\n  hatch: { value: 8, min: 2, max: 40, step: 0.5 },\n  speed: { value: 0.3, min: 0, max: 3, step: 0.05 },\n  weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', cells: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  const m = 40;\n  const key = [params.depth, params.smallest, params.split, params.jitter, params.variation, width, height].join();\n  if (key !== cache.key) {\n    const cells = geo.withSeed(params.variation, () =>\n      geo.subdivide(m, m, width - m * 2, height - m * 2, { depth: params.depth, min: params.smallest, chance: params.split, jitter: params.jitter }).map(c => ({ ...c, look: Math.floor(geo.rand(4)) })),\n    );\n    cache = { key, cells };\n  }\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = ctx.fillStyle = params.color;\n  ctx.lineWidth = params.weight;\n  const g = params.gutter / 2;\n  cache.cells.forEach((c, i) => {\n    if (c.w <= params.gutter || c.h <= params.gutter) return;\n    const box = geo.rect(c.x + g, c.y + g, c.w - g * 2, c.h - g * 2);\n    ctx.beginPath();\n    geo.trace(ctx, box, true);\n    if (c.look === 2) return ctx.fill();\n    ctx.stroke();\n    if (c.look === 0) return;\n    const turn = t * params.speed * (i % 2 ? 1 : -1);\n    ctx.beginPath();\n    geo.trace(ctx, geo.hatch(box, params.hatch, Math.PI / 4 + turn));\n    if (c.look === 3) geo.trace(ctx, geo.hatch(box, params.hatch, -Math.PI / 4 + turn));\n    ctx.stroke();\n  });\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "depth": 6,
+        "smallest": 40,
+        "split": 0.8,
+        "jitter": 0.5,
+        "gutter": 10,
+        "hatch": 8,
+        "speed": 0.3,
+        "weight": 1.25,
+        "variation": 1,
+        "color": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

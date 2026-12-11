@@ -1,0 +1,27 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "composite-node-layer",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5a-i",
+      "name": "Node graph",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// Node graph: this layer is drawn by its nodes. Edit them in the Nodes tab.\n// nodes, the graph engine, is a global in every sketch, like geo.\nexport const params = {\n  graph: \"{\\\"nodes\\\":[{\\\"id\\\":\\\"shape\\\",\\\"type\\\":\\\"polygon\\\",\\\"x\\\":0,\\\"y\\\":0,\\\"values\\\":{\\\"y\\\":330,\\\"radius\\\":110,\\\"sides\\\":6}},{\\\"id\\\":\\\"round\\\",\\\"type\\\":\\\"smooth\\\",\\\"x\\\":260,\\\"y\\\":0,\\\"values\\\":{\\\"passes\\\":3}},{\\\"id\\\":\\\"time\\\",\\\"type\\\":\\\"time\\\",\\\"x\\\":260,\\\"y\\\":220,\\\"values\\\":{\\\"speed\\\":0.25}},{\\\"id\\\":\\\"wobble\\\",\\\"type\\\":\\\"noise-displace\\\",\\\"x\\\":520,\\\"y\\\":40,\\\"values\\\":{\\\"amount\\\":40,\\\"scale\\\":0.008}},{\\\"id\\\":\\\"ring\\\",\\\"type\\\":\\\"repeat-radial\\\",\\\"x\\\":780,\\\"y\\\":0,\\\"values\\\":{\\\"count\\\":12}},{\\\"id\\\":\\\"out\\\",\\\"type\\\":\\\"output\\\",\\\"x\\\":1040,\\\"y\\\":20,\\\"values\\\":{}}],\\\"edges\\\":[{\\\"id\\\":\\\"e1\\\",\\\"from\\\":\\\"shape\\\",\\\"fromPort\\\":\\\"shapes\\\",\\\"to\\\":\\\"round\\\",\\\"toPort\\\":\\\"shapes\\\"},{\\\"id\\\":\\\"e2\\\",\\\"from\\\":\\\"round\\\",\\\"fromPort\\\":\\\"shapes\\\",\\\"to\\\":\\\"wobble\\\",\\\"toPort\\\":\\\"shapes\\\"},{\\\"id\\\":\\\"e3\\\",\\\"from\\\":\\\"time\\\",\\\"fromPort\\\":\\\"value\\\",\\\"to\\\":\\\"wobble\\\",\\\"toPort\\\":\\\"z\\\"},{\\\"id\\\":\\\"e4\\\",\\\"from\\\":\\\"wobble\\\",\\\"fromPort\\\":\\\"shapes\\\",\\\"to\\\":\\\"ring\\\",\\\"toPort\\\":\\\"shapes\\\"},{\\\"id\\\":\\\"e5\\\",\\\"from\\\":\\\"ring\\\",\\\"fromPort\\\":\\\"shapes\\\",\\\"to\\\":\\\"out\\\",\\\"toPort\\\":\\\"shapes\\\"}]}\",\n\n};\n\nexport const size = [1080, 1080];\n\nconst graph = nodes.runner();\n\nexport function draw({ ctx, t, frame, width, height, params }) {\n  const result = graph.run(params.graph, { t, frame, width, height, params });\n  nodes.draw(ctx, result, width, height);\n  nodes.report(result);\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "graph": "{\"nodes\":[{\"id\":\"shape\",\"type\":\"polygon\",\"x\":0,\"y\":0,\"values\":{\"y\":330,\"radius\":110,\"sides\":6}},{\"id\":\"round\",\"type\":\"smooth\",\"x\":260,\"y\":0,\"values\":{\"passes\":3}},{\"id\":\"time\",\"type\":\"time\",\"x\":260,\"y\":220,\"values\":{\"speed\":0.25}},{\"id\":\"wobble\",\"type\":\"noise-displace\",\"x\":520,\"y\":40,\"values\":{\"amount\":40,\"scale\":0.008}},{\"id\":\"ring\",\"type\":\"repeat-radial\",\"x\":780,\"y\":0,\"values\":{\"count\":12}},{\"id\":\"out\",\"type\":\"output\",\"x\":1040,\"y\":20,\"values\":{}}],\"edges\":[{\"id\":\"e1\",\"from\":\"shape\",\"fromPort\":\"shapes\",\"to\":\"round\",\"toPort\":\"shapes\"},{\"id\":\"e2\",\"from\":\"round\",\"fromPort\":\"shapes\",\"to\":\"wobble\",\"toPort\":\"shapes\"},{\"id\":\"e3\",\"from\":\"time\",\"fromPort\":\"value\",\"to\":\"wobble\",\"toPort\":\"z\"},{\"id\":\"e4\",\"from\":\"wobble\",\"fromPort\":\"shapes\",\"to\":\"ring\",\"toPort\":\"shapes\"},{\"id\":\"e5\",\"from\":\"ring\",\"fromPort\":\"shapes\",\"to\":\"out\",\"toPort\":\"shapes\"}]}"
+      }
+    }
+  ],
+  "tracks": []
+}

@@ -1,0 +1,38 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-geo-offset-rings",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5u-z",
+      "name": "Offset rings",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "clipper"
+      ],
+      "code": "// geo.union and geo.offset use Clipper (on in this layer's Libraries).\nexport const params = {\n  blobs: { value: 14, min: 1, max: 80, step: 1 },\n  size: { value: 140, min: 20, max: 400, label: 'Blob size' },\n  rings: { value: 10, min: 1, max: 40, step: 1 },\n  spacing: { value: 10, min: 2, max: 40, step: 0.5, label: 'Spacing' },\n  dash: { value: 12, min: 0, max: 60, step: 1 }, // 0: solid\n  speed: { value: 30, min: 0, max: 200, label: 'Dash speed' },\n  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', rings: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  const key = [params.blobs, params.size, params.rings, params.spacing, params.variation, width, height].join();\n  if (key !== cache.key) {\n    const blobs = geo.withSeed(params.variation, () =>\n      Array.from({ length: params.blobs }, () => [geo.rand(width * 0.15, width * 0.85), geo.rand(height * 0.15, height * 0.85), geo.rand(0.4, 1) * params.size]),\n    );\n    // Offsets are the slow part, so they are made once per setting, each ring from the one outside it.\n    let ring = geo.union(blobs.map(([x, y, r]) => geo.circle(x, y, r, Math.max(24, Math.round(r * 0.4)))));\n    const rings = [...ring];\n    for (let i = 1; i < params.rings && ring.length; i++) {\n      ring = geo.offset(ring, -params.spacing).map(p => geo.simplify(p, 0.25)).filter(p => p.length > 2);\n      rings.push(...ring);\n    }\n    cache = { key, rings };\n  }\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = params.weight;\n  ctx.lineJoin = 'round';\n  ctx.setLineDash(params.dash > 0 ? [params.dash, params.dash * 0.6] : []);\n  ctx.lineDashOffset = -t * params.speed;\n  ctx.beginPath();\n  geo.trace(ctx, cache.rings, true);\n  ctx.stroke();\n  ctx.setLineDash([]);\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "blobs": 14,
+        "size": 140,
+        "rings": 10,
+        "spacing": 10,
+        "dash": 12,
+        "speed": 30,
+        "weight": 1.5,
+        "variation": 1,
+        "color": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

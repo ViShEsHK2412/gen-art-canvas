@@ -1,0 +1,30 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-noise-grid",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5o-t",
+      "name": "Noise grid",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  cell: { value: 45, min: 10, max: 160, label: 'Cell size' },\n  amount: { value: 1, min: 0, max: 3, step: 0.05, label: 'Rotation' },\n  shape: { value: 'square', options: ['square', 'circle', 'line'] },\n  outline: true,\n};\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  rectMode(CENTER);\n}\n\nfunction draw() {\n  background(7);\n  const s = params.cell;\n  for (let y = s; y < height; y += s) {\n    for (let x = s; x < width; x += s) {\n      const n = noise(x * 0.004, y * 0.004, frameCount * 0.01);\n      push();\n      translate(x, y);\n      rotate(n * TWO_PI * params.amount);\n      if (params.outline) { stroke(245); noFill(); } else { noStroke(); fill(245); }\n      strokeWeight(0.5 + n * 2);\n      const d = s * 0.6 * n;\n      if (params.shape === 'circle') circle(0, 0, d);\n      else if (params.shape === 'line') line(-d / 2, 0, d / 2, 0);\n      else rect(0, 0, d, d);\n      pop();\n    }\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "cell": 45,
+        "amount": 1,
+        "shape": "square",
+        "outline": true
+      }
+    }
+  ],
+  "tracks": []
+}

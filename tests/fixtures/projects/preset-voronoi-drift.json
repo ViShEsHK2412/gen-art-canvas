@@ -1,0 +1,36 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-voronoi-drift",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5k-p",
+      "name": "Voronoi drift",
+      "runtime": "p5",
+      "p5": "2",
+      "libraries": [
+        "d3-delaunay"
+      ],
+      "code": "export const params = {\n  points: { value: 260, min: 10, max: 2000, step: 10 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  drift: { value: 120, min: 0, max: 400 },\n  relax: { value: 1, min: 0, max: 5, label: 'Relax steps' },\n  weight: { value: 1.5, min: 0.5, max: 6, step: 0.5, label: 'Line weight' },\n  dots: true,\n  color: '#f5f5f5',\n};\n\nconst MAX = 2000;\nlet base = [];\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  for (let i = 0; i < MAX; i++) base.push([random(width), random(height), random(1000)]);\n}\n\nfunction centroid(poly) {\n  let x = 0, y = 0;\n  for (let i = 0; i < poly.length - 1; i++) { x += poly[i][0]; y += poly[i][1]; }\n  return [x / (poly.length - 1), y / (poly.length - 1)];\n}\n\nfunction draw() {\n  const t = frameCount * 0.004 * params.speed;\n  // Each frame is computed from the frame number alone: no state carries over.\n  let pts = base.slice(0, params.points).map(([x, y, s]) => [\n    constrain(x + (noise(s, t) - 0.5) * params.drift * 2, 0, width),\n    constrain(y + (noise(s + 50, t) - 0.5) * params.drift * 2, 0, height),\n  ]);\n  for (let k = 0; k < params.relax; k++) {\n    const v = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);\n    pts = pts.map((p, i) => { const c = v.cellPolygon(i); return c ? centroid(c) : p; });\n  }\n  const voronoi = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);\n\n  background(7);\n  noFill();\n  stroke(params.color);\n  strokeWeight(params.weight);\n  for (let i = 0; i < pts.length; i++) {\n    const cell = voronoi.cellPolygon(i);\n    if (!cell) continue;\n    beginShape();\n    for (const [x, y] of cell) vertex(x, y);\n    endShape(CLOSE);\n  }\n  if (params.dots) {\n    noStroke();\n    fill(params.color);\n    for (const [x, y] of pts) circle(x, y, params.weight * 3);\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "points": 260,
+        "speed": 1,
+        "drift": 120,
+        "relax": 1,
+        "weight": 1.5,
+        "dots": true,
+        "color": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

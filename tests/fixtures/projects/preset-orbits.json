@@ -1,0 +1,31 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-orbits",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k5e-m",
+      "name": "Orbits",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  rings: { value: 14, min: 1, max: 30 },\n  spacing: { value: 34, min: 8, max: 80 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  dot: { value: 5, min: 1, max: 20, label: 'Dot size' },\n  fill: '#f5f5f5',\n};\n\nfunction setup() {\n  createCanvas(1080, 1080);\n}\n\nfunction draw() {\n  background(7);\n  translate(width / 2, height / 2);\n  noStroke();\n  for (let r = 1; r <= params.rings; r++) {\n    const n = r * 9;\n    const c = color(params.fill);\n    c.setAlpha(60 + (r / params.rings) * 195);\n    fill(c);\n    for (let i = 0; i < n; i++) {\n      const a = (i / n) * TWO_PI + frameCount * 0.004 * params.speed * (params.rings + 1 - r) * (r % 2 ? 1 : -1);\n      circle(cos(a) * r * params.spacing, sin(a) * r * params.spacing, params.dot + (r % 3));\n    }\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "rings": 14,
+        "spacing": 34,
+        "speed": 1,
+        "dot": 5,
+        "fill": "#f5f5f5"
+      }
+    }
+  ],
+  "tracks": []
+}

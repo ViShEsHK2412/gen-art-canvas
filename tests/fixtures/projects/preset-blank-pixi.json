@@ -1,0 +1,27 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "preset-blank-pixi",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjh4k63-18",
+      "name": "Untitled Pixi",
+      "runtime": "pixi",
+      "p5": "2",
+      "code": "export const params = {\n  size: { value: 200, min: 10, max: 800 },\n};\n\nexport const size = [1080, 1080];\n\nlet dot;\n\nexport function setup({ app, PIXI }) {\n  dot = new PIXI.Graphics();\n  app.stage.addChild(dot);\n}\n\nexport function draw({ t, width, height, params }) {\n  dot.clear().circle(width / 2, height / 2, params.size / 2).fill(0xf5f5f5);\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "size": 200
+      }
+    }
+  ],
+  "tracks": []
+}
