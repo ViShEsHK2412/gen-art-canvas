@@ -1,0 +1,373 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "Reference M",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": {
+    "width": 1920,
+    "height": 1080
+  },
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjidi4j-5",
+      "name": "Voronoi cells",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "d3-delaunay"
+      ],
+      "code": "// geo is the geometry toolkit; geo.voronoi uses d3-delaunay (on in this layer's Libraries).\nexport const params = {\n  points: { value: 220, min: 3, max: 3000, step: 1 },\n  relax: { value: 2, min: 0, max: 10, step: 1, label: 'Relax steps' },\n  drift: { value: 40, min: 0, max: 200 },\n  speed: { value: 0.2, min: 0, max: 2, step: 0.05 },\n  inset: { value: 6, min: 0, max: 40, step: 0.5 },\n  rounding: { value: 2, min: 0, max: 4, step: 1 },\n  filled: false,\n  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', base: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  const box = [0, 0, width, height];\n  const key = [params.points, params.relax, params.variation, width, height].join();\n  if (key !== cache.key) {\n    const base = geo.withSeed(params.variation, () => {\n      const pts = Array.from({ length: params.points }, () => [geo.rand(width), geo.rand(height)]);\n      return geo.relax(pts, box, params.relax);\n    });\n    cache = { key, base };\n  }\n  const k = t * params.speed;\n  const pts = cache.base.map(([x, y], i) => [\n    Math.min(width, Math.max(0, x + geo.noise(i * 0.37, k) * params.drift)),\n    Math.min(height, Math.max(0, y + geo.noise(i * 0.37 + 40, k) * params.drift)),\n  ]);\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.beginPath();\n  for (const cell of geo.voronoi(pts, box)) {\n    let shape = cell.length > 2 ? geo.inset(cell, params.inset) : null;\n    if (!shape) continue;\n    if (params.rounding) shape = geo.smooth(shape, params.rounding, true);\n    geo.trace(ctx, shape, true);\n  }\n  if (params.filled) {\n    ctx.fillStyle = params.color;\n    ctx.fill();\n  } else {\n    ctx.strokeStyle = params.color;\n    ctx.lineWidth = params.weight;\n    ctx.lineJoin = 'round';\n    ctx.stroke();\n  }\n}\n",
+      "seed": 33950,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.627710882294923,
+      "blend": "normal",
+      "values": {
+        "points": 220,
+        "relax": 2,
+        "drift": 40,
+        "speed": 0.2,
+        "inset": 6,
+        "rounding": 2,
+        "filled": false,
+        "weight": 1.5,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": -296,
+        "y": 50,
+        "scale": 0.40880288747139276,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4l-6",
+      "name": "Subdivided grid",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  depth: { value: 6, min: 1, max: 12, step: 1 },\n  smallest: { value: 40, min: 8, max: 300, label: 'Min size' },\n  split: { value: 0.8, min: 0, max: 1, step: 0.05, label: 'Split' },\n  jitter: { value: 0.5, min: 0, max: 1, step: 0.05 },\n  gutter: { value: 10, min: 0, max: 60, step: 0.5 },\n  hatch: { value: 8, min: 2, max: 40, step: 0.5 },\n  speed: { value: 0.3, min: 0, max: 3, step: 0.05 },\n  weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', cells: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  const m = 40;\n  const key = [params.depth, params.smallest, params.split, params.jitter, params.variation, width, height].join();\n  if (key !== cache.key) {\n    const cells = geo.withSeed(params.variation, () =>\n      geo.subdivide(m, m, width - m * 2, height - m * 2, { depth: params.depth, min: params.smallest, chance: params.split, jitter: params.jitter }).map(c => ({ ...c, look: Math.floor(geo.rand(4)) })),\n    );\n    cache = { key, cells };\n  }\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = ctx.fillStyle = params.color;\n  ctx.lineWidth = params.weight;\n  const g = params.gutter / 2;\n  cache.cells.forEach((c, i) => {\n    if (c.w <= params.gutter || c.h <= params.gutter) return;\n    const box = geo.rect(c.x + g, c.y + g, c.w - g * 2, c.h - g * 2);\n    ctx.beginPath();\n    geo.trace(ctx, box, true);\n    if (c.look === 2) return ctx.fill();\n    ctx.stroke();\n    if (c.look === 0) return;\n    const turn = t * params.speed * (i % 2 ? 1 : -1);\n    ctx.beginPath();\n    geo.trace(ctx, geo.hatch(box, params.hatch, Math.PI / 4 + turn));\n    if (c.look === 3) geo.trace(ctx, geo.hatch(box, params.hatch, -Math.PI / 4 + turn));\n    ctx.stroke();\n  });\n}\n",
+      "seed": 4716,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8844393594190478,
+      "blend": "normal",
+      "values": {
+        "depth": 6,
+        "smallest": 40,
+        "split": 0.8,
+        "jitter": 0.5,
+        "gutter": 10,
+        "hatch": 8,
+        "speed": 0.3,
+        "weight": 1.25,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": 197,
+        "y": -102,
+        "scale": 0.42765451846644287,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4n-7",
+      "name": "Stipple",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  spacing: { value: 9, min: 4, max: 60, step: 0.5 },\n  scale: { value: 0.004, min: 0.0005, max: 0.02, step: 0.0005, label: 'Noise scale' },\n  speed: { value: 0.3, min: 0, max: 2, step: 0.05 },\n  dot: { value: 4, min: 0.5, max: 20, step: 0.5, label: 'Dot size' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', points: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  // Points depend only on these params, so they are made once and reused.\n  const key = [params.spacing, params.variation, width, height].join();\n  if (key !== cache.key) cache = { key, points: geo.withSeed(params.variation, () => geo.poisson(width, height, params.spacing)) };\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.fillStyle = params.color;\n  ctx.beginPath();\n  for (const [x, y] of cache.points) {\n    const n = geo.noise(x * params.scale, y * params.scale, t * params.speed) * 0.5 + 0.5;\n    const r = n * n * params.dot;\n    if (r < 0.2) continue;\n    ctx.moveTo(x + r, y);\n    ctx.arc(x, y, r, 0, geo.TAU);\n  }\n  ctx.fill();\n}\n",
+      "seed": 72092,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.7865166646428406,
+      "blend": "normal",
+      "values": {
+        "spacing": 9,
+        "scale": 0.004,
+        "speed": 0.3,
+        "dot": 4,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": -325,
+        "y": -24,
+        "scale": 0.8522681457921862,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      },
+      "mask": "mask"
+    },
+    {
+      "id": "layer-mxjidi4q-8",
+      "name": "Contour map",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  levels: { value: 16, min: 2, max: 60, step: 1 },\n  scale: { value: 0.003, min: 0.0005, max: 0.015, step: 0.0005, label: 'Noise scale' },\n  resolution: { value: 6, min: 2, max: 24, step: 1, label: 'Sampling' },\n  speed: { value: 0.1, min: 0, max: 1, step: 0.01 },\n  weight: { value: 1, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nexport function draw({ ctx, t, width, height, params }) {\n  const s = params.scale;\n  const z = t * params.speed + params.variation * 3.1;\n  const field = (x, y) => geo.noise(x * s, y * s, z) + 0.5 * geo.noise(x * s * 2.1, y * s * 2.1, z + 9);\n  const levels = Array.from({ length: params.levels }, (_, i) => -1.2 + (2.4 * (i + 0.5)) / params.levels);\n  const lines = geo.contours(field, width, height, params.resolution, levels);\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = params.weight;\n  ctx.lineJoin = 'round';\n  ctx.beginPath();\n  geo.trace(ctx, lines);\n  ctx.stroke();\n}\n",
+      "seed": 94206,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8888037641532719,
+      "blend": "normal",
+      "values": {
+        "levels": 16,
+        "scale": 0.003,
+        "resolution": 6,
+        "speed": 0.1,
+        "weight": 1,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": 166,
+        "y": 236,
+        "scale": 0.7404275487177074,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4r-9",
+      "name": "Waves (canvas)",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// Plain Canvas 2D. draw() gets the context, time in seconds and your params.\nexport const params = {\n  lines: { value: 40, min: 2, max: 160 },\n  amplitude: { value: 60, min: 0, max: 300 },\n  frequency: { value: 0.012, min: 0.001, max: 0.05, step: 0.001 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nexport function draw({ ctx, t, width, height, params }) {\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = 1.5;\n  for (let i = 0; i < params.lines; i++) {\n    const y0 = ((i + 0.5) / params.lines) * height;\n    ctx.globalAlpha = 0.25 + 0.75 * (i / params.lines);\n    ctx.beginPath();\n    for (let x = 0; x <= width; x += 6) {\n      const y = y0 + Math.sin(x * params.frequency + t * 1.5 + i * 0.35) * params.amplitude * Math.sin(i * 0.2 + t * 0.4);\n      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);\n    }\n    ctx.stroke();\n  }\n  ctx.globalAlpha = 1;\n}\n",
+      "seed": 86692,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.6643062816001475,
+      "blend": "normal",
+      "values": {
+        "lines": 40,
+        "amplitude": 60,
+        "frequency": 0.012,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": 168,
+        "y": -175,
+        "scale": 0.6159708531107754,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4t-a",
+      "name": "Sketchy shapes",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  columns: { value: 3, min: 1, max: 12, step: 1 },\n  roughness: { value: 2, min: 0, max: 12, step: 0.25 },\n  passes: { value: 2, min: 1, max: 4, step: 1, label: 'Strokes' },\n  boil: { value: 8, min: 0, max: 24, step: 1 }, // redraws a second\n  hatch: { value: 12, min: 0, max: 40, step: 1 }, // spacing, 0: off\n  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nexport function draw({ ctx, t, width, height, params }) {\n  const n = params.columns;\n  const cell = Math.min(width, height) / n;\n  // The shapes depend on the variation; the wobble on the redraw count, so it \"boils\".\n  const shapes = geo.withSeed(params.variation, () =>\n    geo.grid(n, n, cell * n, cell * n).map(c => {\n      const sides = Math.floor(geo.rand(3, 9));\n      return sides === 8 ? geo.circle(c.center[0], c.center[1], cell * 0.34, 48) : geo.polygon(c.center[0], c.center[1], cell * 0.36, sides, geo.rand(geo.TAU));\n    }),\n  );\n  const tick = params.boil > 0 ? Math.floor(t * params.boil) : 0;\n  const strokes = geo.withSeed(params.variation * 7919 + tick, () => {\n    const out = [];\n    for (const s of shapes) {\n      out.push(...geo.rough(s, { roughness: params.roughness, passes: params.passes, closed: true }));\n      if (params.hatch > 0) for (const h of geo.hatch(s, params.hatch, -0.7)) out.push(...geo.rough(h, { roughness: params.roughness * 0.6, passes: 1 }));\n    }\n    return out;\n  });\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.translate((width - cell * n) / 2, (height - cell * n) / 2);\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = params.weight;\n  ctx.lineCap = ctx.lineJoin = 'round';\n  ctx.beginPath();\n  geo.trace(ctx, strokes);\n  ctx.stroke();\n  ctx.resetTransform();\n}\n",
+      "seed": 15579,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8121948826126755,
+      "blend": "normal",
+      "values": {
+        "columns": 3,
+        "roughness": 2,
+        "passes": 2,
+        "boil": 8,
+        "hatch": 12,
+        "weight": 1.5,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": -56,
+        "y": 75,
+        "scale": 0.759317943500355,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      },
+      "mask": "inverted"
+    },
+    {
+      "id": "layer-mxjidi4u-b",
+      "name": "Flow lines",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  spacing: { value: 10, min: 4, max: 60, step: 0.5, label: 'Spacing' },\n  scale: { value: 0.0025, min: 0.0005, max: 0.01, step: 0.0005, label: 'Noise scale' },\n  turn: { value: 2, min: 0, max: 8, step: 0.1 },\n  length: { value: 400, min: 10, max: 1500, label: 'Max length' },\n  reveal: { value: 4, min: 0, max: 20, step: 0.5, label: 'Draw-on (s)' },\n  weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', lines: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  const { spacing, scale, turn, length, variation } = params;\n  const key = [spacing, scale, turn, length, variation, width, height].join();\n  if (key !== cache.key) {\n    const field = (x, y) => geo.noise(x * scale, y * scale, variation * 7.31) * turn * Math.PI;\n    const lines = geo.withSeed(variation, () =>\n      geo.flowLines(field, geo.poisson(width, height, spacing), { step: 2, steps: length / 2, gap: spacing, box: [0, 0, width, height] }),\n    );\n    cache = { key, lines };\n  }\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  const shown = params.reveal > 0 ? Math.min(1, t / params.reveal) : 1;\n  ctx.strokeStyle = params.color;\n  ctx.lineWidth = params.weight;\n  ctx.lineCap = 'round';\n  ctx.beginPath();\n  for (const line of cache.lines) {\n    const n = Math.max(2, Math.round(line.length * shown));\n    geo.trace(ctx, line.slice(0, n));\n  }\n  ctx.stroke();\n}\n",
+      "seed": 92834,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.854237372521311,
+      "blend": "normal",
+      "values": {
+        "spacing": 10,
+        "scale": 0.0025,
+        "turn": 2,
+        "length": 400,
+        "reveal": 4,
+        "weight": 1.25,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": -6,
+        "y": -128,
+        "scale": 0.5045297189615667,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4v-c",
+      "name": "Colour bands",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "chroma"
+      ],
+      "code": "export const params = {\n  from: '#0b1d51',\n  mid: '#e0475b',\n  to: '#f7c873',\n  mode: { value: 'oklch', options: ['oklch', 'lab', 'lch', 'rgb'] },\n  bands: { value: 28, min: 2, max: 120 },\n  wave: { value: 50, min: 0, max: 200 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n};\n\nlet scale = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.mid, p.to, p.mode].join();\n  if (key !== built) {\n    scale = chroma.scale([p.from, p.mid, p.to]).mode(p.mode);\n    built = key;\n  }\n  const step = height / p.bands;\n  // Top band first; each one below covers the one above from its wavy edge down.\n  for (let i = 0; i < p.bands; i++) {\n    ctx.fillStyle = scale(p.bands === 1 ? 0 : i / (p.bands - 1)).hex();\n    ctx.beginPath();\n    ctx.moveTo(0, height);\n    for (let x = 0; x <= width; x += 12) {\n      const y = i * step + Math.sin(x * 0.006 + t * p.speed + i * 0.35) * p.wave * Math.sin(i * 0.2 + t * p.speed * 0.3);\n      ctx.lineTo(x, i === 0 ? 0 : y);\n    }\n    ctx.lineTo(width, height);\n    ctx.closePath();\n    ctx.fill();\n  }\n}\n",
+      "seed": 32873,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.6588245740160346,
+      "blend": "normal",
+      "values": {
+        "from": "#0b1d51",
+        "mid": "#e0475b",
+        "to": "#f7c873",
+        "mode": "oklch",
+        "bands": 28,
+        "wave": 50,
+        "speed": 1
+      },
+      "transform": {
+        "x": -299,
+        "y": -65,
+        "scale": 0.42778926594182853,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4w-d",
+      "name": "Flow field",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  count: { value: 1800, min: 100, max: 6000, step: 100 },\n  speed: { value: 2.2, min: 0.2, max: 8, step: 0.1 },\n  noiseScale: { value: 0.0035, min: 0.0005, max: 0.02, step: 0.0005 },\n  trail: { value: 14, min: 1, max: 80, label: 'Trail fade' },\n  stroke: '#f5f5f5',\n};\n\nlet particles = [];\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  background(7);\n}\n\nfunction draw() {\n  while (particles.length < params.count) particles.push(createVector(random(width), random(height)));\n  particles.length = params.count;\n  noStroke();\n  fill(7, params.trail);\n  rect(0, 0, width, height);\n  const c = color(params.stroke);\n  c.setAlpha(70);\n  stroke(c);\n  strokeWeight(1.2);\n  for (const p of particles) {\n    const a = noise(p.x * params.noiseScale, p.y * params.noiseScale, frameCount * 0.002) * TWO_PI * 2;\n    const q = p.copy();\n    p.add(cos(a) * params.speed, sin(a) * params.speed);\n    line(q.x, q.y, p.x, p.y);\n    if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) p.set(random(width), random(height));\n  }\n}\n",
+      "seed": 68724,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.6616516872309148,
+      "blend": "normal",
+      "values": {
+        "count": 1800,
+        "speed": 2.2,
+        "noiseScale": 0.0035,
+        "trail": 14,
+        "stroke": "#f5f5f5"
+      },
+      "transform": {
+        "x": -451,
+        "y": -120,
+        "scale": 0.9158155537676066,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      },
+      "mask": "mask"
+    },
+    {
+      "id": "layer-mxjidi4z-e",
+      "name": "Voronoi drift",
+      "runtime": "p5",
+      "p5": "2",
+      "libraries": [
+        "d3-delaunay"
+      ],
+      "code": "export const params = {\n  points: { value: 260, min: 10, max: 2000, step: 10 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n  drift: { value: 120, min: 0, max: 400 },\n  relax: { value: 1, min: 0, max: 5, label: 'Relax steps' },\n  weight: { value: 1.5, min: 0.5, max: 6, step: 0.5, label: 'Line weight' },\n  dots: true,\n  color: '#f5f5f5',\n};\n\nconst MAX = 2000;\nlet base = [];\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  for (let i = 0; i < MAX; i++) base.push([random(width), random(height), random(1000)]);\n}\n\nfunction centroid(poly) {\n  let x = 0, y = 0;\n  for (let i = 0; i < poly.length - 1; i++) { x += poly[i][0]; y += poly[i][1]; }\n  return [x / (poly.length - 1), y / (poly.length - 1)];\n}\n\nfunction draw() {\n  const t = frameCount * 0.004 * params.speed;\n  // Each frame is computed from the frame number alone: no state carries over.\n  let pts = base.slice(0, params.points).map(([x, y, s]) => [\n    constrain(x + (noise(s, t) - 0.5) * params.drift * 2, 0, width),\n    constrain(y + (noise(s + 50, t) - 0.5) * params.drift * 2, 0, height),\n  ]);\n  for (let k = 0; k < params.relax; k++) {\n    const v = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);\n    pts = pts.map((p, i) => { const c = v.cellPolygon(i); return c ? centroid(c) : p; });\n  }\n  const voronoi = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);\n\n  background(7);\n  noFill();\n  stroke(params.color);\n  strokeWeight(params.weight);\n  for (let i = 0; i < pts.length; i++) {\n    const cell = voronoi.cellPolygon(i);\n    if (!cell) continue;\n    beginShape();\n    for (const [x, y] of cell) vertex(x, y);\n    endShape(CLOSE);\n  }\n  if (params.dots) {\n    noStroke();\n    fill(params.color);\n    for (const [x, y] of pts) circle(x, y, params.weight * 3);\n  }\n}\n",
+      "seed": 14754,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.9000147964805365,
+      "blend": "normal",
+      "values": {
+        "points": 260,
+        "speed": 1,
+        "drift": 120,
+        "relax": 1,
+        "weight": 1.5,
+        "dots": true,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": -27,
+        "y": -222,
+        "scale": 0.869138942239806,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi50-f",
+      "name": "Swarm (Pixi)",
+      "runtime": "pixi",
+      "p5": "2",
+      "code": "// PixiJS. setup() and draw() get the app, the PIXI namespace, time in seconds and your params.\nexport const params = {\n  count: { value: 12000, min: 1000, max: 60000, step: 1000 },\n  speed: { value: 1, min: 0, max: 4, step: 0.05 },\n  spread: { value: 380, min: 40, max: 540 },\n  dot: { value: 3, min: 1, max: 12, step: 0.5, label: 'Dot size' },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet field, dots = [], texture, made = '';\n\nexport function setup({ app, PIXI }) {\n  field = new PIXI.ParticleContainer({ dynamicProperties: { position: true, color: false } });\n  app.stage.addChild(field);\n  app.stage.blendMode = 'add';\n}\n\nfunction build(PIXI, app, params) {\n  field.removeParticles();\n  texture?.destroy(true);\n  texture = app.renderer.generateTexture(new PIXI.Graphics().circle(0, 0, params.dot * 2).fill(0xffffff));\n  dots = [];\n  for (let i = 0; i < params.count; i++) {\n    const p = new PIXI.Particle({ texture, anchorX: 0.5, anchorY: 0.5, scaleX: 0.5, scaleY: 0.5, tint: params.color, alpha: 0.35 });\n    p.a = Math.random() * Math.PI * 2;\n    p.r = Math.sqrt(Math.random());\n    p.w = 0.3 + Math.random() * 0.7;\n    field.addParticle(p);\n    dots.push(p);\n  }\n}\n\nexport function draw({ app, PIXI, t, width, height, params }) {\n  const key = [params.count, params.dot, params.color].join();\n  if (key !== made) {\n    build(PIXI, app, params);\n    made = key;\n  }\n  const cx = width / 2 + Math.sin(t * 0.3) * 80;\n  const cy = height / 2 + Math.cos(t * 0.23) * 80;\n  for (const p of dots) {\n    const a = p.a + t * params.speed * p.w;\n    const r = p.r * params.spread * (0.85 + 0.15 * Math.sin(t * 2 + p.a * 3));\n    p.x = cx + Math.cos(a) * r;\n    p.y = cy + Math.sin(a * 1.02) * r;\n  }\n}\n",
+      "seed": 40060,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.9714078596793115,
+      "blend": "normal",
+      "values": {
+        "count": 12000,
+        "speed": 1,
+        "spread": 380,
+        "dot": 3,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": -317,
+        "y": -114,
+        "scale": 0.9206790132448077,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi53-g",
+      "name": "Swarm (Pixi) 2",
+      "runtime": "pixi",
+      "p5": "2",
+      "code": "// PixiJS. setup() and draw() get the app, the PIXI namespace, time in seconds and your params.\nexport const params = {\n  count: { value: 12000, min: 1000, max: 60000, step: 1000 },\n  speed: { value: 1, min: 0, max: 4, step: 0.05 },\n  spread: { value: 380, min: 40, max: 540 },\n  dot: { value: 3, min: 1, max: 12, step: 0.5, label: 'Dot size' },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet field, dots = [], texture, made = '';\n\nexport function setup({ app, PIXI }) {\n  field = new PIXI.ParticleContainer({ dynamicProperties: { position: true, color: false } });\n  app.stage.addChild(field);\n  app.stage.blendMode = 'add';\n}\n\nfunction build(PIXI, app, params) {\n  field.removeParticles();\n  texture?.destroy(true);\n  texture = app.renderer.generateTexture(new PIXI.Graphics().circle(0, 0, params.dot * 2).fill(0xffffff));\n  dots = [];\n  for (let i = 0; i < params.count; i++) {\n    const p = new PIXI.Particle({ texture, anchorX: 0.5, anchorY: 0.5, scaleX: 0.5, scaleY: 0.5, tint: params.color, alpha: 0.35 });\n    p.a = Math.random() * Math.PI * 2;\n    p.r = Math.sqrt(Math.random());\n    p.w = 0.3 + Math.random() * 0.7;\n    field.addParticle(p);\n    dots.push(p);\n  }\n}\n\nexport function draw({ app, PIXI, t, width, height, params }) {\n  const key = [params.count, params.dot, params.color].join();\n  if (key !== made) {\n    build(PIXI, app, params);\n    made = key;\n  }\n  const cx = width / 2 + Math.sin(t * 0.3) * 80;\n  const cy = height / 2 + Math.cos(t * 0.23) * 80;\n  for (const p of dots) {\n    const a = p.a + t * params.speed * p.w;\n    const r = p.r * params.spread * (0.85 + 0.15 * Math.sin(t * 2 + p.a * 3));\n    p.x = cx + Math.cos(a) * r;\n    p.y = cy + Math.sin(a * 1.02) * r;\n  }\n}\n",
+      "seed": 25494,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.85399805996567,
+      "blend": "normal",
+      "values": {
+        "count": 12000,
+        "speed": 1,
+        "spread": 380,
+        "dot": 3,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": -240,
+        "y": -16,
+        "scale": 0.8743680996820331,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    }
+  ],
+  "tracks": []
+}

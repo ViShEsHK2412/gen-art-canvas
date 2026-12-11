@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { Profiler, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Badge } from '@/design-system/components/feedback';
@@ -30,7 +30,9 @@ import { useStableCallback } from './use-stable-callback';
 import { paceNote, StatusBar } from '@/components/status-bar';
 import { renderFrames } from '@/features/sketch-host/render-frames';
 import type { ExportFormat, ExportSettings } from '@/features/export/encode';
-import { exposeForTests } from '@/lib/dev-hook';
+import { exposeForTests, TEST_HOOKS } from '@/lib/dev-hook';
+import { fromProjectFile } from '@/features/project-io/project-file';
+import { commits, contexts, frameStats, owned, Ring } from '@/lib/perf';
 import { renderSvg } from '@/features/sketch-host/render-svg';
 import { ExportDialog } from '@/features/export/export-dialog';
 import { ProjectError } from '@/features/project-io/project-file';
@@ -48,6 +50,8 @@ const ARTBOARD_PRESETS = [
   { value: '800x800', label: 'Artboard: 800 × 800' },
 ] as const;
 const AUTOSAVE_MS = 800;
+/** Main-thread milliseconds of the last autosaves, for the speed tests. */
+const autosaveMs = new Ring(20);
 const UNTITLED = 'Untitled project';
 
 function starterDocument(): DocumentState {
@@ -77,6 +81,20 @@ interface Confirm {
   run: () => void;
 }
 
+/** Dev builds count React commits per panel (window.__gac.perf.commits), for "no commit during a gesture" checks. */
+const onCommit: ProfilerOnRenderCallback = id => {
+  commits[id] = (commits[id] ?? 0) + 1;
+};
+function Counted({ id, children }: { id: string; children: ReactNode }) {
+  return TEST_HOOKS ? (
+    <Profiler id={id} onRender={onCommit}>
+      {children}
+    </Profiler>
+  ) : (
+    children
+  );
+}
+
 /** Playing below this, the footer names the layer that sets the pace. */
 const SLOW_FPS = 55;
 
@@ -89,6 +107,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const transport = useSyncExternalStore(pool.transport.subscribe, pool.transport.getState);
   useEffect(() => {
     exposeForTests('store', store);
+    exposeForTests('perf', { contexts, frameStats, owned, commits, autosaveMs });
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
     // Exports the current document exactly as the export dialog would, returned as a data URL.
@@ -137,7 +156,11 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
 
   useEffect(() => {
     const t = setTimeout(() => {
-      writeAutosave(store.getState(), name).catch(() => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }));
+      // Main-thread cost: the part before the first await (serialising the project).
+      const t0 = performance.now();
+      const saving = writeAutosave(store.getState(), name);
+      autosaveMs.push(performance.now() - t0);
+      saving.catch(() => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }));
     }, AUTOSAVE_MS);
     return () => clearTimeout(t);
   }, [history.revision, name, store]);
@@ -178,6 +201,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     setSavedRevision(store.getHistory().revision);
     setNote(r.problems.length ? { tone: 'error', text: `Opened "${r.name}" with problems. ${r.problems.join(' ')}` } : { tone: 'info', text: `Opened "${r.name}" from ${where}.` });
   };
+  // Opens a saved project the way File → Open does (dev builds only).
+  const openForTests = useStableCallback(async (raw: unknown) => loaded(await fromProjectFile(raw, () => Promise.reject(new Error('Test projects keep their code inline.'))), 'a test'));
+  useEffect(() => exposeForTests('openProject', openForTests), [openForTests]);
   const openNow = async () => {
     try {
       if (!canUseFolders()) return fileInput.current?.click();
@@ -436,6 +462,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
 
       <div className="grid min-h-0 grid-cols-[var(--left)_auto_minmax(0,1fr)_auto_var(--right)]">
         {sizes.left > 0 ? (
+          <Counted id="layers">
           <LayerList
             layers={doc.layers}
             groups={doc.groups}
@@ -451,13 +478,17 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             onRemove={onRemoveLayer}
             onAdd={onAddLayer}
           />
+          </Counted>
         ) : (
           <div />
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
-        <SketchViewport layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+        <Counted id="viewport">
+          <SketchViewport layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+        </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (
+          <Counted id="inspector">
           <Inspector
             layer={selected}
             tracks={selectedTracks}
@@ -478,6 +509,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             onDelete={() => selected && askDelete(selected.id)}
             nodes={nodeLayer && graph ? <NodeProperties graph={graph} nodeId={selectedNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} onEditCode={() => setBottomTab('code')} /> : undefined}
           />
+          </Counted>
         ) : (
           <div />
         )}

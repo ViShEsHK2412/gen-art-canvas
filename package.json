@@ -49,6 +49,7 @@
     "planck": "^1.5.1",
     "playwright": "1.66.0",
     "poisson-disk-sampling": "^2.3.1",
+    "rollup-plugin-visualizer": "7.3.0",
     "simplex-noise": "^4.0.3",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",

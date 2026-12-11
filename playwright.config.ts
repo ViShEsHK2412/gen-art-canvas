@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 import { SWIFTSHADER_ARGS } from './e2e/browser-args';
 
-// App-level tests: e2e behaviour, pixel comparisons and speed budgets. Unit and component tests run in vitest.
+// App-level tests: e2e behaviour and pixel comparisons (speed tests: perf/playwright.config.ts). Unit and component tests run in vitest.
 // SwiftShader gives WebGL without a GPU, so pixel results match on every machine.
 const chromium = { browserName: 'chromium' as const, deviceScaleFactor: 1, launchOptions: { args: SWIFTSHADER_ARGS } };
 
@@ -13,6 +13,5 @@ export default defineConfig({
   projects: [
     { name: 'e2e', testDir: 'e2e', testIgnore: ['pixel/**'], use: chromium, timeout: 60_000 },
     { name: 'pixel', testDir: 'e2e/pixel', use: chromium, timeout: 120_000 },
-    { name: 'perf', testDir: 'perf', use: chromium },
   ],
 });

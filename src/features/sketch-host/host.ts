@@ -1,4 +1,5 @@
 import type { ParamValues } from '@/lib/params';
+import { contexts } from '@/lib/perf';
 import type { Runtime } from '@/lib/presets';
 import type { FrameInfo, FrameListener, FrameSource, HostStatus } from '@/lib/sketch-types';
 import type { HostToWorker, LogLine, NodeInfo, NodeReport, WorkerToHost } from './protocol';
@@ -84,6 +85,8 @@ export class SketchHost implements FrameSource {
   };
 
   /** True while a step or redraw is in flight. */
+  private holdsContext = false;
+
   get busy(): boolean {
     return this.waiting;
   }
@@ -103,6 +106,11 @@ export class SketchHost implements FrameSource {
     this.stop();
     this.frame = 0;
     this.hold = hold;
+    // A PixiJS worker owns one WebGL context while it runs.
+    if (this.opts.runtime === 'pixi') {
+      contexts.acquire('pixi-layer');
+      this.holdsContext = true;
+    }
     this.setStatus({ kind: 'booting' });
     const worker = takeWorker(this.opts.runtime === 'canvas' ? '' : this.opts.libraryUrl, this.opts.spare === true && (this.opts.density ?? 1) === 1);
     this.worker = worker;
@@ -167,6 +175,10 @@ export class SketchHost implements FrameSource {
     for (const w of this.svgWaiters.splice(0)) w({ svg: null, notes: ['the sketch stopped'], truncated: false });
     this.worker?.terminate();
     this.worker = null;
+    if (this.holdsContext) {
+      contexts.release('pixi-layer');
+      this.holdsContext = false;
+    }
     this.waiting = false;
     this.pendingRedraw = null;
     this.dropKept();

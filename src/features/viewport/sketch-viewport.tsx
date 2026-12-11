@@ -7,6 +7,7 @@ import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/
 import type { BlendMode } from '@/lib/document';
 import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
 import { exposeForTests } from '@/lib/dev-hook';
+import { contexts, frameDeltas, owned } from '@/lib/perf';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 
 export interface ViewLayer {
@@ -94,6 +95,7 @@ export function formatZoom(zoom: number): string {
 function closeSprite(slot: Slot) {
   if (!slot.sprite) return;
   (slot.sprite.texture.source.resource as ImageBitmap | undefined)?.close();
+  owned.remove(slot.w, slot.h);
   slot.sprite.texture.destroy(true);
   slot.sprite.destroy();
   slot.sprite = null;
@@ -175,17 +177,23 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         app.destroy(true);
         return;
       }
+      contexts.acquire('viewport');
       app.canvas.setAttribute('aria-hidden', 'true');
       app.canvas.classList.add('block', 'size-full');
       el.prepend(app.canvas);
       board.mask = mask;
       app.stage.addChild(board, mask, outline);
       let raf = 0;
+      let lastFrame = 0;
       const requestRender = () => {
         if (raf) return;
-        raf = requestAnimationFrame(() => {
+        raf = requestAnimationFrame(now => {
           raf = 0;
-          if (scene.current?.app === app) app.render();
+          if (scene.current?.app !== app) return;
+          app.render();
+          // Frame timing for the HUD and speed tests: gaps over 250 ms are pauses, not slow frames.
+          if (lastFrame && now - lastFrame < 250) frameDeltas.push(now - lastFrame);
+          lastFrame = now;
         });
       };
       scene.current = { app, board, slots, relayout, fit, requestRender };
@@ -217,7 +225,10 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         closeSprite(slot);
       }
       slots.clear();
-      scene.current?.app.destroy(true, { children: true, texture: true });
+      if (scene.current) {
+        scene.current.app.destroy(true, { children: true, texture: true });
+        contexts.release('viewport');
+      }
       scene.current = null;
       setReady(false);
     };
@@ -267,6 +278,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         }
         if (!slot.sprite || info.width !== slot.w || info.height !== slot.h) {
           closeSprite(slot);
+          owned.add(info.width, info.height);
           slot.sprite = new Sprite(new Texture({ source: new ImageSource({ resource: bitmap, scaleMode: 'linear' }) }));
           slot.w = info.width;
           slot.h = info.height;

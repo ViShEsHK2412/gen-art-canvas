@@ -1,0 +1,138 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "Reference S",
+  "savedAt": "2026-12-12T00:00:00.000Z",
+  "artboard": {
+    "width": 1080,
+    "height": 1080
+  },
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxjidi44-1",
+      "name": "Colour bands",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "chroma"
+      ],
+      "code": "export const params = {\n  from: '#0b1d51',\n  mid: '#e0475b',\n  to: '#f7c873',\n  mode: { value: 'oklch', options: ['oklch', 'lab', 'lch', 'rgb'] },\n  bands: { value: 28, min: 2, max: 120 },\n  wave: { value: 50, min: 0, max: 200 },\n  speed: { value: 1, min: 0, max: 5, step: 0.05 },\n};\n\nlet scale = null;\nlet built = '';\n\nexport function draw({ ctx, t, width, height, params: p }) {\n  const key = [p.from, p.mid, p.to, p.mode].join();\n  if (key !== built) {\n    scale = chroma.scale([p.from, p.mid, p.to]).mode(p.mode);\n    built = key;\n  }\n  const step = height / p.bands;\n  // Top band first; each one below covers the one above from its wavy edge down.\n  for (let i = 0; i < p.bands; i++) {\n    ctx.fillStyle = scale(p.bands === 1 ? 0 : i / (p.bands - 1)).hex();\n    ctx.beginPath();\n    ctx.moveTo(0, height);\n    for (let x = 0; x <= width; x += 12) {\n      const y = i * step + Math.sin(x * 0.006 + t * p.speed + i * 0.35) * p.wave * Math.sin(i * 0.2 + t * p.speed * 0.3);\n      ctx.lineTo(x, i === 0 ? 0 : y);\n    }\n    ctx.lineTo(width, height);\n    ctx.closePath();\n    ctx.fill();\n  }\n}\n",
+      "seed": 95463,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.7052964506670832,
+      "blend": "normal",
+      "values": {
+        "from": "#0b1d51",
+        "mid": "#e0475b",
+        "to": "#f7c873",
+        "mode": "oklch",
+        "bands": 28,
+        "wave": 50,
+        "speed": 1
+      },
+      "transform": {
+        "x": 139,
+        "y": -71,
+        "scale": 0.6450962800532579,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi47-2",
+      "name": "Flow field",
+      "runtime": "p5",
+      "p5": "2",
+      "code": "export const params = {\n  count: { value: 1800, min: 100, max: 6000, step: 100 },\n  speed: { value: 2.2, min: 0.2, max: 8, step: 0.1 },\n  noiseScale: { value: 0.0035, min: 0.0005, max: 0.02, step: 0.0005 },\n  trail: { value: 14, min: 1, max: 80, label: 'Trail fade' },\n  stroke: '#f5f5f5',\n};\n\nlet particles = [];\n\nfunction setup() {\n  createCanvas(1080, 1080);\n  background(7);\n}\n\nfunction draw() {\n  while (particles.length < params.count) particles.push(createVector(random(width), random(height)));\n  particles.length = params.count;\n  noStroke();\n  fill(7, params.trail);\n  rect(0, 0, width, height);\n  const c = color(params.stroke);\n  c.setAlpha(70);\n  stroke(c);\n  strokeWeight(1.2);\n  for (const p of particles) {\n    const a = noise(p.x * params.noiseScale, p.y * params.noiseScale, frameCount * 0.002) * TWO_PI * 2;\n    const q = p.copy();\n    p.add(cos(a) * params.speed, sin(a) * params.speed);\n    line(q.x, q.y, p.x, p.y);\n    if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) p.set(random(width), random(height));\n  }\n}\n",
+      "seed": 67534,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.6473446603864431,
+      "blend": "normal",
+      "values": {
+        "count": 1800,
+        "speed": 2.2,
+        "noiseScale": 0.0035,
+        "trail": 14,
+        "stroke": "#f5f5f5"
+      },
+      "transform": {
+        "x": 167,
+        "y": 135,
+        "scale": 0.8133559895679354,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4c-3",
+      "name": "Subdivided grid",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  depth: { value: 6, min: 1, max: 12, step: 1 },\n  smallest: { value: 40, min: 8, max: 300, label: 'Min size' },\n  split: { value: 0.8, min: 0, max: 1, step: 0.05, label: 'Split' },\n  jitter: { value: 0.5, min: 0, max: 1, step: 0.05 },\n  gutter: { value: 10, min: 0, max: 60, step: 0.5 },\n  hatch: { value: 8, min: 2, max: 40, step: 0.5 },\n  speed: { value: 0.3, min: 0, max: 3, step: 0.05 },\n  weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },\n  variation: { value: 1, min: 1, max: 99, step: 1 },\n  color: '#f5f5f5',\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', cells: [] };\n\nexport function draw({ ctx, t, width, height, params }) {\n  const m = 40;\n  const key = [params.depth, params.smallest, params.split, params.jitter, params.variation, width, height].join();\n  if (key !== cache.key) {\n    const cells = geo.withSeed(params.variation, () =>\n      geo.subdivide(m, m, width - m * 2, height - m * 2, { depth: params.depth, min: params.smallest, chance: params.split, jitter: params.jitter }).map(c => ({ ...c, look: Math.floor(geo.rand(4)) })),\n    );\n    cache = { key, cells };\n  }\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = ctx.fillStyle = params.color;\n  ctx.lineWidth = params.weight;\n  const g = params.gutter / 2;\n  cache.cells.forEach((c, i) => {\n    if (c.w <= params.gutter || c.h <= params.gutter) return;\n    const box = geo.rect(c.x + g, c.y + g, c.w - g * 2, c.h - g * 2);\n    ctx.beginPath();\n    geo.trace(ctx, box, true);\n    if (c.look === 2) return ctx.fill();\n    ctx.stroke();\n    if (c.look === 0) return;\n    const turn = t * params.speed * (i % 2 ? 1 : -1);\n    ctx.beginPath();\n    geo.trace(ctx, geo.hatch(box, params.hatch, Math.PI / 4 + turn));\n    if (c.look === 3) geo.trace(ctx, geo.hatch(box, params.hatch, -Math.PI / 4 + turn));\n    ctx.stroke();\n  });\n}\n",
+      "seed": 85824,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.6405919209122658,
+      "blend": "normal",
+      "values": {
+        "depth": 6,
+        "smallest": 40,
+        "split": 0.8,
+        "jitter": 0.5,
+        "gutter": 10,
+        "hatch": 8,
+        "speed": 0.3,
+        "weight": 1.25,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": 75,
+        "y": 119,
+        "scale": 0.6194188188295812,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    },
+    {
+      "id": "layer-mxjidi4g-4",
+      "name": "Swinging chains",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "planck"
+      ],
+      "code": "export const params = {\n  chains: { value: 5, min: 1, max: 12 },\n  links: { value: 22, min: 4, max: 60 },\n  length: { value: 22, min: 6, max: 40, label: 'Link length' },\n  start: { value: 70, min: 0, max: 90, label: 'Start angle' },\n  gravity: { value: 10, min: 0, max: 40, step: 0.5 },\n  width: { value: 3, min: 1, max: 12, label: 'Line width' },\n  color: '#f5f5f5',\n};\n\nconst SCALE = 30; // pixels per metre\nlet world = null;\nlet chains = [];\nlet built = '';\n\nfunction build(p, width, height) {\n  world = new planck.World({ gravity: new planck.Vec2(0, p.gravity) });\n  chains = [];\n  const len = p.length / SCALE;\n  const a = (p.start * Math.PI) / 180;\n  for (let c = 0; c < p.chains; c++) {\n    const anchor = new planck.Vec2((width * (c + 1)) / (p.chains + 1) / SCALE, (height * 0.12) / SCALE);\n    const dir = new planck.Vec2(Math.sin(a) * (c % 2 ? -1 : 1), Math.cos(a));\n    const pin = world.createBody({ position: anchor });\n    let prev = pin;\n    const links = [];\n    for (let i = 0; i < p.links; i++) {\n      const mid = new planck.Vec2(anchor.x + dir.x * len * (i + 0.5), anchor.y + dir.y * len * (i + 0.5));\n      const body = world.createBody({ type: 'dynamic', position: mid, angle: Math.atan2(dir.y, dir.x), linearDamping: 0.05, angularDamping: 0.2 });\n      body.createFixture(new planck.Box(len / 2, 0.06), { density: i === p.links - 1 ? 4 : 1, filterGroupIndex: -1 });\n      const joint = new planck.Vec2(anchor.x + dir.x * len * i, anchor.y + dir.y * len * i);\n      world.createJoint(new planck.RevoluteJoint({}, prev, body, joint));\n      links.push(body);\n      prev = body;\n    }\n    chains.push({ anchor, links });\n  }\n}\n\nexport function draw({ ctx, width, height, params: p }) {\n  // Rebuilt when the shape of the chains changes; gravity applies live.\n  const key = [p.chains, p.links, p.length, p.start, width, height].join();\n  if (key !== built) {\n    build(p, width, height);\n    built = key;\n  }\n  world.setGravity(new planck.Vec2(0, p.gravity));\n  world.step(1 / 60, 8, 3); // a fixed step, so frame N is always the same\n\n  ctx.fillStyle = '#070707';\n  ctx.fillRect(0, 0, width, height);\n  ctx.strokeStyle = p.color;\n  ctx.fillStyle = p.color;\n  ctx.lineWidth = p.width;\n  ctx.lineJoin = 'round';\n  const half = p.length / SCALE / 2;\n  for (const { anchor, links } of chains) {\n    ctx.beginPath();\n    ctx.moveTo(anchor.x * SCALE, anchor.y * SCALE);\n    for (const b of links) {\n      const end = b.getWorldPoint(new planck.Vec2(half, 0));\n      ctx.lineTo(end.x * SCALE, end.y * SCALE);\n    }\n    ctx.stroke();\n    const last = links[links.length - 1].getWorldPoint(new planck.Vec2(half, 0));\n    ctx.beginPath();\n    ctx.arc(last.x * SCALE, last.y * SCALE, p.width * 3, 0, Math.PI * 2);\n    ctx.fill();\n  }\n}\n",
+      "seed": 45887,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.8821650781668722,
+      "blend": "normal",
+      "values": {
+        "chains": 5,
+        "links": 22,
+        "length": 22,
+        "start": 70,
+        "gravity": 10,
+        "width": 3,
+        "color": "#f5f5f5"
+      },
+      "transform": {
+        "x": 76,
+        "y": 211,
+        "scale": 0.6006894775666296,
+        "rotation": 0,
+        "anchorX": 0.5,
+        "anchorY": 0.5
+      }
+    }
+  ],
+  "tracks": []
+}

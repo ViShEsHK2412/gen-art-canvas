@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { fileURLToPath, URL } from 'node:url';
 import { playwright } from '@vitest/browser-playwright';
+import { visualizer } from 'rollup-plugin-visualizer';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ const inBrowser = {
 };
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [...(process.env.ANALYZE ? [visualizer({ filename: 'dist/stats.html', gzipSize: true, template: 'treemap' })] : []), react(), tailwindcss()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The sketch worker is a classic worker: p5 and user sketches load with importScripts in
   // sloppy global scope, which module workers cannot do.
@@ -33,12 +34,12 @@ export default defineConfig({
   // The vendored p5 lives at /vendor/p5@<version>/ (scripts/vendor.mjs); its version comes from node_modules.
   test: {
     projects: [
-      { extends: true, test: { name: 'unit', environment: 'node', include: ['src/**/*.test.ts'], exclude: ['src/**/*.browser.test.ts'] } },
-      { extends: true, test: { name: 'browser', include: ['src/**/*.browser.test.ts', 'tests/browser/**/*.browser.test.ts'], browser: inBrowser } },
-      // Slow (minutes): old projects against their golden renders. Runs in `npm run gate`, not `check`.
+      { extends: true, test: { name: 'unit', environment: 'node', include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'], exclude: ['src/**/*.browser.test.ts'] } },
+      { extends: true, test: { name: 'browser', include: ['src/**/*.browser.test.ts', 'tests/browser/**/*.browser.test.ts'], exclude: ['src/**/*.slow.browser.test.ts'], browser: inBrowser } },
+      // Slow (minutes): old projects against their golden renders, and the repeat check of every preset. Runs in `npm run gate`, not `check`.
       // Writes generated fixtures (reference documents). Run on purpose only.
       { extends: true, test: { name: 'generate', include: ['tests/generate/**/*.browser.test.ts'], browser: inBrowser } },
-      { extends: true, test: { name: 'golden', include: ['tests/golden/**/*.browser.test.ts'], browser: inBrowser, testTimeout: 120_000 } },
+      { extends: true, test: { name: 'golden', include: ['tests/golden/**/*.browser.test.ts', 'src/**/*.slow.browser.test.ts'], browser: inBrowser, testTimeout: 120_000 } },
     ],
   },
   define: { __P5_VERSION__: JSON.stringify(p5Version), __P5_V1_VERSION__: JSON.stringify(p5V1Version), __PIXI_VERSION__: JSON.stringify(pixiVersion), __Q5_VERSION__: JSON.stringify(q5Version), __LIBRARY_VERSIONS__: JSON.stringify(libraryVersions) },

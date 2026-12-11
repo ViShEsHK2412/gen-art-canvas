@@ -1,0 +1,76 @@
+import { expect, test } from '@playwright/test';
+import { cdp, heapUsed, loadDoc, record, waitForHooks, waitForPictures, workerCount } from './lib';
+
+// Opening and closing things must give their memory back (AC §9).
+test('no leaks from panels, dialogs and layers', async ({ page }) => {
+  await page.goto('/');
+  await waitForHooks(page);
+  await page.evaluate(d => window.__gac.openProject(d), loadDoc('m'));
+  await waitForPictures(page);
+  const s = await cdp(page);
+
+  const exportDialog = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      await page.getByRole('button', { name: 'Export', exact: true }).click();
+      await page.getByRole('dialog').waitFor();
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+    }
+  };
+  const tabs = async (n: number) => {
+    for (const tab of ['Timeline', 'Nodes']) {
+      for (let i = 0; i < n; i++) {
+        await page.getByRole('tab', { name: tab }).click();
+        await page.getByRole('tab', { name: 'Code' }).click();
+      }
+    }
+  };
+  const layers = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      await page.evaluate(() => window.__gac.store.dispatch({ type: 'add', preset: { id: 'blank-canvas', name: 'Leak test', runtime: 'canvas', description: '', code: 'export function draw({ ctx, width, height }) { ctx.fillRect(0, 0, width / 2, height / 2); }' } }));
+      await waitForPictures(page);
+      await page.evaluate(() => {
+        const g = window.__gac;
+        g.store.dispatch({ type: 'remove', id: g.store.getState().selectedId! });
+      });
+    }
+  };
+
+  // One warm-up round: first opens load code and fill caches once, which is not a leak.
+  await exportDialog(1);
+  await tabs(1);
+  await layers(1);
+  await page.waitForTimeout(1500);
+  const ctx0 = await page.evaluate(() => window.__gac.perf.contexts.live());
+  const workers0 = await workerCount(page);
+  const heap0 = await heapUsed(s);
+
+  const parts: Array<[string, () => Promise<void>]> = [
+    ['export-dialog', () => exportDialog(20)],
+    ['tabs', () => tabs(20)],
+    ['layers', () => layers(20)],
+  ];
+  let before = heap0;
+  for (const [name, run] of parts) {
+    await run();
+    await page.waitForTimeout(1000);
+    const after = await heapUsed(s);
+    console.log(`[perf] heap after 20× ${name}: ${((after - before) / 1024 / 1024).toFixed(2)} MB`);
+    before = after;
+  }
+  await page.waitForTimeout(1500);
+  const heap1 = await heapUsed(s);
+  const grew = (heap1 - heap0) / 1024 / 1024;
+  record('leak.m.heap-growth', Math.max(0, grew), 'MB', 2);
+  expect(await page.evaluate(() => window.__gac.perf.contexts.live()), 'WebGL contexts back to the start').toBe(ctx0);
+  expect(await workerCount(page), 'workers back to the start').toBe(workers0);
+
+  // Open and close (replace) the project 10 times: the heap may grow at most 10%.
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(d => window.__gac.openProject(d), loadDoc('m'));
+    await waitForPictures(page);
+  }
+  await page.waitForTimeout(1500);
+  const heap2 = await heapUsed(s);
+  record('leak.m.reopen-x10-growth', Math.max(0, ((heap2 - heap1) / heap1) * 100), '%', 10);
+});
