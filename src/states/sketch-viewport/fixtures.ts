@@ -7,13 +7,21 @@ export type DataSet = 'demo' | 'worst';
 export interface ViewportState {
   id: string;
   label: string;
-  group: 'Sketch' | 'Problems' | 'Artboard';
+  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera';
   status: SketchStatus;
   /** Canvas size of the mock frame; null renders no picture (nothing has drawn yet). */
   frame: { w: number; h: number } | null;
   name: string;
   /** A paused change shown at once while the exact frame is replayed behind it. */
   refining?: boolean;
+  /** Camera states: the artboard (default 1080²), the zoom (default: fitted), layer count and offset. */
+  artboard?: { width: number; height: number };
+  zoom?: number;
+  layers?: number;
+  /** Moves the (only) layer this far right of the artboard, in artboard pixels. */
+  offsetX?: number;
+  /** Saves under this view key; 'corrupt' first writes a broken camera there, which must fall back to fit. */
+  viewKey?: string;
 }
 
 /** A still picture from a "sketch": draws once, delivered on subscribe, never resolves further. */
@@ -97,5 +105,13 @@ export function states(data: DataSet): ViewportState[] {
     { id: 'tiny', label: worst ? 'Tiny 1 × 1' : 'Small 64 × 64', group: 'Artboard', status: { kind: 'paused' }, frame: worst ? { w: 1, h: 1 } : { w: 64, h: 64 }, name },
     { id: 'panorama', label: worst ? 'Strip 8192 × 256' : 'Wide 3840 × 1080', group: 'Artboard', status: { kind: 'paused' }, frame: worst ? { w: 8192, h: 256 } : { w: 3840, h: 1080 }, name },
     { id: 'tall', label: worst ? 'Column 256 × 8192' : 'Tall 1080 × 3840', group: 'Artboard', status: { kind: 'paused' }, frame: worst ? { w: 256, h: 8192 } : { w: 1080, h: 3840 }, name },
+    { id: 'cam-1px', label: 'Artboard 1 × 1', group: 'Camera', status: { kind: 'paused' }, frame: { w: 64, h: 64 }, name, artboard: { width: 1, height: 1 } },
+    { id: 'cam-huge', label: 'Artboard 16384²', group: 'Camera', status: { kind: 'paused' }, frame: { w: 2048, h: 2048 }, name, artboard: { width: 16384, height: 16384 } },
+    { id: 'cam-50', label: '50 layers', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, layers: 50 },
+    { id: 'cam-far', label: 'Layer 100,000 px off the artboard', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, offsetX: 100_000 },
+    { id: 'cam-1', label: 'Zoom 1%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 0.01 },
+    { id: 'cam-100', label: 'Zoom 100%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 1 },
+    { id: 'cam-6400', label: 'Zoom 6400%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 64 },
+    { id: 'cam-corrupt', label: 'Saved camera corrupt (fits)', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, viewKey: 'states-corrupt' },
   ];
 }

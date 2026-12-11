@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { CodePanel } from '@/components/code-panel';
 import { Inspector } from '@/components/inspector';
 import { LayerList } from '@/components/layer-list';
-import { SketchViewport, type ViewLayer } from '@/features/viewport/sketch-viewport';
+import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { emptyDocument, reduce, tidyLayers, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
 import { IDENTITY } from '@/lib/transform';
 import { BLANK, PRESETS } from '@/lib/presets';

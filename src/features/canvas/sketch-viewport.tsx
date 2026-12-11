@@ -1,14 +1,17 @@
 import 'pixi.js/advanced-blend-modes';
 import { Application, Container, Graphics, ImageSource, Matrix, Sprite, Texture } from 'pixi.js';
-import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
 import type { BlendMode } from '@/lib/document';
 import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
 import { exposeForTests } from '@/lib/dev-hook';
-import { contexts, frameDeltas, owned } from '@/lib/perf';
+import { contexts, frameDeltas, frameWork, owned } from '@/lib/perf';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
+import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState } from './camera';
+import { useCameraInput } from './use-camera-input';
+import { debounced, readView, writeView } from './view-store';
 
 export interface ViewLayer {
   id: string;
@@ -40,16 +43,13 @@ export interface SketchViewportProps {
   onTransform?: (id: string, patch: Partial<LayerTransform>) => void;
   /** The selected layer cannot be moved (locked, or in a locked group). */
   selectedLocked?: boolean;
+  /** The camera (pan and zoom). The editor owns it so keys and menus can move it; one is made if absent. */
+  camera?: Camera;
+  /** Saves the camera per project under this key (the project name). */
+  viewKey?: string;
+  /** True while Space is held: a left drag then pans. */
+  spaceHeld?: React.RefObject<boolean>;
   className?: string;
-}
-
-interface Layout {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  zoom: number;
-  labelW: number;
 }
 
 interface Slot {
@@ -65,15 +65,19 @@ interface Scene {
   app: Application;
   board: Container;
   slots: Map<string, Slot>;
+  /** Redraws the artboard clip and outline for a new artboard size. */
   relayout: () => void;
   fit: (slot: Slot) => void;
   /** Render on the next display frame; several pictures arriving in one frame cost one render. */
   requestRender: () => void;
+  /** Render now, recording the frame's timing (for camera moves, which already arrive once per frame). */
+  paint: () => void;
 }
 
+/** Space around the artboard when it is fitted. */
 const PAD = 48;
-const MAX_ZOOM = 8;
 const LABEL_MIN = 240;
+const NO_SPACE = { current: false };
 /** A token as a hex colour for Pixi: tokens are authored in OKLCH, so let the browser resolve them. */
 const cssVar = (name: string): string => {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -105,10 +109,14 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, className }: SketchViewportProps) {
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, spaceHeld = NO_SPACE, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
+  const labelRef = useRef<HTMLSpanElement>(null);
+  const zoomRef = useRef<HTMLSpanElement>(null);
+  const handlesRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
-  const [layout, setLayout] = useState<Layout | null>(null);
+  const own = useMemo(() => (given ? null : createCamera()), [given]);
+  const camera = given ?? own!;
   /** Each layer's picture size, for the handles. */
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
   const [ready, setReady] = useState(false);
@@ -116,6 +124,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   useEffect(() => {
     art.current = artboard;
   }, [artboard]);
+  useCameraInput(hostRef, camera, spaceHeld);
 
   // The Pixi scene, created once per mount. Renders on demand: a new frame, a resize, a layer change.
   useEffect(() => {
@@ -123,41 +132,57 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     if (!el) return;
     let disposed = false;
     let ro: ResizeObserver | undefined;
-    let current: Layout | null = null;
+    let offCamera = () => {};
+    // The camera moves `world`; layers sit in it in artboard units, clipped to the artboard.
+    const world = new Container();
     const board = new Container();
     const mask = new Graphics();
     const outline = new Graphics();
     const slots = new Map<string, Slot>();
+    let size = { w: el.clientWidth, h: el.clientHeight };
 
     const fit = (slot: Slot) => {
-      const L = current;
-      if (!slot.sprite || !slot.w || !L) return;
+      if (!slot.sprite || !slot.w) return;
       const { width: AW, height: AH } = art.current;
       // Each layer is fitted inside the artboard (contain) and centred, then moved, scaled and rotated.
       const m = placement(slot.w, slot.h, AW, AH, slot.transform);
-      const z = L.zoom;
-      slot.sprite.setFromMatrix(new Matrix(m[0] * z, m[1] * z, m[2] * z, m[3] * z, m[4] * z + L.x, m[5] * z + L.y));
+      slot.sprite.setFromMatrix(new Matrix(m[0], m[1], m[2], m[3], m[4], m[5]));
       // Smooth scaling: a 400 × 400 sketch on a 1080 artboard should look like artwork, not pixel art.
       if (slot.sprite.texture.source.scaleMode !== 'linear') slot.sprite.texture.source.scaleMode = 'linear';
     };
 
-    const relayout = () => {
+    /** Everything that follows the camera, set directly: no React render while panning or zooming. */
+    const applyCamera = (t: CameraState) => {
       const sc = scene.current;
-      if (!sc) return;
-      const W = el.clientWidth;
-      const H = el.clientHeight;
       const { width: AW, height: AH } = art.current;
-      const zoom = Math.max(0.0001, Math.min(MAX_ZOOM, (W - PAD * 2) / AW, (H - PAD * 2) / AH));
-      const w = Math.max(1, Math.round(AW * zoom));
-      const h = Math.max(1, Math.round(AH * zoom));
-      const x = Math.round((W - w) / 2);
-      const y = Math.round((H - h) / 2);
-      current = { x, y, w, h, zoom, labelW: Math.max(0, Math.min(Math.max(w, LABEL_MIN), W - x - 16)) };
-      mask.clear().rect(x, y, w, h).fill(0xffffff);
-      outline.clear().rect(x - 0.5, y - 0.5, w + 1, h + 1).stroke({ width: 1, color: cssVar('--color-line-subtle') });
+      world.position.set(t.x, t.y);
+      world.scale.set(t.k);
+      mask.position.set(t.x, t.y);
+      mask.scale.set(t.k);
+      // The outline stays one screen pixel wide at every zoom, so it is drawn in screen space.
+      outline.clear().rect(Math.round(t.x) - 0.5, Math.round(t.y) - 0.5, Math.round(AW * t.k) + 1, Math.round(AH * t.k) + 1).stroke({ width: 1, color: cssVar('--color-line-subtle') });
+      const label = labelRef.current;
+      if (label) {
+        const w = AW * t.k;
+        label.style.setProperty('--x', `${t.x}px`);
+        label.style.setProperty('--y', `${t.y}px`);
+        label.style.setProperty('--w', `${Math.max(0, Math.min(Math.max(w, LABEL_MIN), size.w - t.x - 16))}px`);
+      }
+      const h = handlesRef.current;
+      if (h) {
+        h.style.setProperty('--_cam', `translate(${t.x}px, ${t.y}px) scale(${t.k})`);
+        h.style.setProperty('--_inv-k', String(1 / t.k));
+      }
+      if (zoomRef.current) zoomRef.current.textContent = formatZoom(t.k);
+      // Camera changes arrive once per display frame already: draw now, in the same frame.
+      sc?.paint();
+    };
+
+    const relayout = () => {
+      const { width: AW, height: AH } = art.current;
+      mask.clear().rect(0, 0, AW, AH).fill(0xffffff);
       for (const slot of slots.values()) fit(slot);
-      setLayout(current);
-      sc.app.render();
+      applyCamera(camera.get());
     };
 
     void (async () => {
@@ -174,7 +199,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         preference: 'webgl',
       });
       if (disposed) {
-        app.destroy(true);
+        // Not `true`: that also frees the batches every Pixi app shares, breaking the one still running.
+        app.destroy({ removeView: true });
         return;
       }
       contexts.acquire('viewport');
@@ -182,36 +208,59 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       app.canvas.classList.add('block', 'size-full');
       el.prepend(app.canvas);
       board.mask = mask;
-      app.stage.addChild(board, mask, outline);
+      world.addChild(board);
+      app.stage.addChild(world, mask, outline);
       let raf = 0;
       let lastFrame = 0;
+      const paint = () => {
+        const t0 = performance.now();
+        app.render();
+        const now = performance.now();
+        frameWork.push(now - t0);
+        // Frame timing for the HUD and speed tests: gaps over 250 ms are pauses, not slow frames.
+        if (lastFrame && t0 - lastFrame < 250) frameDeltas.push(t0 - lastFrame);
+        lastFrame = t0;
+      };
       const requestRender = () => {
         if (raf) return;
-        raf = requestAnimationFrame(now => {
+        raf = requestAnimationFrame(() => {
           raf = 0;
           if (scene.current?.app !== app) return;
-          app.render();
-          // Frame timing for the HUD and speed tests: gaps over 250 ms are pauses, not slow frames.
-          if (lastFrame && now - lastFrame < 250) frameDeltas.push(now - lastFrame);
-          lastFrame = now;
+          paint();
         });
       };
-      scene.current = { app, board, slots, relayout, fit, requestRender };
-      // Tests read the artboard as shown: drawn now, then copied in the same task, before the buffer clears.
+      scene.current = { app, board, slots, relayout, fit, requestRender, paint };
+      // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.
       exposeForTests('readComposite', () => {
-        const L = current;
-        if (!L) return null;
+        const t = camera.get();
+        const { width: AW, height: AH } = art.current;
         app.render();
         const r = app.renderer.resolution;
+        const x0 = Math.max(0, t.x), y0 = Math.max(0, t.y);
+        const x1 = Math.min(size.w, t.x + AW * t.k), y1 = Math.min(size.h, t.y + AH * t.k);
         const out = document.createElement('canvas');
-        out.width = Math.round(L.w * r);
-        out.height = Math.round(L.h * r);
-        out.getContext('2d')!.drawImage(app.canvas, L.x * r, L.y * r, out.width, out.height, 0, 0, out.width, out.height);
-        return { png: out.toDataURL('image/png'), zoom: L.zoom, width: out.width, height: out.height, artboard: art.current };
+        out.width = Math.max(1, Math.round((x1 - x0) * r));
+        out.height = Math.max(1, Math.round((y1 - y0) * r));
+        out.getContext('2d')!.drawImage(app.canvas, x0 * r, y0 * r, out.width, out.height, 0, 0, out.width, out.height);
+        return { png: out.toDataURL('image/png'), zoom: t.k, width: out.width, height: out.height, artboard: art.current, whole: x0 === t.x && y0 === t.y && x1 === t.x + AW * t.k && y1 === t.y + AH * t.k };
       });
+      exposeForTests('camera', camera);
+      offCamera = camera.subscribe(applyCamera);
+      // First view: the saved camera for this project, or the artboard fitted.
+      if (!camera.placed) {
+        const saved = viewKey ? readView(viewKey).camera : undefined;
+        camera.set(saved ?? fitCamera({ x: 0, y: 0, width: art.current.width, height: art.current.height }, { width: size.w, height: size.h }, PAD));
+      }
+      relayout();
       ro = new ResizeObserver(() => {
-        app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight));
-        relayout();
+        const w = el.clientWidth, h = el.clientHeight;
+        app.renderer.resize(Math.max(1, w), Math.max(1, h));
+        // A panel resize keeps the point at the centre of the canvas where it was.
+        const t = camera.get();
+        camera.set({ k: t.k, x: t.x + (w - size.w) / 2, y: t.y + (h - size.h) / 2 });
+        size = { w, h };
+        applyCamera(camera.get());
+        app.render();
       });
       ro.observe(el);
       setReady(true);
@@ -220,23 +269,53 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     return () => {
       disposed = true;
       ro?.disconnect();
+      offCamera();
       for (const slot of slots.values()) {
         slot.off();
         closeSprite(slot);
       }
       slots.clear();
       if (scene.current) {
-        scene.current.app.destroy(true, { children: true, texture: true });
+        scene.current.app.destroy({ removeView: true }, { children: true, texture: true });
         contexts.release('viewport');
       }
       scene.current = null;
       setReady(false);
     };
+    // The scene is built once; the camera and view key are read through the current values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // A new artboard size: redraw the clip, and fit the new artboard (but not on the first pass, which
+  // keeps a restored camera).
+  const lastSize = useRef<string | null>(null);
   useEffect(() => {
-    scene.current?.relayout();
-  }, [artboard.width, artboard.height, ready]);
+    const sc = scene.current;
+    if (!sc || !ready) return;
+    const key = `${artboard.width}x${artboard.height}`;
+    if (lastSize.current !== null && lastSize.current !== key) {
+      const el = hostRef.current!;
+      camera.set(fitCamera({ x: 0, y: 0, width: artboard.width, height: artboard.height }, { width: el.clientWidth, height: el.clientHeight }, PAD));
+    }
+    lastSize.current = key;
+    sc.relayout();
+  }, [artboard.width, artboard.height, ready, camera]);
+
+  // Another project opened (or this one renamed): its saved view, if it has one, else keep or fit.
+  const lastKey = useRef(viewKey);
+  useEffect(() => {
+    if (!ready || lastKey.current === viewKey) return;
+    lastKey.current = viewKey;
+    const saved = viewKey ? readView(viewKey).camera : undefined;
+    if (saved) camera.set(saved);
+  }, [viewKey, ready, camera]);
+
+  // Save the camera per project, half a second after it stops moving.
+  useEffect(() => {
+    if (!viewKey) return;
+    const save = debounced((t: CameraState) => writeView(viewKey, { camera: t }), 500);
+    return camera.subscribe(save);
+  }, [camera, viewKey]);
 
   // One slot per layer: frames in, then order, visibility, opacity and blend applied to the board.
   useEffect(() => {
@@ -334,35 +413,41 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         </div>
       )}
       <div ref={hostRef} className="relative row-start-2 min-h-0 min-w-0 overflow-hidden">
-        {layout && layers.length > 0 && (
-          <span
-            className="absolute start-(--x) top-(--y) flex w-(--w) -translate-y-full gap-2 pb-2 text-caption text-fg-tertiary"
-            style={{ '--x': `${layout.x}px`, '--y': `${layout.y}px`, '--w': `${layout.labelW}px` } as CSSProperties}
-          >
-            <span className="truncate">Artboard</span>
-            <span className="shrink-0 tabular-nums">
-              {artboard.width} × {artboard.height}
-            </span>
+        <span
+          ref={labelRef}
+          hidden={layers.length === 0}
+          className="pointer-events-none absolute start-(--x) top-(--y) flex w-(--w) -translate-y-full gap-2 pb-2 text-caption text-fg-tertiary"
+        >
+          <span className="truncate">Artboard</span>
+          <span className="shrink-0 tabular-nums">
+            {artboard.width} × {artboard.height}
           </span>
-        )}
+        </span>
 
-        {layout && onTransform && (() => {
-          const sel = layers.find(l => l.id === selectedId);
-          const size = sel && sizes[sel.id];
-          if (!sel || !size || !(sel.visible || sel.isMask)) return null;
-          return <TransformHandles key={sel.id} name={sel.name} size={size} artboard={artboard} layout={layout} transform={sel.transform ?? IDENTITY} locked={selectedLocked} onChange={patch => onTransform(sel.id, patch)} />;
-        })()}
+        {/* Follows the camera through a CSS transform the camera sets directly (--_cam, --_inv-k). */}
+        <div ref={handlesRef} className="camera-layer">
+          {ready && onTransform && (() => {
+            const sel = layers.find(l => l.id === selectedId);
+            const size = sel && sizes[sel.id];
+            if (!sel || !size || !(sel.visible || sel.isMask)) return null;
+            const toArt = (cx: number, cy: number) => {
+              const r = hostRef.current!.getBoundingClientRect();
+              return toWorld(camera.get(), cx - r.left, cy - r.top);
+            };
+            return <TransformHandles key={sel.id} name={sel.name} size={size} artboard={artboard} toArt={toArt} transform={sel.transform ?? IDENTITY} locked={selectedLocked} onChange={patch => onTransform(sel.id, patch)} />;
+          })()}
+        </div>
 
-        {layout && (
-          <div className="absolute end-4 bottom-4 flex gap-2">
-            {refining && (
-              <Badge>
-                Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
-              </Badge>
-            )}
-            <Badge>{formatZoom(layout.zoom)}</Badge>
-          </div>
-        )}
+        <div className="absolute end-4 bottom-4 flex gap-2">
+          {refining && (
+            <Badge>
+              Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
+            </Badge>
+          )}
+          <Badge>
+            <span ref={zoomRef} className="tabular-nums" />
+          </Badge>
+        </div>
 
         {layers.length === 0 && (
           <div className="absolute inset-0 grid place-items-center">
@@ -410,45 +495,39 @@ type Drag =
 /**
  * The selected layer's box on the artboard: drag inside to move, a corner to scale around the anchor,
  * the round handle to rotate (Shift: 15° steps). Arrows nudge by 1 (Shift: 10) when focused.
+ * Drawn in artboard units inside the camera layer; each mark is scaled by --_inv-k (1 / zoom), so the
+ * handles stay the same size on screen at every zoom without re-rendering.
  */
-function TransformHandles({ name, size, artboard, layout, transform, locked, onChange }: { name: string; size: { w: number; h: number }; artboard: { width: number; height: number }; layout: Layout; transform: LayerTransform; locked: boolean; onChange: (patch: Partial<LayerTransform>) => void }) {
+function TransformHandles({ name, size, artboard, toArt, transform, locked, onChange }: { name: string; size: { w: number; h: number }; artboard: { width: number; height: number }; toArt: (clientX: number, clientY: number) => [number, number]; transform: LayerTransform; locked: boolean; onChange: (patch: Partial<LayerTransform>) => void }) {
   const drag = useRef<Drag | null>(null);
   const m = placement(size.w, size.h, artboard.width, artboard.height, transform);
-  const toScreen = (x: number, y: number): [number, number] => {
-    const [ax, ay] = applyMatrix(m, x, y);
-    return [layout.x + ax * layout.zoom, layout.y + ay * layout.zoom];
-  };
-  const corners = [toScreen(0, 0), toScreen(size.w, 0), toScreen(size.w, size.h), toScreen(0, size.h)];
-  const anchor = toScreen(transform.anchorX * size.w, transform.anchorY * size.h);
-  const topMid = toScreen(size.w / 2, 0);
-  // The rotate handle sits 24px out from the top edge, along the layer's own "up".
-  const bottomMid = toScreen(size.w / 2, size.h);
-  const upX = topMid[0] - bottomMid[0], upY = topMid[1] - bottomMid[1];
-  const len = Math.hypot(upX, upY) || 1;
-  const rot: [number, number] = [topMid[0] + (upX / len) * 24, topMid[1] + (upY / len) * 24];
-  const local = (e: React.PointerEvent) => {
-    const r = (e.currentTarget as Element).closest('svg')!.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top] as const;
-  };
+  const at = (x: number, y: number) => applyMatrix(m, x, y);
+  const corners = [at(0, 0), at(size.w, 0), at(size.w, size.h), at(0, size.h)];
+  const anchor = at(transform.anchorX * size.w, transform.anchorY * size.h);
+  const topMid = at(size.w / 2, 0);
+  const bottomMid = at(size.w / 2, size.h);
+  // The rotate handle sits 24 screen px out from the top edge, along the layer's own "up".
+  const upDeg = (Math.atan2(topMid[1] - bottomMid[1], topMid[0] - bottomMid[0]) * 180) / Math.PI + 90;
+  const mark = (x: number, y: number, rot = 0) => ({ '--_tx': `${x}px`, '--_ty': `${y}px`, '--_rot': `${rot}deg` }) as CSSProperties;
   const start = (kind: Drag['kind']) => (e: React.PointerEvent) => {
     if (locked || e.button !== 0) return;
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    const [px, py] = local(e);
+    const [px, py] = toArt(e.clientX, e.clientY);
     const t0 = transform;
     drag.current =
       kind === 'move'
         ? { kind, x0: px, y0: py, t0 }
         : kind === 'scale'
-          ? { kind, ax: anchor[0], ay: anchor[1], d0: Math.max(1, Math.hypot(px - anchor[0], py - anchor[1])), t0 }
+          ? { kind, ax: anchor[0], ay: anchor[1], d0: Math.max(1e-6, Math.hypot(px - anchor[0], py - anchor[1])), t0 }
           : { kind, ax: anchor[0], ay: anchor[1], a0: Math.atan2(py - anchor[1], px - anchor[0]), t0 };
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     if (!d) return;
-    const [px, py] = local(e);
+    const [px, py] = toArt(e.clientX, e.clientY);
     if (d.kind === 'move') {
-      let dx = (px - d.x0) / layout.zoom, dy = (py - d.y0) / layout.zoom;
+      let dx = px - d.x0, dy = py - d.y0;
       if (e.shiftKey) {
         // Along one axis.
         if (Math.abs(dx) > Math.abs(dy)) dy = 0;
@@ -480,6 +559,8 @@ function TransformHandles({ name, size, artboard, layout, transform, locked, onC
   return (
     <svg
       className="transform-handles"
+      width={artboard.width}
+      height={artboard.height}
       data-locked={locked || undefined}
       tabIndex={0}
       role="application"
@@ -492,16 +573,22 @@ function TransformHandles({ name, size, artboard, layout, transform, locked, onC
       <polygon className="transform-handles__box" points={pts} onPointerDown={start('move')} />
       {!locked && (
         <>
-          <line className="transform-handles__stem" x1={topMid[0]} y1={topMid[1]} x2={rot[0]} y2={rot[1]} />
-          <circle className="transform-handles__rotate" cx={rot[0]} cy={rot[1]} r={4.5} onPointerDown={start('rotate')}>
-            <title>Rotate (Shift: 15° steps)</title>
-          </circle>
+          <g className="transform-handles__mark" style={mark(topMid[0], topMid[1], upDeg)}>
+            <line className="transform-handles__stem" x1={0} y1={0} x2={0} y2={-24} />
+            <circle className="transform-handles__rotate" cx={0} cy={-24} r={4.5} onPointerDown={start('rotate')}>
+              <title>Rotate (Shift: 15° steps)</title>
+            </circle>
+          </g>
           {corners.map(([x, y], i) => (
-            <rect key={i} className="transform-handles__corner" x={x - 3.5} y={y - 3.5} width={7} height={7} onPointerDown={start('scale')}>
-              <title>Scale</title>
-            </rect>
+            <g key={i} className="transform-handles__mark" style={mark(x, y)}>
+              <rect className="transform-handles__corner" x={-3.5} y={-3.5} width={7} height={7} onPointerDown={start('scale')}>
+                <title>Scale</title>
+              </rect>
+            </g>
           ))}
-          <path className="transform-handles__anchor" d={`M${anchor[0] - 5} ${anchor[1]}h10M${anchor[0]} ${anchor[1] - 5}v10`} />
+          <g className="transform-handles__mark" style={mark(anchor[0], anchor[1])}>
+            <path className="transform-handles__anchor" d="M-5 0h10M0 -5v10" />
+          </g>
         </>
       )}
     </svg>

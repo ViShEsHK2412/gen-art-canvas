@@ -1,24 +1,33 @@
 import { expect, test } from '@playwright/test';
 import pixelmatch from 'pixelmatch';
+import '../gac';
 import { openStarter, psnr, readComposite, requireWebGL, rgbaOf } from '../helpers';
 
 // The starter project at frame 0: what the canvas shows must be what every export writes.
-// Until the camera can show 100% (step 0.8), the preview is fitted, so its pixels are a resampled
-// copy of the export's and PNG is compared by PSNR. Step 0.8 tightens PNG to 0 differing pixels.
 test.describe('preview equals export', () => {
   test.beforeEach(async ({ page }) => {
-    await page.setViewportSize({ width: 1600, height: 1200 });
+    // Wide enough to show the 1080² artboard whole at 100%.
+    await page.setViewportSize({ width: 2400, height: 1600 });
     await requireWebGL(page);
     await openStarter(page);
   });
 
-  test('PNG matches the canvas', async ({ page }) => {
+  test('PNG matches the canvas at 100%, pixel for pixel', async ({ page }) => {
+    // The camera at 100% with the artboard centred on whole pixels.
+    await page.evaluate(() => {
+      const g = window.__gac;
+      const a = g.readComposite()!.artboard;
+      const host = document.querySelector('canvas')!.parentElement!;
+      g.camera.set({ k: 1, x: Math.round((host.clientWidth - a.width) / 2), y: Math.round((host.clientHeight - a.height) / 2) });
+    });
+    await page.waitForTimeout(200);
     const shown = await readComposite(page);
-    const png = await page.evaluate(([w, h, a]) => (window as unknown as { __gac: { exportFile(f: string, s: object): Promise<string> } }).__gac.exportFile('png', { width: w, height: h, artboard: a }), [shown.width, shown.height, shown.artboard] as const);
+    expect(shown.zoom).toBe(1);
+    expect(shown.whole, 'the whole artboard is in view').toBe(true);
+    const png = await page.evaluate(([w, h, a]) => window.__gac.exportFile('png', { width: w, height: h, artboard: a }), [shown.width, shown.height, shown.artboard] as const);
     const a = await rgbaOf(page, shown.png, shown.width, shown.height);
     const b = await rgbaOf(page, png, shown.width, shown.height);
-    if (shown.zoom === 1) expect(pixelmatch(a, b, undefined, shown.width, shown.height, { threshold: 0 })).toBe(0);
-    else expect(psnr(a, b)).toBeGreaterThanOrEqual(30);
+    expect(pixelmatch(a, b, undefined, shown.width, shown.height, { threshold: 0 })).toBe(0);
   });
 
   test('GIF, video and SVG match the PNG export', async ({ page }) => {

@@ -7,6 +7,7 @@ export interface Composite {
   width: number;
   height: number;
   artboard: { width: number; height: number };
+  whole: boolean;
 }
 
 /** Opens the app on the starter project (a fresh browser context has no autosave), paused at frame 0. */

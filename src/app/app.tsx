@@ -33,12 +33,13 @@ import type { ExportFormat, ExportSettings } from '@/features/export/encode';
 import { exposeForTests, TEST_HOOKS } from '@/lib/dev-hook';
 import { TooltipProvider } from '@/design-system/components/tooltip';
 import { fromProjectFile } from '@/features/project-io/project-file';
-import { commits, contexts, frameStats, owned, Ring } from '@/lib/perf';
+import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring } from '@/lib/perf';
 import { renderSvg } from '@/features/sketch-host/render-svg';
 import { ExportDialog } from '@/features/export/export-dialog';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
-import { SketchViewport, type ViewLayer } from '@/features/viewport/sketch-viewport';
+import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
+import { createCamera } from '@/features/canvas/camera';
 import { LIMITS, useLayout } from './use-layout';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
@@ -105,6 +106,9 @@ const SLOW_FPS = 55;
 
 function Editor({ initial, initialName }: { initial: DocumentState; initialName: string }) {
   const [store] = useState<DocumentStore>(() => createDocumentStore(initial));
+  // The canvas camera: outside the document (never in undo) and outside React state.
+  const [camera] = useState(() => createCamera());
+  const spaceHeld = useRef(false);
   const doc = useDocument(store);
   const history = useHistory(store);
   const { dispatch } = store;
@@ -112,7 +116,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const transport = useSyncExternalStore(pool.transport.subscribe, pool.transport.getState);
   useEffect(() => {
     exposeForTests('store', store);
-    exposeForTests('perf', { contexts, frameStats, owned, commits, autosaveMs });
+    exposeForTests('perf', { contexts, frameStats, frameDeltas, frameWork, owned, commits, autosaveMs });
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
     // Exports the current document exactly as the export dialog would, returned as a data URL.
@@ -489,7 +493,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <SketchViewport layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <SketchViewport camera={camera} viewKey={name} spaceHeld={spaceHeld} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

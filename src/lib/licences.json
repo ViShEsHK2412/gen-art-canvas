@@ -20,6 +20,18 @@
       "shipped": "bundle"
     },
     {
+      "package": "d3-zoom",
+      "name": "d3-zoom",
+      "url": "https://d3js.org/d3-zoom",
+      "shipped": "bundle"
+    },
+    {
+      "package": "d3-selection",
+      "name": "d3-selection",
+      "url": "https://d3js.org/d3-selection",
+      "shipped": "bundle"
+    },
+    {
       "package": "pixi.js",
       "name": "PixiJS",
       "url": "https://pixijs.com",

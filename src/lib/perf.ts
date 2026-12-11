@@ -57,6 +57,8 @@ export class Ring {
 
 /** Time between the frames the canvas draws: the last 120, with fps and p95. */
 export const frameDeltas = new Ring(120);
+/** Main-thread time spent drawing each of those frames (the canvas render call), in ms. */
+export const frameWork = new Ring(120);
 
 export interface FrameStats {
   fps: number;
