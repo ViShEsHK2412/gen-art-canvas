@@ -6,6 +6,9 @@
   "leak.m.heap-growth": 1.57,
   "leak.m.reopen-x10-growth": 0.968,
   "open-project.m.first-picture": 4584.1,
+  "panzoom.loaf": 20,
+  "panzoom.p95": 666.6,
+  "panzoom.work.p95": 1.2,
   "startup.first-edit": 1723.2,
   "startup.first-edit@4x": 7055.6
 }

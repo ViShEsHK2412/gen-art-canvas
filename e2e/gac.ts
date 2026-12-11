@@ -13,7 +13,8 @@ export interface Gac {
   };
   transport: { play(): void; pause(): void; seek(frame: number): void };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };
-  readComposite(): { png: string; zoom: number; width: number; height: number; artboard: { width: number; height: number } } | null;
+  readComposite(): { png: string; zoom: number; width: number; height: number; artboard: { width: number; height: number }; whole: boolean } | null;
+  camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
   openProject(raw: unknown): Promise<void>;
   exportFile(format: string, settings: Record<string, unknown>): Promise<string>;
   exportSvg(width: number, height: number): Promise<string>;
@@ -22,6 +23,8 @@ export interface Gac {
   perf: {
     contexts: { live(kind?: string): number; peak(): number };
     frameStats(): { fps: number; p95: number };
+    frameDeltas: { percentile(p: number): number; clear(): void; length: number };
+    frameWork: { percentile(p: number): number; clear(): void; length: number };
     owned: { bytes: number };
     commits: Record<string, number>;
     autosaveMs: { mean(): number; percentile(p: number): number; length: number };
