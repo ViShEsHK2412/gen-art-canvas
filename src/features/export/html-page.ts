@@ -199,7 +199,8 @@ const PLAYER = (duration: number, loop: boolean, W: number, H: number, placement
   const stage = document.getElementById('stage');
   const fit = () => { const s = Math.min(innerWidth / stage.offsetWidth, innerHeight / stage.offsetHeight); stage.style.transform = 'translate(-50%, -50%) scale(' + s + ')'; };
   addEventListener('resize', fit); fit();
-  let frame = 0, playing = true, start = 0, at = 0, busy = false, run = 0;
+  // Opened with #paused in the address, the page holds the first frame until clicked.
+  let frame = 0, playing = !/paused/.test(location.hash), start = 0, at = 0, busy = false, run = 0;
   const step = ${1000 / FPS};
   const ready = () => Promise.all(frames.map(f => new Promise(r => { const go = () => (f.contentWindow.__ready ? f.contentWindow.__ready.then(r, r) : setTimeout(go, 20)); f.contentWindow ? go() : f.addEventListener('load', go, { once: true }); })));
   const restart = async () => {
