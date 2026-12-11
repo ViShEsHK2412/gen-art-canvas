@@ -822,3 +822,16 @@ Run `npm run gate` on a clean clone, then the manual items.
 ## Phase report
 
 *(Appended at the gate: built, deviations, measured budgets, known issues.)*
+
+---
+
+## Build log (filled in while building; the phase report is written from it)
+
+- **0.1** done. vitest 5.1.2 with a `unit` (node) and a `browser` (Playwright Chromium, SwiftShader) project; Playwright 1.66 with `e2e`, `pixel` and `perf` projects. TS 7 compiles the test files in the main `tsc` run, so no `tsconfig.test.json` was needed.
+- **0.2** done, with these differences from the plan:
+  - Tests that join two features (export + sketch-host) live in `tests/browser/` (the lint layer rules forbid a feature importing another feature, even in tests).
+  - The `__gac` hooks are registered by the parts that own them (`src/lib/dev-hook.ts`, called from the viewport and the editor) instead of in `main.tsx`; each is a no-op in a production build. The canvas copy uses a render-then-copy of the canvas, not `extract.pixels(board)`, so it includes the artboard clip exactly as shown.
+  - PNG vs the canvas: the preview is fitted (not 100%) until 0.8, so it is compared by PSNR ≥ 30 dB until then; at zoom 1 the test already requires 0 differing pixels. **0.8 must switch the test to 100%.**
+  - Video frames are decoded with mediabunny, not a `<video>` element: in headless Chromium `<video>` → canvas returned crushed blacks (7 → 0) though the files are correct (full-range BT.709; a grey ramp round-trips exactly).
+  - The web page export gained `#paused` (opens holding frame 0). With it, the page matches the PNG export with **0** differing pixels at 1080².
+  - `GAC_NO_WEBGL=1` makes the guard launch without WebGL, to prove the run fails rather than skips.

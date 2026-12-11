@@ -6,6 +6,7 @@ import { Button } from '@/design-system/components/button';
 import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
 import type { BlendMode } from '@/lib/document';
 import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
+import { exposeForTests } from '@/lib/dev-hook';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 
 export interface ViewLayer {
@@ -188,6 +189,18 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         });
       };
       scene.current = { app, board, slots, relayout, fit, requestRender };
+      // Tests read the artboard as shown: drawn now, then copied in the same task, before the buffer clears.
+      exposeForTests('readComposite', () => {
+        const L = current;
+        if (!L) return null;
+        app.render();
+        const r = app.renderer.resolution;
+        const out = document.createElement('canvas');
+        out.width = Math.round(L.w * r);
+        out.height = Math.round(L.h * r);
+        out.getContext('2d')!.drawImage(app.canvas, L.x * r, L.y * r, out.width, out.height, 0, 0, out.width, out.height);
+        return { png: out.toDataURL('image/png'), zoom: L.zoom, width: out.width, height: out.height, artboard: art.current };
+      });
       ro = new ResizeObserver(() => {
         app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight));
         relayout();

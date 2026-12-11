@@ -29,6 +29,8 @@ import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
 import { paceNote, StatusBar } from '@/components/status-bar';
 import { renderFrames } from '@/features/sketch-host/render-frames';
+import type { ExportFormat, ExportSettings } from '@/features/export/encode';
+import { exposeForTests } from '@/lib/dev-hook';
 import { renderSvg } from '@/features/sketch-host/render-svg';
 import { ExportDialog } from '@/features/export/export-dialog';
 import { ProjectError } from '@/features/project-io/project-file';
@@ -85,6 +87,38 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const { dispatch } = store;
   const { pool, snapshot } = useHostPool(doc);
   const transport = useSyncExternalStore(pool.transport.subscribe, pool.transport.getState);
+  useEffect(() => {
+    exposeForTests('store', store);
+    exposeForTests('transport', pool.transport);
+    exposeForTests('snapshot', () => pool.getSnapshot());
+    // Exports the current document exactly as the export dialog would, returned as a data URL.
+    // Loaded on call, so the hooks add nothing to the app's own loading.
+    exposeForTests('exportFile', async (format: ExportFormat, s: Partial<ExportSettings> & { width: number; height: number }) => {
+      const { runExport } = await import('@/features/export/encode');
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle(`test-export.${format}`, { create: true });
+      const settings: ExportSettings = { format, density: 1, background: 'black', from: 0, to: 0, fps: format === 'gif' ? 20 : 30, quality: 'high', ...s };
+      await runExport(renderFrames, store.getState(), settings, { kind: 'file', handle }, new AbortController().signal, () => {});
+      const file = await handle.getFile();
+      return await new Promise<string>(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.readAsDataURL(file);
+      });
+    });
+    // A video's first frame as a PNG data URL, decoded with mediabunny (a <video> element is not exact).
+    exposeForTests('firstVideoFrame', async (url: string) => {
+      const m = await import('mediabunny');
+      const input = new m.Input({ source: new m.BlobSource(await (await fetch(url)).blob()), formats: m.ALL_FORMATS });
+      const frame = (await new m.CanvasSink((await input.getPrimaryVideoTrack())!).getCanvas(0))!;
+      const c = document.createElement('canvas');
+      c.width = frame.canvas.width;
+      c.height = frame.canvas.height;
+      c.getContext('2d')!.drawImage(frame.canvas, 0, 0);
+      return c.toDataURL('image/png');
+    });
+    exposeForTests('exportSvg', async (width: number, height: number) => (await renderSvg({ doc: store.getState(), width, height, background: 'black', frame: 0, signal: new AbortController().signal })).svg);
+    exposeForTests('exportHtml', async (width: number, height: number) => (await import('@/features/export/html-page')).buildHtmlPage(store.getState(), { width, height }, 'Test'));
+  }, [store, pool]);
   const layout = useLayout();
   const [adding, setAdding] = useState(false);
   const [dialog, setDialog] = useState<{ key: number; code?: string }>({ key: 0 });
