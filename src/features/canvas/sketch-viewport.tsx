@@ -13,6 +13,7 @@ import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState 
 import { useCanvasKeys } from './use-canvas-keys';
 import { animateCamera, useCameraInput } from './use-camera-input';
 import { debounced, readView, writeView } from './view-store';
+import { GROUND_TOKEN, ViewMenu, viewOptions, type ViewOptions } from './view-menu';
 
 export interface ViewLayer {
   id: string;
@@ -83,6 +84,8 @@ interface Scene {
   uploaded: (mips: boolean) => void;
   /** Chooses a layer's mipmaps and scaling for the current zoom and play state. */
   quality: (slot: Slot) => void;
+  /** Applies the View menu's options (checkerboard, ground, clip or dim outside the artboard). */
+  applyView: () => void;
 }
 
 /** Space around the artboard when it is fitted. */
@@ -156,11 +159,14 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   /** Each layer's picture size, for the handles. */
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
   const [ready, setReady] = useState(false);
+  // View options: per project, outside the document and its undo, never exported.
+  const [view, setView] = useState<ViewOptions>(() => viewOptions(viewKey ? readView(viewKey) : {}));
+  const viewRef = useRef(view);
   const art = useRef(artboard);
   useEffect(() => {
     art.current = artboard;
   }, [artboard]);
-  const gesture = useCanvasKeys(hostRef, camera, {
+  const { gesture, commands } = useCanvasKeys(hostRef, camera, {
     artboard: () => art.current,
     onTogglePlay,
     selection: () => {
@@ -190,6 +196,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     // result is drawn over the checkerboard: otherwise "difference" would blend with the checks.
     board.filters = [new AlphaFilter({ alpha: 1, resolution: 'inherit' })];
     const checker = new TilingSprite({ texture: checkerTexture(), width: 1, height: 1 });
+    /** With "Dim": the ground at 70% over everything outside the artboard. */
+    const scrim = new Graphics();
     const mask = new Graphics();
     const outline = new Graphics();
     const slots = new Map<string, Slot>();
@@ -256,13 +264,35 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       sc?.paint();
     };
 
+    /** The View options, applied to the scene: read on every relayout and whenever they change. */
+    const applyView = () => {
+      const v = viewRef.current;
+      const { width: AW, height: AH } = art.current;
+      const ground = cssVar(GROUND_TOKEN[v.ground]);
+      if (scene.current) scene.current.app.renderer.background.color = ground;
+      checker.visible = v.checkerboard;
+      const clip = v.outside === 'clip';
+      board.mask = clip ? mask : null;
+      mask.visible = clip;
+      // Clipped, the layers' own pass covers the artboard; dimmed, whatever is in view.
+      board.filterArea = clip ? new Rectangle(0, 0, AW, AH) : undefined;
+      scrim.visible = !clip;
+      const E = 1e6;
+      scrim
+        .clear()
+        .rect(-E, -E, AW + 2 * E, E)
+        .rect(-E, AH, AW + 2 * E, E)
+        .rect(-E, 0, E, AH)
+        .rect(AW, 0, E, AH)
+        .fill({ color: ground, alpha: 0.7 });
+    };
+
     const relayout = () => {
       const { width: AW, height: AH } = art.current;
       mask.clear().rect(0, 0, AW, AH).fill(0xffffff);
-      if (scene.current) scene.current.app.renderer.background.color = cssVar('--color-canvas-ground');
       checker.width = AW;
       checker.height = AH;
-      board.filterArea = new Rectangle(0, 0, AW, AH);
+      applyView();
       for (const slot of slots.values()) fit(slot);
       applyCamera(camera.get());
     };
@@ -290,7 +320,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       app.canvas.classList.add('block', 'size-full');
       el.prepend(app.canvas);
       board.mask = mask;
-      world.addChild(checker, board);
+      world.addChild(checker, board, scrim);
       app.stage.addChild(world, mask, outline);
       let raf = 0;
       let lastFrame = 0;
@@ -328,7 +358,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
         uploads++;
         if (mips) mipUploads++;
-      }, quality };
+      }, quality, applyView };
       // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.
       exposeForTests('readComposite', () => {
         const t = camera.get();
@@ -347,6 +377,17 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       });
       exposeForTests('camera', camera);
       exposeForTests('viewFlags', flags);
+      // Tests read one pixel of the canvas as shown (screen px from its top-left), outside the artboard too.
+      exposeForTests('readScreenPixel', (sx: number, sy: number) => {
+        applyCamera(camera.get());
+        app.render();
+        const r = app.renderer.resolution;
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        const g = c.getContext('2d')!;
+        g.drawImage(app.canvas, Math.floor(sx * r), Math.floor(sy * r), 1, 1, 0, 0, 1, 1);
+        return [...g.getImageData(0, 0, 1, 1).data];
+      });
       offCamera = camera.subscribe(applyCamera);
       // First view: the saved camera for this project, or the artboard fitted.
       if (!camera.placed) {
@@ -421,13 +462,26 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     sc.relayout();
   }, [artboard.width, artboard.height, ready, camera]);
 
+  const changeView = (patch: Partial<ViewOptions>) => {
+    setView(v => ({ ...v, ...patch }));
+    if (viewKey) writeView(viewKey, patch);
+  };
+  useEffect(() => {
+    viewRef.current = view;
+    const sc = scene.current;
+    if (!sc || !ready) return;
+    sc.applyView();
+    sc.paint();
+  }, [view, ready]);
+
   // Another project opened (or this one renamed): its saved view, if it has one, else keep or fit.
   const lastKey = useRef(viewKey);
   useEffect(() => {
     if (!ready || lastKey.current === viewKey) return;
     lastKey.current = viewKey;
-    const saved = viewKey ? readView(viewKey).camera : undefined;
-    if (saved) camera.set(saved);
+    const saved = viewKey ? readView(viewKey) : {};
+    if (saved.camera) camera.set(saved.camera);
+    setView(viewOptions(saved));
   }, [viewKey, ready, camera]);
 
   // Save the camera per project, half a second after it stops moving.
@@ -541,7 +595,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   const booting = layers.length > 0 && layers.every(l => l.status.kind === 'booting');
 
   return (
-    <div className={cn('grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)] bg-canvas-ground', className)}>
+    <div className={cn('canvas-frame grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]', className)} data-ground={view.ground}>
       {/* A problem docks above the canvas instead of floating over it, so it never hides the art. */}
       {problem && problemLayer && (
         <div className="border-b border-line-subtle p-3">
@@ -552,7 +606,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         <span
           ref={labelRef}
           hidden={layers.length === 0}
-          className="pointer-events-none absolute start-(--x) top-(--y) flex w-(--w) -translate-y-full gap-2 pb-2 text-caption text-fg-tertiary"
+          className="pointer-events-none absolute start-(--x) top-(--y) artboard-label flex w-(--w) -translate-y-full gap-2 pb-2 text-caption"
         >
           <span className="truncate">Artboard</span>
           <span className="shrink-0 tabular-nums">
@@ -580,12 +634,18 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
               Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
             </Badge>
           )}
-          {/* Double-click fits the artboard (Shift+1 from the keyboard). */}
-          <span onDoubleClick={fitArtboard}>
-            <Badge solid>
-              <span ref={zoomRef} className="tabular-nums" />
-            </Badge>
-          </span>
+          {/* Opens the View menu; double-click fits the artboard (Shift+1 from the keyboard). */}
+          <ViewMenu
+            options={view}
+            onChange={changeView}
+            commands={commands}
+            trigger={
+              <Button size="sm" onDoubleClick={fitArtboard}>
+                <span className="visually-hidden">View options, zoom </span>
+                <span ref={zoomRef} className="tabular-nums" />
+              </Button>
+            }
+          />
         </div>
 
         {layers.length === 0 && (

@@ -16,6 +16,8 @@
   --spacing: 0.25rem; /* 4px steps: p-0.5 2, p-1 4, p-1.5 6, p-2 8, p-3 12, p-4 16, p-6 24, p-8 32, p-12 48, p-16 64, p-24 96 */
 
   --color-canvas-ground: oklch(0.13 0 0);
+  --color-canvas-ground-grey: oklch(0.53 0 0);
+  --color-canvas-ground-light: oklch(0.97 0 0);
   --color-surface-base: oklch(0.165 0 0);
   --color-surface-raised: oklch(0.195 0 0);
   --color-surface-inverse: oklch(0.97 0 0);

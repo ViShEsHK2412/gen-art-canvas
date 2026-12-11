@@ -11,11 +11,13 @@ export interface Gac {
   store: {
     getState(): { layers: GacLayer[]; selectedId: string | null };
     dispatch(action: { type: string; [k: string]: unknown }): void;
+    getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
   };
   transport: { play(): void; pause(): void; seek(frame: number): void };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };
   readComposite(): { png: string; zoom: number; width: number; height: number; artboard: { width: number; height: number }; whole: boolean } | null;
   viewFlags: { mipmaps: boolean };
+  readScreenPixel(x: number, y: number): number[];
   camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
   openProject(raw: unknown): Promise<void>;
   exportFile(format: string, settings: Record<string, unknown>): Promise<string>;

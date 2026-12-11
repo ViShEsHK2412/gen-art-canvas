@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { centredAt, fit, nextPreset, zoomAt, type Camera, type CameraState } from './camera';
 import { animateCamera } from './use-camera-input';
+import type { ViewCommands } from './view-menu';
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -33,8 +34,11 @@ const spaceOwned = (t: EventTarget | null) => t instanceof Element && !!t.closes
  * The canvas keyboard (X §3.2): zoom presets, 100%, fit artboard and fit selection, Z to zoom by
  * clicking, and Space split into tap (play/pause) and hold (drag to pan).
  */
-export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camera, ctx: CanvasKeysContext): RefObject<CanvasGesture> {
+const NO_COMMANDS: ViewCommands = { zoomIn() {}, zoomOut() {}, actual() {}, fitArtboard() {}, fitSelection() {} };
+
+export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camera, ctx: CanvasKeysContext): { gesture: RefObject<CanvasGesture>; commands: RefObject<ViewCommands> } {
   const gesture = useRef<CanvasGesture>({ space: false, zoom: false });
+  const commands = useRef<ViewCommands>(NO_COMMANDS);
   const latest = useRef(ctx);
   useEffect(() => {
     latest.current = ctx;
@@ -71,7 +75,7 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
       const v = view();
       go(zoomAt(t, nextPreset(t.k, dir), v.width / 2, v.height / 2));
     };
-    const c = {
+    commands.current = {
       zoomIn: () => zoomBy(1),
       zoomOut: () => zoomBy(-1),
       actual: () => go(centredAt(artRect(), view(), 1)),
@@ -81,6 +85,7 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
         go(sel ? fit(sel, view(), SELECTION_PAD, SELECTION_MAX_K) : fit(artRect(), view(), FIT_PAD));
       },
     };
+    const c = commands.current;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -184,6 +189,7 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
     el.addEventListener('pointerdown', onDown, { capture: true });
     return () => {
       cancel();
+      commands.current = NO_COMMANDS;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', reset);
@@ -193,5 +199,5 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
     };
   }, [host, camera]);
 
-  return gesture;
+  return { gesture, commands };
 }
