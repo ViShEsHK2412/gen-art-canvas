@@ -29,6 +29,9 @@ export function StatusBar({ status, pace, note, artboard, layerCount }: StatusBa
       <span className="hidden shrink-0 tabular-nums @lg:inline">
         {layerCount} {layerCount === 1 ? 'layer' : 'layers'}
       </span>
+      <a className="shrink-0 underline decoration-line-strong underline-offset-2 hover:text-fg-secondary hover:decoration-current focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-fg-primary" href="/licences.html" target="_blank" rel="noreferrer">
+        Licences
+      </a>
     </footer>
   );
 }

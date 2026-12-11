@@ -17,3 +17,5 @@ playwright-report/
 perf/results/
 .vitest/
 dist-perf/
+public/licences.html
+public/fonts/

@@ -1,0 +1,19 @@
+{
+  "$comment": "Every third-party package, font and dataset the app ships, for public/licences.html (scripts/build-licences.mjs). `shipped`: bundle = compiled into the app; vendor = a separate, unmodified file in public/vendor; font; data. Vendored sketch libraries in libraries.json are added automatically. `licenseFile` is read from node_modules/<package>/ unless `licenseFrom` names another path.",
+  "entries": [
+    { "package": "react", "name": "React", "url": "https://react.dev", "shipped": "bundle" },
+    { "package": "react-dom", "name": "React DOM", "url": "https://react.dev", "shipped": "bundle" },
+    { "package": "pixi.js", "name": "PixiJS", "url": "https://pixijs.com", "shipped": "bundle", "notice": "Also shipped unmodified in public/vendor for PixiJS layers." },
+    { "package": "mediabunny", "name": "Mediabunny", "url": "https://mediabunny.dev", "shipped": "bundle", "notice": "Used unmodified. Its source is available at https://github.com/Vanilagy/mediabunny under MPL-2.0." },
+    { "package": "gifenc", "name": "gifenc", "url": "https://github.com/mattdesl/gifenc", "shipped": "bundle" },
+    { "package": "acorn", "name": "Acorn", "url": "https://github.com/acornjs/acorn", "shipped": "bundle" },
+    { "package": "@xyflow/react", "name": "React Flow", "url": "https://reactflow.dev", "shipped": "bundle" },
+    { "package": "@codemirror/view", "name": "CodeMirror (view, state, commands, language, autocomplete, lang-javascript)", "url": "https://codemirror.net", "shipped": "bundle", "covers": ["@codemirror/autocomplete", "@codemirror/commands", "@codemirror/lang-javascript", "@codemirror/language", "@codemirror/state"] },
+    { "package": "@lezer/highlight", "name": "Lezer highlight", "url": "https://lezer.codemirror.net", "shipped": "bundle" },
+    { "package": "lucide-static", "name": "Lucide icons", "url": "https://lucide.dev", "shipped": "bundle" },
+    { "package": "p5", "name": "p5.js 2", "url": "https://p5js.org", "shipped": "vendor", "notice": "Shipped as a separate, unmodified file (public/vendor), loaded by p5 layers. You may replace it with your own build of the same version." },
+    { "package": "p5-v1", "name": "p5.js 1", "url": "https://p5js.org", "shipped": "vendor", "notice": "Shipped as a separate, unmodified file (public/vendor), loaded by p5 1.x layers. You may replace it with your own build of the same version." },
+    { "package": "q5", "name": "q5.js", "url": "https://q5js.org", "shipped": "vendor", "notice": "Shipped as a separate, unmodified file (public/vendor), loaded by q5 layers. You may replace it with your own build of the same version." },
+    { "name": "Inter", "version": "4", "license": "OFL-1.1", "url": "https://rsms.me/inter", "shipped": "font", "licenseFrom": "design-system/fonts/LICENSE-Inter-OFL.txt" }
+  ]
+}
