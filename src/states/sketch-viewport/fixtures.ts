@@ -7,7 +7,7 @@ export type DataSet = 'demo' | 'worst';
 export interface ViewportState {
   id: string;
   label: string;
-  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera' | 'Display';
+  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera' | 'Display' | 'View';
   status: SketchStatus;
   /** Canvas size of the mock frame; null renders no picture (nothing has drawn yet). */
   frame: { w: number; h: number } | null;
@@ -24,6 +24,8 @@ export interface ViewportState {
   viewKey?: string;
   /** The picture: the default waves, 1 px lines every 3 px, a pixel pattern, or waves on transparency. */
   pattern?: Pattern;
+  /** View menu options saved for this state before it opens. */
+  view?: Record<string, unknown>;
 }
 
 export type Pattern = 'waves' | 'lines' | 'pixels' | 'transparent';
@@ -138,5 +140,11 @@ export function states(data: DataSet): ViewportState[] {
     { id: 'q-lines', label: '1 px lines at 33% (mipmaps)', group: 'Display', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 1 / 3, pattern: 'lines' },
     { id: 'q-pixels', label: 'Pixels at 800% (sharp)', group: 'Display', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 8, pattern: 'pixels' },
     { id: 'q-transparent', label: 'Transparent background', group: 'Display', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent' },
+    { id: 'v-dim', label: 'Dim, layer past the edge', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, offsetX: 700, zoom: 0.3, view: { outside: 'dim' } },
+    { id: 'v-clip', label: 'Clip, layer past the edge', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, offsetX: 700, zoom: 0.3, view: { outside: 'clip' } },
+    { id: 'v-grey', label: 'Grey ground', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', view: { ground: 'grey' } },
+    { id: 'v-light', label: 'Light ground', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', view: { ground: 'light' } },
+    { id: 'v-nocheck', label: 'Checkerboard off', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', view: { checkerboard: false } },
+    { id: 'v-light-dim', label: 'Light ground, Dim, no checks', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', offsetX: 700, zoom: 0.3, view: { ground: 'light', outside: 'dim', checkerboard: false } },
   ];
 }

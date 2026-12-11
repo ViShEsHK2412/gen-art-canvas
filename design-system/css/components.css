@@ -1179,6 +1179,12 @@ html[data-resizing] * { user-select: none; }
 
 /* Transform handles on the artboard (DESIGN.md §6.25): a 1px white box, 7px square corners with a dark
    fill and white edge, a round rotate handle on a stem, the anchor as a small cross. */
+/* The canvas and the panel around it share the ground the View menu picks. */
+.canvas-frame { background: var(--color-canvas-ground); --_ink: var(--color-fg-primary); --_ink-fill: var(--color-surface-base); --_label: var(--color-fg-tertiary); }
+/* On the grey ground the label needs full white; on the light one the handles and label turn dark. */
+.canvas-frame[data-ground="grey"] { background: var(--color-canvas-ground-grey); --_label: var(--color-fg-primary); }
+.canvas-frame[data-ground="light"] { background: var(--color-canvas-ground-light); --_ink: var(--color-fg-inverse); --_ink-fill: var(--color-surface-inverse); --_label: var(--color-fg-inverse); }
+.artboard-label { color: var(--_label, var(--color-fg-tertiary)); }
 /* Canvas pointer modes: Space held (drag pans) and Z held (click zooms) override every cursor inside. */
 .canvas-host[data-pan] { cursor: grab; }
 .canvas-host[data-pan="dragging"] { cursor: grabbing; }
@@ -1190,13 +1196,13 @@ html[data-resizing] * { user-select: none; }
 .transform-handles { position: absolute; top: 0; left: 0; max-width: none; overflow: visible; pointer-events: none; outline: none; }
 /* Each mark sits at a point in artboard units and is scaled back to screen size, so handles stay 8 px. */
 .transform-handles__mark { transform: translate(var(--_tx), var(--_ty)) rotate(var(--_rot)) scale(var(--_inv-k, 1)); }
-.transform-handles__box { fill: transparent; stroke: var(--color-fg-primary); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: all; cursor: move; }
+.transform-handles__box { fill: transparent; stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: all; cursor: move; }
 .transform-handles[data-locked] .transform-handles__box { cursor: default; stroke-dasharray: 3 3; }
 .transform-handles:focus-visible .transform-handles__box { stroke-width: 2; }
-.transform-handles__corner { fill: var(--color-surface-base); stroke: var(--color-fg-primary); stroke-width: 1; pointer-events: all; cursor: nwse-resize; }
-.transform-handles__rotate { fill: var(--color-surface-base); stroke: var(--color-fg-primary); stroke-width: 1; pointer-events: all; cursor: grab; }
-.transform-handles__stem { stroke: var(--color-fg-primary); stroke-width: 1; }
-.transform-handles__anchor { stroke: var(--color-fg-primary); stroke-width: 1; opacity: 0.6; }
+.transform-handles__corner { fill: var(--_ink-fill, var(--color-surface-base)); stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; pointer-events: all; cursor: nwse-resize; }
+.transform-handles__rotate { fill: var(--_ink-fill, var(--color-surface-base)); stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; pointer-events: all; cursor: grab; }
+.transform-handles__stem { stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; }
+.transform-handles__anchor { stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; opacity: 0.6; }
 
 /* Layer groups: the fold chevron turns when the group is open. */
 .layer-group__fold { display: grid; color: var(--color-icon-muted); transition: rotate var(--duration-micro) var(--ease-out); }

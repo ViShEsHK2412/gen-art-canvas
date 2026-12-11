@@ -24,6 +24,10 @@ export function SketchViewportStates() {
   const artboard = state.artboard ?? { width: 1080, height: 1080 };
   // A camera at the state's zoom, centred on a 960 × 600 canvas (the 320 px width re-centres on resize).
   const camera = useMemo(() => {
+    if (state.view) {
+      const all = JSON.parse(localStorage.getItem('gen-art-canvas.view.v1') ?? '{}') as Record<string, unknown>;
+      localStorage.setItem('gen-art-canvas.view.v1', JSON.stringify({ ...all, [`states-${state.id}`]: { ...state.view, at: Date.now() } }));
+    }
     if (state.viewKey === 'states-corrupt') localStorage.setItem('gen-art-canvas.view.v1', JSON.stringify({ 'states-corrupt': { camera: { x: 'broken', y: null, k: -1 }, at: 1 } }));
     const c = createCamera();
     if (state.zoom) c.set(centredAt({ x: 0, y: 0, ...artboard }, { width: Number(width), height: 600 }, state.zoom));
@@ -57,7 +61,7 @@ export function SketchViewportStates() {
       }
     >
       <div className={`grid ${HEIGHT[width]} border border-line-subtle bg-surface-base`}>
-        <SketchViewport key={`${state.id}-${data}-${width}`} camera={camera} viewKey={state.viewKey} refining={state.refining} artboard={artboard} selectedId="one" layers={layers} onRestart={() => {}} onNewLayer={() => {}} onTransform={() => {}} />
+        <SketchViewport key={`${state.id}-${data}-${width}`} camera={camera} viewKey={state.view ? `states-${state.id}` : state.viewKey} refining={state.refining} artboard={artboard} selectedId="one" layers={layers} onRestart={() => {}} onNewLayer={() => {}} onTransform={() => {}} />
       </div>
     </StateWorkbench>
   );

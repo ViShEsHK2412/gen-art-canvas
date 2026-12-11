@@ -27,6 +27,8 @@
 
   /* color.canvas */
   --color-canvas-ground: var(--gray-0);
+  --color-canvas-ground-grey: oklch(0.53 0 0); /* #6c6c6c */
+  --color-canvas-ground-light: var(--gray-12);
 
   /* color.surface */
   --color-surface-base: var(--gray-1);
