@@ -1,0 +1,35 @@
+/** The test hooks the app puts on window.__gac in dev and perf builds (src/lib/dev-hook.ts). */
+export interface GacLayer {
+  id: string;
+  name: string;
+  visible: boolean;
+  runnable: string;
+}
+
+export interface Gac {
+  store: {
+    getState(): { layers: GacLayer[]; selectedId: string | null };
+    dispatch(action: { type: string; [k: string]: unknown }): void;
+  };
+  transport: { play(): void; pause(): void; seek(frame: number): void };
+  snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };
+  readComposite(): { png: string; zoom: number; width: number; height: number; artboard: { width: number; height: number } } | null;
+  openProject(raw: unknown): Promise<void>;
+  exportFile(format: string, settings: Record<string, unknown>): Promise<string>;
+  exportSvg(width: number, height: number): Promise<string>;
+  exportHtml(width: number, height: number): Promise<string>;
+  firstVideoFrame(url: string): Promise<string>;
+  perf: {
+    contexts: { live(kind?: string): number; peak(): number };
+    frameStats(): { fps: number; p95: number };
+    owned: { bytes: number };
+    commits: Record<string, number>;
+    autosaveMs: { mean(): number; percentile(p: number): number; length: number };
+  };
+}
+
+declare global {
+  interface Window {
+    __gac: Gac;
+  }
+}

@@ -840,3 +840,10 @@ Run `npm run gate` on a clean clone, then the manual items.
   - goldens are rendered at half size (540 on the long side) to keep the repo small (5.6 MB for 62 PNGs); 'auto' artboards render at the 1080² fallback;
   - the 6 composites are groups, masks (plain and inverted), all 8 blend modes, keyframes (a param and @rotation), a node layer, and an 800² artboard.
   - Passed twice in a row (32/32 both times). `vite.config.ts` and `package.json` in this commit already carry the `generate` project and perf scripts from 0.5.
+- **0.5** done. Differences from the plan and findings:
+  - Speed tests run against a production build with test hooks (`vite build --mode perf`, `.env.perf` sets `VITE_TEST_HOOKS=1`) served by `vite preview`, from their own config `perf/playwright.config.ts` (one worker). The dev server's unbundled modules would make load numbers meaningless.
+  - Timings are the median of 3 runs (single runs varied 20–50% on this machine). Budgets whose fix the plan schedules later are written to `perf/results/breaches.json` instead of failing; regressions over 20% always fail.
+  - **Breaches recorded (SwiftShader, this machine):** cold start to first edit 1.72 s (budget 1.5 s; for 0.25/0.26), open M 4.6 s (budget 1 s; Phase 1), 4K PNG of M 4.3 s (budget 3 s; Phase 1). One second of 1080p60 WebM of M takes about 170 s (software VP9 encoding; recorded only).
+  - **Contexts:** L peaks at 3 live WebGL contexts (within 4). Both PixiJS layers in L **hit the 10 s setup watchdog** when 50 layers boot together: a Phase 1 item (staggered start).
+  - **Leak:** after one warm-up round, 20× export dialog / tabs / add-remove layer grow the heap 0.29 / 0.63 / 0.64 MB (1.57 MB total, budget 2 MB). Passing, but close: watch it.
+  - Pixi contexts are counted in `SketchHost.start/stop` (covers preview and export hosts), the viewport in its mount/unmount. `contexts.peak()` was added, because a reading after a stall understates it.
