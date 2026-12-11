@@ -32,7 +32,7 @@ function licenceText(e) {
   if (!file) return '';
   const text = readFileSync(join(dir, file), 'utf8');
   // A licence inside a source file (clipper.js): keep only its leading comment.
-  return /\.js$/.test(file) ? (text.match(/^\s*\/\*[\s\S]*?\*\//)?.[0] ?? '') : text;
+  return file.endsWith('.js') ? (text.match(/^\s*\/\*[\s\S]*?\*\//)?.[0] ?? '') : text;
 }
 const noticeText = e => {
   if (!e.package) return '';

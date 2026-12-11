@@ -31,6 +31,7 @@ import { paceNote, StatusBar } from '@/components/status-bar';
 import { renderFrames } from '@/features/sketch-host/render-frames';
 import type { ExportFormat, ExportSettings } from '@/features/export/encode';
 import { exposeForTests, TEST_HOOKS } from '@/lib/dev-hook';
+import { TooltipProvider } from '@/design-system/components/tooltip';
 import { fromProjectFile } from '@/features/project-io/project-file';
 import { commits, contexts, frameStats, owned, Ring } from '@/lib/perf';
 import { renderSvg } from '@/features/sketch-host/render-svg';
@@ -70,7 +71,11 @@ export function App() {
     };
   }, []);
   if (!boot) return <div className="h-dvh bg-surface-base" aria-busy="true" />;
-  return <Editor initial={boot.doc} initialName={boot.name} />;
+  return (
+    <TooltipProvider>
+      <Editor initial={boot.doc} initialName={boot.name} />
+    </TooltipProvider>
+  );
 }
 
 type BottomTab = 'code' | 'timeline' | 'nodes';

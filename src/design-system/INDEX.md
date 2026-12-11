@@ -11,8 +11,11 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - Graph: GraphCanvas (xyflow with the system's look and defaults), GraphPort and GraphProvider, for node editors. `@/design-system/components/graph`
 - Icon: a Lucide icon from the sprite, named by job. `@/design-system/components/icon`
 - InlineField: edits a name in place (layer rename, project name). `@/design-system/components/inline-field`
+- Menu: Base UI menu (items with icon, shortcut and hint; checkbox, radio, groups, submenus). `@/design-system/components/menu`
 - List: single-select listbox and ListRow. `@/design-system/components/list`
 - NumberField: scrubbable number with letter handle. `@/design-system/components/number-field`
+- Popover: Base UI popover, raised panel opened from a trigger; grows from it on pointer open. `@/design-system/components/popover`
+- PortalContainer: where menus, popovers and tooltips mount (Present mode supplies its fullscreen element). `@/design-system/components/portal-container`
 - Panel: docked panel with header, title, actions and body. `@/design-system/components/panel`
 - ParamSlider: filled-bar parameter slider. `@/design-system/components/param-slider`
 - Section: collapsible inspector section and PropertyRow. `@/design-system/components/section`
@@ -20,4 +23,5 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - Splitter: resizable seam between panels (drag, collapse, double-click reset, keyboard). `@/design-system/components/splitter`
 - Tabs: APG tabs and TabPanel. `@/design-system/components/tabs`
 - TimelineKey: one keyframe on a timeline track. `@/design-system/components/timeline-key`
+- Tooltip: Base UI tooltip and TooltipProvider (500 ms, neighbours open at once); IconButton uses it. `@/design-system/components/tooltip`
 - Toolbar: toolbar, separator, spacer and Tool. `@/design-system/components/toolbar`

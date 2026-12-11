@@ -86,6 +86,17 @@ export const ICONS = {
   'check': 'check',
   'alert': 'triangle-alert',
   'info': 'info',
+  // canvas, view and presets (Phase 0)
+  'maximize': 'maximize',
+  'dices': 'dices',
+  'shuffle': 'shuffle',
+  'palette': 'palette',
+  'columns-2': 'columns-2',
+  'zoom-in': 'zoom-in',
+  'zoom-out': 'zoom-out',
+  'scan': 'scan',
+  'activity': 'activity',
+  'camera': 'camera',
 };
 
 const version = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')).version;

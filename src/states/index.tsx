@@ -9,6 +9,7 @@ import { NodeCodePage } from './code-node-pages';
 import { NodeEditorPage, NodePalettePage } from './nodes-pages';
 import { SketchViewportStates } from './sketch-viewport/page';
 import { StatusBarPage } from './status-bar-pages';
+import { MenuPage, PopoverPage, TooltipPage } from './overlay-pages';
 
 const PAGES: Record<string, () => React.ReactNode> = {
   'states/sketch-viewport': () => <SketchViewportStates />,
@@ -28,6 +29,9 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/node-editor': () => <NodeEditorPage />,
   'states/node-palette': () => <NodePalettePage />,
   'states/node-code': () => <NodeCodePage />,
+  'states/menu': () => <MenuPage />,
+  'states/popover': () => <PopoverPage />,
+  'states/tooltip': () => <TooltipPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {
