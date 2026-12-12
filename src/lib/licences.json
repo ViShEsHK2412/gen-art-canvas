@@ -116,6 +116,33 @@
       "url": "https://rsms.me/inter",
       "shipped": "font",
       "licenseFrom": "design-system/fonts/LICENSE-Inter-OFL.txt"
+    },
+    {
+      "name": "chromotome",
+      "version": "1.21.4",
+      "license": "MIT",
+      "url": "https://github.com/kgolid/chromotome",
+      "shipped": "data",
+      "licenseFrom": "src/lib/palettes/LICENSES/chromotome.txt",
+      "credit": "Palettes by Kjetil Golid, converted to our palette format (src/lib/palettes/chromotome.json)."
+    },
+    {
+      "name": "A Dictionary of Colour Combinations (dataset)",
+      "version": "1.0.2",
+      "license": "MIT",
+      "url": "https://github.com/mattdesl/dictionary-of-colour-combinations",
+      "shipped": "data",
+      "licenseFrom": "src/lib/palettes/LICENSES/dictionary-of-colour-combinations.txt",
+      "credit": "The 348 colour combinations of Sanzo Wada's A Dictionary of Colour Combinations (1933–34), from the dataset by Matt DesLauriers."
+    },
+    {
+      "name": "riso-colors",
+      "version": "1.0.1",
+      "license": "MIT",
+      "url": "https://github.com/mattdesl/riso-colors",
+      "shipped": "data",
+      "licenseFrom": "src/lib/palettes/LICENSES/riso-colors.txt",
+      "credit": "Risograph ink colours by Matt DesLauriers."
     }
   ]
 }
