@@ -397,6 +397,19 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     return paceNote(transport.fps, slowest);
   })();
 
+  // For the HUD: read when it refreshes (4 Hz), never on render. Hosts keep their draw times live.
+  const hudStats = useStableCallback(() => {
+    const t = pool.transport.getState();
+    let slowest: { name: string; ms: number } | null = null;
+    if (t.playing) {
+      for (const l of store.getState().layers) {
+        const ms = l.visible ? (snapshot.hosts.get(l.id)?.drawMs ?? 0) : 0;
+        if (ms > (slowest?.ms ?? 0)) slowest = { name: l.name, ms };
+      }
+    }
+    return { fps: t.fps, playing: t.playing, slowest };
+  });
+
   const deletingLayer = doc.layers.find(l => l.id === deleting) ?? null;
   const { sizes } = layout;
   const vars = { '--left': `${sizes.left}px`, '--right': `${sizes.right}px`, '--bottom': `${sizes.bottom}px` } as CSSProperties;
@@ -491,7 +504,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

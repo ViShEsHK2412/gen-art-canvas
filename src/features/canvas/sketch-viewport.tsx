@@ -1,6 +1,6 @@
 import 'pixi.js/advanced-blend-modes';
 import { AlphaFilter, Application, Container, Graphics, ImageSource, Matrix, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
@@ -14,6 +14,8 @@ import { useCanvasKeys } from './use-canvas-keys';
 import { animateCamera, useCameraInput } from './use-camera-input';
 import { debounced, readView, writeView } from './view-store';
 import { GROUND_TOKEN, ViewMenu, viewOptions, type ViewOptions } from './view-menu';
+import { Hud, hudCost, hudRenders } from './hud';
+import type { HudInput } from './hud-format';
 
 export interface ViewLayer {
   id: string;
@@ -51,6 +53,8 @@ export interface SketchViewportProps {
   viewKey?: string;
   /** A Space tap (pressed and released quickly, without moving the pointer). */
   onTogglePlay?: () => void;
+  /** Speed facts for the HUD, read four times a second while it is shown. */
+  hudStats?: () => { fps: number; playing: boolean; slowest: { name: string; ms: number } | null };
   className?: string;
 }
 
@@ -86,6 +90,8 @@ interface Scene {
   quality: (slot: Slot) => void;
   /** Applies the View menu's options (checkerboard, ground, clip or dim outside the artboard). */
   applyView: () => void;
+  /** The layers' colour at an artboard pixel (unpremultiplied 0–255), from their own pass. */
+  pickRgba: (x: number, y: number) => number[] | null;
 }
 
 /** Space around the artboard when it is fitted. */
@@ -148,7 +154,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, className }: SketchViewportProps) {
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -169,6 +175,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   const { gesture, commands } = useCanvasKeys(hostRef, camera, {
     artboard: () => art.current,
     onTogglePlay,
+    onToggleHud: () => changeView({ hud: !viewRef.current.hud }),
     selection: () => {
       const sel = layers.find(l => l.id === selectedId);
       const size = sel && sizes[sel.id];
@@ -358,7 +365,22 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
         uploads++;
         if (mips) mipUploads++;
-      }, quality, applyView };
+      }, quality, applyView, pickRgba: (x: number, y: number) => {
+        const { width: AW, height: AH } = art.current;
+        const px = Math.floor(x), py = Math.floor(y);
+        if (px < 0 || py < 0 || px >= AW || py >= AH) return null;
+        // The board alone, without its screen-space clip (the frame already keeps to the artboard).
+        const m = board.mask;
+        board.mask = null;
+        try {
+          const { pixels } = app.renderer.extract.pixels({ target: board, frame: new Rectangle(px, py, 1, 1), resolution: 1 });
+          const a = pixels[3]!;
+          const un = (c: number) => (a ? Math.min(255, Math.round((c * 255) / a)) : 0);
+          return [un(pixels[0]!), un(pixels[1]!), un(pixels[2]!), a];
+        } finally {
+          board.mask = m;
+        }
+      } };
       // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.
       exposeForTests('readComposite', () => {
         const t = camera.get();
@@ -377,6 +399,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       });
       exposeForTests('camera', camera);
       exposeForTests('viewFlags', flags);
+      exposeForTests('hudCost', hudCost);
+      exposeForTests('hudRenders', hudRenders);
       // Tests read one pixel of the canvas as shown (screen px from its top-left), outside the artboard too.
       exposeForTests('readScreenPixel', (sx: number, sy: number) => {
         applyCamera(camera.get());
@@ -461,6 +485,51 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     lastSize.current = key;
     sc.relayout();
   }, [artboard.width, artboard.height, ready, camera]);
+
+  // The HUD: the pointer is tracked only while it is shown, and read at most once per display frame.
+  const pointer = useRef<{ client: [number, number] | null; cursor: HudInput['cursor']; rgba: HudInput['rgba']; raf: number }>({ client: null, cursor: null, rgba: null, raf: 0 });
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || !view.hud) return;
+    const p = pointer.current;
+    const sample = () => {
+      p.raf = 0;
+      const sc = scene.current;
+      if (!p.client || !sc) return;
+      const r = el.getBoundingClientRect();
+      const [x, y] = toWorld(camera.get(), p.client[0] - r.left, p.client[1] - r.top);
+      p.cursor = { x, y };
+      p.rgba = sc.pickRgba(x, y);
+    };
+    const move = (e: PointerEvent) => {
+      p.client = [e.clientX, e.clientY];
+      if (!p.raf) p.raf = requestAnimationFrame(sample);
+    };
+    const leave = () => {
+      p.client = null;
+      p.cursor = null;
+      p.rgba = null;
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerleave', leave);
+    return () => {
+      cancelAnimationFrame(p.raf);
+      p.raf = 0;
+      leave();
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerleave', leave);
+    };
+  }, [view.hud, camera]);
+  const latestStats = useRef(hudStats);
+  useEffect(() => {
+    latestStats.current = hudStats;
+  });
+  const readHud = useCallback((): HudInput => {
+    const s = latestStats.current?.() ?? { fps: 0, playing: false, slowest: null };
+    const p = pointer.current;
+    // Density is always full until preview density exists; the cache line is fed by 0.14 and 0.20.
+    return { ...s, compositeMs: frameWork.mean(), density: 1, cursor: p.cursor, rgba: p.rgba, contexts: contexts.live(), bitmapBytes: owned.bytes, cacheBytes: 0 };
+  }, []);
 
   const changeView = (patch: Partial<ViewOptions>) => {
     setView(v => ({ ...v, ...patch }));
@@ -613,6 +682,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
             {artboard.width} × {artboard.height}
           </span>
         </span>
+
+        {view.hud && <Hud read={readHud} />}
 
         {/* Follows the camera through a CSS transform the camera sets directly (--_cam, --_inv-k). */}
         <div ref={handlesRef} className="camera-layer">
