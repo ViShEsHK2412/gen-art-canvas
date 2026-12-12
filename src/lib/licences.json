@@ -96,6 +96,13 @@
       "notice": "Compiled into the app for the palette picker's Generate tab; also shipped unmodified in public/vendor for sketches."
     },
     {
+      "package": "idb-keyval",
+      "name": "idb-keyval",
+      "url": "https://github.com/jakearchibald/idb-keyval",
+      "shipped": "bundle",
+      "notice": "Caches preset thumbnails in the browser's IndexedDB."
+    },
+    {
       "package": "p5",
       "name": "p5.js 2",
       "url": "https://p5js.org",

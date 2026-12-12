@@ -10,14 +10,14 @@ import { CodePanel } from '@/components/code-panel';
 import { ConsoleLog } from '@/components/console-log';
 import { NodeCodePanel } from '@/components/node-code-panel';
 import { Inspector } from '@/components/inspector';
-import { AddLayerDialog, DeleteLayerDialog } from '@/components/layer-dialogs';
+import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dialogs';
 import { LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
 import { Timeline } from '@/components/timeline';
 import { createDocumentStore, emptyDocument, layerFromPreset, editable, randomSeed, stackOf, useDocument, useHistory, type DocumentState, type DocumentStore, type LayerGroup } from '@/lib/document';
 import { isTransformKey, transformAt, type LayerTransform } from '@/lib/transform';
-import { PRESETS } from '@/lib/presets';
+import { PRESET_SEED, PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
 import { FPS, P5_VERSION, useHostPool, useLayerLog, useNodeView } from '@/features/sketch-host/host-pool';
 import { NodeEditor } from '@/components/node-editor';
@@ -42,6 +42,8 @@ import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { createCamera } from '@/features/canvas/camera';
 import { LIMITS, useLayout } from './use-layout';
+import { createThumbnailCache, encodeThumbnail, THUMB_SIZE, type RenderThumbnail } from '@/features/presets/thumbnails';
+import { renderFirstFrame } from '@/features/sketch-host/render-first-frame';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
 const AUTOSAVE_MS = 800;
@@ -49,8 +51,13 @@ const AUTOSAVE_MS = 800;
 const autosaveMs = new Ring(20);
 const UNTITLED = 'Untitled project';
 
+/** A preset's frame 0 at the seed it is added with, 256 px square on black, as WebP: the picker's thumbnail. */
+const renderThumbnail: RenderThumbnail = async (preset, signal) => encodeThumbnail(await renderFirstFrame(layerFromPreset(preset, [], PRESET_SEED), signal), THUMB_SIZE);
+/** One cache for the session: thumbnails also persist in IndexedDB across visits. */
+const thumbnails = createThumbnailCache(renderThumbnail);
+
 function starterDocument(): DocumentState {
-  const first = layerFromPreset(PRESETS[0]!, [], 4127);
+  const first = layerFromPreset(PRESETS[0]!, [], PRESET_SEED);
   return { ...emptyDocument(), layers: [first], selectedId: first.id };
 }
 
@@ -111,6 +118,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     exposeForTests('perf', { contexts, frameStats, frameDeltas, frameWork, owned, commits, autosaveMs });
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
+    exposeForTests('thumbnails', thumbnails.stats);
     // Exports the current document exactly as the export dialog would, returned as a data URL.
     // Loaded on call, so the hooks add nothing to the app's own loading.
     exposeForTests('exportFile', async (format: ExportFormat, s: Partial<ExportSettings> & { width: number; height: number }) => {
@@ -614,8 +622,8 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         projectName={name}
         onBusy={busy => busy && pool.transport.pause()}
       />
-      <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} onClose={() => setAdding(false)} onAdd={preset => {
-          dispatch({ type: 'add', preset });
+      <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} thumbnails={thumbnails} onClose={() => setAdding(false)} onAdd={(preset, seed) => {
+          dispatch({ type: 'add', preset, seed });
           if (preset.id === NODE_PRESET.id) setBottomTab('nodes');
         }} />
       <DeleteLayerDialog

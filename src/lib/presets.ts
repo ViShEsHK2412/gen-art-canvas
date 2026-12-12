@@ -23,6 +23,9 @@ export interface Preset {
   code: string;
 }
 
+/** The seed of the starter project and of preset thumbnails: a preset added as picked looks like its card. */
+export const PRESET_SEED = 4127;
+
 /** Groups by look, in the order the preset picker shows them. */
 export const CATEGORIES = ['Flow', 'Geometry', 'Growth', 'Cellular', 'Particles', 'Line', 'Loops'] as const;
 export type Category = (typeof CATEGORIES)[number];

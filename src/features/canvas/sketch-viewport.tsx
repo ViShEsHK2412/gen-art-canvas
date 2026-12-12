@@ -8,7 +8,7 @@ import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/
 import type { BlendMode } from '@/lib/document';
 import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
 import { exposeForTests } from '@/lib/dev-hook';
-import { contexts, frameDeltas, frameWork, owned } from '@/lib/perf';
+import { cached, contexts, frameDeltas, frameWork, owned } from '@/lib/perf';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState } from './camera';
 import { typing, useCanvasKeys } from './use-canvas-keys';
@@ -701,8 +701,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   const readHud = useCallback((): HudInput => {
     const s = latestStats.current?.() ?? { fps: 0, playing: false, slowest: null };
     const p = pointer.current;
-    // Density is always full until preview density exists; the cache line is fed by 0.14 and 0.20.
-    return { ...s, compositeMs: frameWork.mean(), density: 1, cursor: p.cursor, rgba: p.rgba, contexts: contexts.live(), bitmapBytes: owned.bytes, cacheBytes: ring.bytes() };
+    // Density is always full until preview density exists; the cache line is snapshots (0.14) and shown preset thumbnails (0.20).
+    return { ...s, compositeMs: frameWork.mean(), density: 1, cursor: p.cursor, rgba: p.rgba, contexts: contexts.live(), bitmapBytes: owned.bytes, cacheBytes: ring.bytes() + cached.thumbnails };
   }, [ring]);
 
   const changeView = (patch: Partial<ViewOptions>) => {

@@ -23,6 +23,7 @@ export interface Gac {
   readScreenPixel(x: number, y: number): number[];
   hudCost: { percentile(p: number): number; clear(): void; length: number };
   hudRenders: { count: number };
+  thumbnails: { renders: number; hits: number };
   snapshots: { count(): number; alive(): number; clear(): void; gpuTextures(): number; leakedGpu(): number };
   camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
   openProject(raw: unknown): Promise<void>;

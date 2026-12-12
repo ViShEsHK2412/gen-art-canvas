@@ -48,7 +48,7 @@ export async function median(n: number, run: (i: number) => Promise<number>): Pr
 }
 
 /** Recorded for information only: no baseline check (a single long run, such as a video export). */
-export function note(name: string, value: number, unit: 'ms'): void {
+export function note(name: string, value: number, unit: 'ms' | 'count'): void {
   mkdirSync(RESULTS, { recursive: true });
   console.log(`[perf] ${name}: ${value.toFixed(2)} ${unit} (recorded only)`);
   writeFileSync(`${RESULTS}/${name.replace(/[^a-z0-9@.-]+/gi, '_')}.json`, JSON.stringify({ name, value, unit, at: new Date().toISOString() }));

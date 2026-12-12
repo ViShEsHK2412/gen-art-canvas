@@ -1276,3 +1276,38 @@ html[data-resizing] * { user-select: none; }
 }
 .palette-row:focus-visible { outline-offset: -2px; }
 .palette-row__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* =========================================================================
+   Preset picker (src/features/presets/preset-picker.tsx)
+   ========================================================================= */
+.preset-picker { display: grid; gap: var(--space-5); max-height: min(560px, 60dvh); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-1); }
+.preset-picker__group { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
+.preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(128px, 100%), 1fr)); gap: var(--space-3); }
+.preset-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  color: var(--color-fg-secondary);
+  cursor: default;
+  user-select: none;
+}
+@media (hover: hover) {
+  .preset-card:hover { background: var(--color-control-hover); color: var(--color-fg-primary); }
+  .preset-card:hover .preset-card__dice { visibility: visible; }
+}
+.preset-card[aria-selected="true"] { background: var(--color-control-selected); color: var(--color-fg-primary); outline: var(--border-width-thick) solid var(--color-line-selected); outline-offset: -2px; }
+.preset-card:focus-visible .preset-card__dice, .preset-card[aria-selected="true"] .preset-card__dice { visibility: visible; }
+.preset-card__thumb { display: block; aspect-ratio: 1; background: var(--color-surface-base); outline: var(--border-width-hairline) solid var(--color-overlay-image-outline); outline-offset: -1px; overflow: hidden; }
+.preset-card__thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.preset-card__thumb[data-state="plain"] { color: var(--color-icon-muted); }
+.preset-card__thumb[data-state="failed"] { display: grid; place-items: center; }
+.preset-card__none { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
+@media (prefers-reduced-motion: no-preference) {
+  .preset-card__thumb[data-state="loading"] { animation: pulse var(--duration-loader) ease-in-out infinite; }
+}
+.preset-card__name { font-size: var(--font-size-ui); color: var(--color-fg-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-card__shows { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.preset-card__dice { position: absolute; top: var(--space-3); right: var(--space-3); visibility: hidden; }
