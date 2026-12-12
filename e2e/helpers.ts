@@ -76,6 +76,18 @@ export async function rgbaOf(page: Page, url: string, w: number, h: number): Pro
 }
 
 /** Peak signal-to-noise ratio in dB over RGB (alpha ignored). Identical pictures give Infinity. */
+/** PSNR of brightness alone (BT.601 luma): video stores colour at half resolution (4:2:0), brightness in full. */
+export function psnrLuma(a: Buffer, b: Buffer): number {
+  let sum = 0;
+  let n = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const d = 0.299 * (a[i]! - b[i]!) + 0.587 * (a[i + 1]! - b[i + 1]!) + 0.114 * (a[i + 2]! - b[i + 2]!);
+    sum += d * d;
+    n++;
+  }
+  return sum === 0 ? Infinity : 10 * Math.log10((255 * 255) / (sum / n));
+}
+
 export function psnr(a: Buffer, b: Buffer): number {
   let sum = 0;
   let n = 0;

@@ -17,6 +17,8 @@ export interface Geo {
   TAU: number;
   rand(a?: number, b?: number): number;
   withSeed<T>(n: number, fn: () => T): T;
+  /** One of items, chosen with rand; weights (default all 1) make some rarer, such as a palette's accent. */
+  pick<T>(items: readonly T[], weights?: readonly number[]): T;
   dist(a: Point, b: Point): number;
   length(path: Path, closed?: boolean): number;
   area(poly: Path): number;

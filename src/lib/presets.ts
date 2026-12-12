@@ -47,7 +47,7 @@ type Meta = Omit<CatalogueEntry, keyof Preset>;
 
 /** Catalogue data per preset id, in gallery order within each category. */
 const META: Record<string, Meta> = {
-  'geo-flow-lines': { category: 'Flow', tags: ['streamlines', 'noise', 'lines', 'field'], shows: 'Evenly spaced streamlines through a noise field.', next: 'Lower Spacing for denser lines, then raise Turn for curls.' },
+  'geo-flow-lines': { category: 'Flow', tags: ['streamlines', 'noise', 'lines', 'field', 'particles', 'jobard-lefer'], shows: 'Evenly spaced streamlines through a noise field, coloured by direction.', next: 'Slide toward Chaos for curls, then switch Style to particles and play.' },
   'noise-grid': { category: 'Flow', tags: ['noise', 'grid', 'angles'], shows: 'A grid of strokes turned by a noise field.', next: 'Raise the noise scale to see the field break up.' },
   'geo-subdivision': { category: 'Geometry', tags: ['grid', 'recursive', 'rectangles', 'mondrian'], shows: 'A square split again and again into smaller rectangles.', next: 'Raise Depth, then try another seed.' },
   'geo-voronoi-cells': { category: 'Geometry', tags: ['voronoi', 'cells', 'relax', 'lloyd'], shows: 'Voronoi cells, relaxed so they even out.', next: 'Raise the relax steps and watch the cells settle.' },
