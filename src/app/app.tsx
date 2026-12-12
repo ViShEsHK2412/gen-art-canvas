@@ -32,6 +32,7 @@ import { renderFrames } from '@/features/sketch-host/render-frames';
 import type { ExportFormat, ExportSettings } from '@/features/export/encode';
 import { exposeForTests, TEST_HOOKS } from '@/lib/dev-hook';
 import { TooltipProvider } from '@/design-system/components/tooltip';
+import type { ParamValues } from '@/lib/params';
 import { fromProjectFile } from '@/features/project-io/project-file';
 import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring } from '@/lib/perf';
 import { renderSvg } from '@/features/sketch-host/render-svg';
@@ -421,6 +422,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     if (Object.keys(seeds).length) dispatch({ type: 'seeds', seeds });
   });
   const presentRef = useRef<(() => void) | null>(null);
+  // Snapshots remember each layer's seed and values; Restore puts them back as one undo step.
+  const snapshotLayers = useStableCallback(() => store.getState().layers.map(l => ({ id: l.id, seed: l.seed, values: l.values })));
+  const onRestoreSettings = useStableCallback((layers: { id: string; seed: number; values: ParamValues }[]) => dispatch({ type: 'restoreSettings', layers }));
 
   const deletingLayer = doc.layers.find(l => l.id === deleting) ?? null;
   const { sizes } = layout;
@@ -517,7 +521,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

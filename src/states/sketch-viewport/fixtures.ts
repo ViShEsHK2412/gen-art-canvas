@@ -7,7 +7,7 @@ export type DataSet = 'demo' | 'worst';
 export interface ViewportState {
   id: string;
   label: string;
-  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera' | 'Display' | 'View' | 'Present';
+  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera' | 'Display' | 'View' | 'Present' | 'Compare';
   status: SketchStatus;
   /** Canvas size of the mock frame; null renders no picture (nothing has drawn yet). */
   frame: { w: number; h: number } | null;
@@ -28,6 +28,8 @@ export interface ViewportState {
   view?: Record<string, unknown>;
   /** Present mode shown inside the page: idle (cursor and transport hidden) or the pointer just moved. */
   present?: 'idle' | 'moved';
+  /** Snapshots taken as the picture shows, then split at a fraction or held. */
+  compare?: { take: number; split?: number; hold?: boolean; otherSize?: boolean };
 }
 
 export type Pattern = 'waves' | 'lines' | 'pixels' | 'transparent';
@@ -152,6 +154,13 @@ export function states(data: DataSet): ViewportState[] {
     { id: 'p-moved', label: 'Pointer moved: transport', group: 'Present', status: { kind: 'running', fps: 60 }, frame: SQUARE, name, present: 'moved', refining: worst },
     { id: 'p-tiny', label: '1 × 1 artboard', group: 'Present', status: { kind: 'paused' }, frame: { w: 1, h: 1 }, name, present: 'moved', artboard: { width: 1, height: 1 } },
     { id: 'p-huge', label: '16384 × 16384 artboard', group: 'Present', status: { kind: 'paused' }, frame: SQUARE, name, present: 'moved', artboard: { width: 16384, height: 16384 } },
+    { id: 'c-none', label: 'No snapshots', group: 'Compare', status: { kind: 'paused' }, frame: SQUARE, name, compare: { take: 0 } },
+    { id: 'c-one', label: 'One, held (F5)', group: 'Compare', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'pixels', compare: { take: 1, hold: true } },
+    { id: 'c-full', label: '8 (ring full), split 50%', group: 'Compare', status: { kind: 'paused' }, frame: SQUARE, name, compare: { take: worst ? 12 : 8, split: 0.5 } },
+    { id: 'c-split-0', label: 'Split at 0%', group: 'Compare', status: { kind: 'paused' }, frame: SQUARE, name, compare: { take: 1, split: 0 } },
+    { id: 'c-split-100', label: 'Split at 100%', group: 'Compare', status: { kind: 'paused' }, frame: SQUARE, name, compare: { take: 1, split: 1 } },
+    { id: 'c-huge', label: '16384² (capped at 4096)', group: 'Compare', status: { kind: 'paused' }, frame: SQUARE, name, artboard: { width: 16384, height: 16384 }, compare: { take: 1, split: 0.5 } },
+    { id: 'c-other', label: 'Different size, held', group: 'Compare', status: { kind: 'paused' }, frame: SQUARE, name, compare: { take: 1, hold: true, otherSize: true } },
     { id: 'v-light-dim', label: 'Light ground, Dim, no checks', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', offsetX: 700, zoom: 0.3, view: { ground: 'light', outside: 'dim', checkerboard: false } },
   ];
 }
