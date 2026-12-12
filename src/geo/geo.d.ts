@@ -12,6 +12,8 @@ export interface Cell {
 }
 
 export interface Geo {
+  /** The layer's seed, for withSeed: work seeded from it repeats exactly at any frame. */
+  readonly seed: number;
   TAU: number;
   rand(a?: number, b?: number): number;
   withSeed<T>(n: number, fn: () => T): T;

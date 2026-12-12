@@ -8,15 +8,8 @@ import { repeatCheck, type RepeatRow } from './repeat-check';
  * Every preset must repeat exactly: same picture however its frame is reached. Presets that do not yet
  * are listed here with the check that fails; step 0.16 fixes them and empties this list.
  */
-const KNOWN_FAILURES: Record<string, ReadonlyArray<'seek' | 'fresh' | 'changeBack' | 'error'>> = {
-  // Keep state built from earlier values (a flock, bodies, particles, chains) across a redraw.
-  'geo-boids': ['changeBack'],
-  'falling-bodies': ['changeBack'],
-  'flow-field': ['changeBack'],
-  'swinging-chains': ['changeBack'],
-  // Changing Count rebuilds the particles and destroys a texture the container still uses.
-  'pixi-swarm': ['error'],
-};
+// Empty since 0.16: every preset repeats exactly. A new entry needs a reason and a step that fixes it.
+const KNOWN_FAILURES: Record<string, ReadonlyArray<'seek' | 'fresh' | 'changeBack' | 'error'>> = {};
 
 const CHECKS = ['seek', 'fresh', 'changeBack'] as const;
 const failing = (rows: RepeatRow[], check: (typeof CHECKS)[number]) =>

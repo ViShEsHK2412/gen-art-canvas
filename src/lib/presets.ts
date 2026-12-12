@@ -38,15 +38,22 @@ export const PRESETS: readonly Preset[] = [
 };
 
 let particles = [];
+// The trails build up on the canvas, so a frame is the whole run up to it. When a setting changes the
+// run starts again from the layer's seed and is replayed to this frame; drawing the same frame again
+// changes nothing. So the same settings, seed and frame always give the same picture.
+let built = '';
+let stepped = 0;
 
 function setup() {
   createCanvas(1080, 1080);
-  background(7);
 }
 
-function draw() {
-  while (particles.length < params.count) particles.push(createVector(random(width), random(height)));
-  particles.length = params.count;
+function startTrails() {
+  background(7);
+  particles = geo.withSeed(geo.seed, () => Array.from({ length: params.count }, () => createVector(geo.rand(width), geo.rand(height))));
+}
+
+function moveParticles(f) {
   noStroke();
   fill(7, params.trail);
   rect(0, 0, width, height);
@@ -54,13 +61,27 @@ function draw() {
   c.setAlpha(70);
   stroke(c);
   strokeWeight(1.2);
-  for (const p of particles) {
-    const a = noise(p.x * params.noiseScale, p.y * params.noiseScale, frameCount * 0.002) * TWO_PI * 2;
-    const q = p.copy();
-    p.add(cos(a) * params.speed, sin(a) * params.speed);
-    line(q.x, q.y, p.x, p.y);
-    if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) p.set(random(width), random(height));
+  geo.withSeed(geo.seed * 31 + f, () => {
+    for (const p of particles) {
+      const a = noise(p.x * params.noiseScale, p.y * params.noiseScale, f * 0.002) * TWO_PI * 2;
+      const q = p.copy();
+      p.add(cos(a) * params.speed, sin(a) * params.speed);
+      line(q.x, q.y, p.x, p.y);
+      if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) p.set(geo.rand(width), geo.rand(height));
+    }
+  });
+}
+
+function draw() {
+  const key = [params.count, params.speed, params.noiseScale, params.trail, params.stroke, geo.seed].join();
+  // frameCount is frame + 1 in every draw (p5 counts before it draws), so frame 0 is one step in.
+  const target = frameCount;
+  if (key !== built || target < stepped) {
+    startTrails();
+    built = key;
+    stepped = 0;
   }
+  while (stepped < target) moveParticles(++stepped);
 }
 `,
   },
@@ -115,19 +136,23 @@ function draw() {
 
 let engine;
 let dropped = 0;
+// The pile is rebuilt from the layer's seed whenever a setting changes, then stepped to the frame
+// shown: the same settings, seed and frame always give the same pile, however it was reached.
+let built = '';
+let stepped = 0;
 
 function drop(y) {
-  const s = params.size * random(0.6, 1.4);
-  const x = random(s, width - s);
+  const s = params.size * geo.rand(0.6, 1.4);
+  const x = geo.rand(s, width - s);
   const opts = { restitution: params.bounce, friction: 0.1 };
-  const body = random() < 0.5 ? Matter.Bodies.circle(x, y, s / 2, opts) : Matter.Bodies.rectangle(x, y, s, s, { ...opts, angle: random(TWO_PI) });
+  const body = geo.rand() < 0.5 ? Matter.Bodies.circle(x, y, s / 2, opts) : Matter.Bodies.rectangle(x, y, s, s, { ...opts, angle: geo.rand(TWO_PI) });
   Matter.Composite.add(engine.world, body);
   dropped++;
 }
 
-function setup() {
-  createCanvas(1080, 1080);
+function buildPile() {
   engine = Matter.Engine.create();
+  dropped = 0;
   const wall = { isStatic: true };
   Matter.Composite.add(engine.world, [
     Matter.Bodies.rectangle(width / 2, height + 40, width, 80, wall),
@@ -135,14 +160,31 @@ function setup() {
     Matter.Bodies.rectangle(width + 40, height / 2, 80, height * 2, wall),
   ]);
   // The first few are already in the air, so frame 0 shows something.
-  for (let i = 0; i < min(24, params.bodies); i++) drop(random(height * 0.05, height * 0.6));
+  geo.withSeed(geo.seed, () => {
+    for (let i = 0; i < min(24, params.bodies); i++) drop(geo.rand(height * 0.05, height * 0.6));
+  });
+}
+
+function setup() {
+  createCanvas(1080, 1080);
 }
 
 function draw() {
-  engine.gravity.y = params.gravity;
-  if (dropped < params.bodies && frameCount % params.every === 0) drop(-params.size);
-  // A fixed step, so the same frame always shows the same pile.
-  Matter.Engine.update(engine, 1000 / 60);
+  const key = [params.bodies, params.size, params.gravity, params.bounce, params.every, geo.seed].join();
+  // frameCount is frame + 1 in every draw (p5 counts before it draws), so frame 0 is one step in.
+  const target = frameCount;
+  if (key !== built || target < stepped) {
+    buildPile();
+    built = key;
+    stepped = 0;
+  }
+  while (stepped < target) {
+    stepped++;
+    engine.gravity.y = params.gravity;
+    if (dropped < params.bodies && stepped % params.every === 0) geo.withSeed(geo.seed * 31 + stepped, () => drop(-params.size));
+    // A fixed step, so the same frame always shows the same pile.
+    Matter.Engine.update(engine, 1000 / 60);
+  }
 
   background(7);
   noStroke();
@@ -176,6 +218,7 @@ const SCALE = 30; // pixels per metre
 let world = null;
 let chains = [];
 let built = '';
+let stepped = -1;
 
 function build(p, width, height) {
   world = new planck.World({ gravity: new planck.Vec2(0, p.gravity) });
@@ -201,15 +244,19 @@ function build(p, width, height) {
   }
 }
 
-export function draw({ ctx, width, height, params: p }) {
-  // Rebuilt when the shape of the chains changes; gravity applies live.
-  const key = [p.chains, p.links, p.length, p.start, width, height].join();
-  if (key !== built) {
+export function draw({ ctx, width, height, params: p, frame }) {
+  // Rebuilt whenever a setting changes, then stepped to the frame shown (a fixed step): the same
+  // settings and frame always give the same chains, however the frame was reached.
+  const key = [p.chains, p.links, p.length, p.start, p.gravity, width, height].join();
+  if (key !== built || frame < stepped) {
     build(p, width, height);
     built = key;
+    stepped = -1;
   }
-  world.setGravity(new planck.Vec2(0, p.gravity));
-  world.step(1 / 60, 8, 3); // a fixed step, so frame N is always the same
+  while (stepped < frame) {
+    world.step(1 / 60, 8, 3);
+    stepped++;
+  }
 
   ctx.fillStyle = '#070707';
   ctx.fillRect(0, 0, width, height);
@@ -484,33 +531,39 @@ export const params = {
 
 export const size = [1080, 1080];
 
+// One dot texture for the whole run, scaled to the dot size: destroying a texture the particles
+// still draw with would break the next render.
+const R = 24;
 let field, dots = [], texture, made = '';
 
 export function setup({ app, PIXI }) {
   field = new PIXI.ParticleContainer({ dynamicProperties: { position: true, color: false } });
   app.stage.addChild(field);
   app.stage.blendMode = 'add';
+  texture = app.renderer.generateTexture(new PIXI.Graphics().circle(0, 0, R).fill(0xffffff));
 }
 
-function build(PIXI, app, params) {
+function build(PIXI, params) {
   field.removeParticles();
-  texture?.destroy(true);
-  texture = app.renderer.generateTexture(new PIXI.Graphics().circle(0, 0, params.dot * 2).fill(0xffffff));
   dots = [];
-  for (let i = 0; i < params.count; i++) {
-    const p = new PIXI.Particle({ texture, anchorX: 0.5, anchorY: 0.5, scaleX: 0.5, scaleY: 0.5, tint: params.color, alpha: 0.35 });
-    p.a = Math.random() * Math.PI * 2;
-    p.r = Math.sqrt(Math.random());
-    p.w = 0.3 + Math.random() * 0.7;
-    field.addParticle(p);
-    dots.push(p);
-  }
+  const s = params.dot / R;
+  // From the layer's seed, so a rebuild at any frame gives the same swarm.
+  geo.withSeed(geo.seed, () => {
+    for (let i = 0; i < params.count; i++) {
+      const p = new PIXI.Particle({ texture, anchorX: 0.5, anchorY: 0.5, scaleX: s, scaleY: s, tint: params.color, alpha: 0.35 });
+      p.a = Math.random() * Math.PI * 2;
+      p.r = Math.sqrt(Math.random());
+      p.w = 0.3 + Math.random() * 0.7;
+      field.addParticle(p);
+      dots.push(p);
+    }
+  });
 }
 
 export function draw({ app, PIXI, t, width, height, params }) {
-  const key = [params.count, params.dot, params.color].join();
+  const key = [params.count, params.dot, params.color, geo.seed].join();
   if (key !== made) {
-    build(PIXI, app, params);
+    build(PIXI, params);
     made = key;
   }
   const cx = width / 2 + Math.sin(t * 0.3) * 80;

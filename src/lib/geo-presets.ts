@@ -463,10 +463,19 @@ export const params = {
 export const size = [1080, 1080];
 
 const flock = [];
+// The flock is rebuilt from the layer's seed whenever a setting changes, then stepped to the frame
+// shown: the same settings, seed and frame always give the same picture, however it was reached.
+let built = '';
+let stepped = -1;
+
+function reset(width, height, p) {
+  flock.length = 0;
+  geo.withSeed(geo.seed, () => {
+    for (let i = 0; i < p.count; i++) flock.push({ x: geo.rand(width), y: geo.rand(height), vx: geo.rand(-1, 1), vy: geo.rand(-1, 1) });
+  });
+}
 
 function step(width, height, p) {
-  while (flock.length < p.count) flock.push({ x: geo.rand(width), y: geo.rand(height), vx: geo.rand(-1, 1), vy: geo.rand(-1, 1) });
-  flock.length = p.count;
   // Neighbours come from a grid of cells one vision radius wide.
   const cell = p.vision;
   const cols = Math.ceil(width / cell), rows = Math.ceil(height / cell);
@@ -503,8 +512,17 @@ function step(width, height, p) {
   }
 }
 
-export function draw({ ctx, width, height, params }) {
-  step(width, height, params);
+export function draw({ ctx, width, height, params, frame }) {
+  const key = [params.count, params.speed, params.vision, params.separation, params.alignment, params.cohesion, width, height, geo.seed].join();
+  if (key !== built || frame < stepped) {
+    reset(width, height, params);
+    built = key;
+    stepped = -1;
+  }
+  while (stepped < frame) {
+    step(width, height, params);
+    stepped++;
+  }
   ctx.fillStyle = '#070707';
   ctx.fillRect(0, 0, width, height);
   ctx.strokeStyle = params.color;
