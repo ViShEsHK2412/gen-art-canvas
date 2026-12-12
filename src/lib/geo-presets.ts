@@ -256,50 +256,82 @@ export function draw({ ctx, width, height, params }) {
     name: 'Offset rings',
     runtime: 'canvas',
     libraries: ['clipper'],
-    description: 'Overlapping blobs merged into one shape, then outlined again and again inward.',
+    description: 'Blobs placed on the thirds, merged and outlined again and again inward, alternate rings dashed.',
     code: `// geo.union and geo.offset use Clipper (on in this layer's Libraries).
 export const params = {
-  blobs: { value: 14, min: 1, max: 80, step: 1 },
-  size: { value: 140, min: 20, max: 400, label: 'Blob size', more: true },
-  rings: { value: 10, min: 1, max: 40, step: 1 },
-  spacing: { value: 10, min: 2, max: 40, step: 0.5, label: 'Spacing' },
-  dash: { value: 12, min: 0, max: 60, step: 1 }, // 0: solid
-  speed: { value: 30, min: 0, max: 200, label: 'Dash speed', more: true },
-  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight', more: true },
-  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
-  color: '#f5f5f5',
+  palette: { palette: 'gac/riso-two-ink' },
+  blobs: { value: 9, min: 1, max: 40, step: 1 },
+  rings: { value: 14, min: 1, max: 40, step: 1 },
+  spacing: { value: 11, min: 3, max: 40, step: 0.5, label: 'Spacing' },
+  dash: { value: 10, min: 0, max: 40, step: 1 }, // 0: every ring solid
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
+  march: { value: false, label: 'March the dashes', more: true },
 };
 
 export const size = [1080, 1080];
+/** With March on, the dashes move one dash and gap along every 6 s, then repeat. */
+export const loop = 6;
 
-let cache = { key: '', rings: [] };
+let cache = { key: '', rings: [], look: '' };
 
 export function draw({ ctx, t, width, height, params }) {
-  const key = [params.blobs, params.size, params.rings, params.spacing, params.variation, width, height].join();
+  const { palette: pal } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  const key = [params.blobs, params.rings, params.spacing, params.margin, width, height, geo.seed].join();
   if (key !== cache.key) {
-    const blobs = geo.withSeed(params.variation, () =>
-      Array.from({ length: params.blobs }, () => [geo.rand(width * 0.15, width * 0.85), geo.rand(height * 0.15, height * 0.85), geo.rand(0.4, 1) * params.size]),
-    );
-    // Offsets are the slow part, so they are made once per setting, each ring from the one outside it.
-    let ring = geo.union(blobs.map(([x, y, r]) => geo.circle(x, y, r, Math.max(24, Math.round(r * 0.4)))));
-    const rings = [...ring];
-    for (let i = 1; i < params.rings && ring.length; i++) {
-      ring = geo.offset(ring, -params.spacing).map(p => geo.simplify(p, 0.25)).filter(p => p.length > 2);
-      rings.push(...ring);
+    const { blobs, inks } = geo.withSeed(geo.seed, () => {
+      // Composed, not scattered: the blobs gather round one or two of the rule-of-thirds points.
+      const thirds = [[1, 1], [2, 1], [1, 2], [2, 2]].map(([a, b]) => [m + ((width - m * 2) * a) / 3, m + ((height - m * 2) * b) / 3]);
+      const first = Math.floor(geo.rand(4));
+      const anchors = geo.rand() < 0.5 ? [thirds[first]] : [thirds[first], thirds[3 - first]];
+      const blobs = [];
+      for (let i = 0; i < params.blobs; i++) {
+        const [ax, ay] = anchors[i % anchors.length];
+        const spread = (Math.min(width, height) - m * 2) * 0.22;
+        const a = geo.rand(geo.TAU), d = Math.sqrt(geo.rand()) * spread;
+        const x = ax + Math.cos(a) * d, y = ay + Math.sin(a) * d;
+        // Biggest first, and never past the margin.
+        const want = (Math.min(width, height) - m * 2) * 0.16 * (1 - (i / params.blobs) * 0.6) * geo.rand(0.7, 1.1);
+        const room = Math.min(x - m, y - m, width - m - x, height - m - y);
+        if (room > 8 * k) blobs.push([x, y, Math.min(want, room)]);
+      }
+      // Odd rings take an ink picked by the palette's weights, so the rare one stays rare.
+      const inks = Array.from({ length: params.rings }, (_, i) => (i % 2 ? geo.pick(pal.accents, pal.weights) : pal.ink));
+      return { blobs, inks };
+    });
+    // Offsets are the slow part, so each ring is made once, from the one outside it.
+    const rings = [];
+    let ring = blobs.length ? geo.union(blobs.map(([x, y, r]) => geo.circle(x, y, r, Math.max(24, Math.round(r * 0.4))))) : [];
+    for (let i = 0; i < params.rings && ring.length; i++) {
+      rings.push({ i, paths: ring });
+      ring = geo.offset(ring, -params.spacing * k).map(p => geo.simplify(p, 0.25)).filter(p => p.length > 2);
     }
-    cache = { key, rings };
+    cache = { key, rings, inks, look: '' };
   }
 
-  ctx.fillStyle = '#070707';
+  const dash = params.dash * k, gap = dash * 0.7;
+  const phase = params.march && dash > 0 ? (t % loop) / loop : 0;
+  const look = [key, params.dash, phase, pal.id, pal.background, pal.ink, pal.accents.join()].join();
+  // A still picture is not drawn again while playing: the canvas keeps it.
+  if (look === cache.look) return;
+  cache.look = look;
+
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = params.weight;
   ctx.lineJoin = 'round';
-  ctx.setLineDash(params.dash > 0 ? [params.dash, params.dash * 0.6] : []);
-  ctx.lineDashOffset = -t * params.speed;
-  ctx.beginPath();
-  geo.trace(ctx, cache.rings, true);
-  ctx.stroke();
+  const weight = 2.5 * k;
+  for (const { i, paths } of cache.rings) {
+    const dashed = i % 2 === 1 && dash > 0;
+    ctx.strokeStyle = cache.inks[i];
+    ctx.lineWidth = i === 0 ? weight * 1.8 : weight; // the outer ring carries the heavier weight
+    ctx.setLineDash(dashed ? [dash, gap] : []);
+    // One dash and gap per loop: at 6 s the offset is back to exactly 0.
+    ctx.lineDashOffset = dashed ? -phase * (dash + gap) : 0;
+    ctx.beginPath();
+    geo.trace(ctx, paths, true);
+    ctx.stroke();
+  }
   ctx.setLineDash([]);
 }
 `,
