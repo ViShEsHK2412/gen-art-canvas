@@ -61,7 +61,7 @@ export function SketchViewportStates() {
       }
     >
       <div className={`grid ${HEIGHT[width]} border border-line-subtle bg-surface-base`}>
-        <SketchViewport key={`${state.id}-${data}-${width}`} camera={camera} viewKey={state.view ? `states-${state.id}` : state.viewKey} refining={state.refining} artboard={artboard} selectedId="one" layers={layers} onRestart={() => {}} onNewLayer={() => {}} onTransform={() => {}} presentDemo={state.present} compareDemo={state.compare} onTogglePlay={state.present ? () => {} : undefined} onReseed={state.present ? () => {} : undefined} />
+        <SketchViewport key={`${state.id}-${data}-${width}`} camera={camera} viewKey={state.view ? `states-${state.id}` : state.viewKey} refining={state.refining} artboard={artboard} selectedId="one" layers={layers} onRestart={() => {}} onNewLayer={() => {}} onTransform={() => {}} presentDemo={state.present} compareDemo={state.compare} artboardName={state.projectName} onTogglePlay={state.present ? () => {} : undefined} onReseed={state.present ? () => {} : undefined} />
       </div>
     </StateWorkbench>
   );

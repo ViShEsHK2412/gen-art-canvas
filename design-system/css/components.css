@@ -1184,7 +1184,11 @@ html[data-resizing] * { user-select: none; }
 /* On the grey ground the label needs full white; on the light one the handles and label turn dark. */
 .canvas-frame[data-ground="grey"] { background: var(--color-canvas-ground-grey); --_label: var(--color-fg-primary); }
 .canvas-frame[data-ground="light"] { background: var(--color-canvas-ground-light); --_ink: var(--color-fg-inverse); --_ink-fill: var(--color-surface-inverse); --_label: var(--color-fg-inverse); }
-.artboard-label { color: var(--_label, var(--color-fg-tertiary)); }
+.artboard-label[data-tiny] { visibility: hidden; }
+/* The label is a small ghost button: caption type, flush with the artboard's edge, ink from the ground. */
+.artboard-label .button { padding-inline: 0; font-size: var(--font-size-caption); color: var(--_label, var(--color-fg-tertiary)); }
+.artboard-label .button__label { display: flex; gap: var(--space-4); min-width: 0; }
+@media (hover: hover) { .artboard-label .button:hover { color: var(--_ink, var(--color-fg-primary)); } }
 /* Canvas pointer modes: Space held (drag pans) and Z held (click zooms) override every cursor inside. */
 .canvas-host[data-pan] { cursor: grab; }
 .canvas-host[data-pan="dragging"] { cursor: grabbing; }

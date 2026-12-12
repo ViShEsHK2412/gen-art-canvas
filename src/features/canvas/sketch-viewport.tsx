@@ -51,6 +51,10 @@ export interface SketchViewportProps {
   onTransform?: (id: string, patch: Partial<LayerTransform>) => void;
   /** The selected layer cannot be moved (locked, or in a locked group). */
   selectedLocked?: boolean;
+  /** The artboard's name in its label (the project's name). */
+  artboardName?: string;
+  /** Clicking the artboard label: clear the selection so the inspector shows the artboard. */
+  onSelectArtboard?: () => void;
   /** The camera (pan and zoom). The editor owns it so keys and menus can move it; one is made if absent. */
   camera?: Camera;
   /** Saves the camera per project under this key (the project name). */
@@ -120,7 +124,8 @@ type CompareMode = 'off' | 'hold' | 'split';
 
 /** Space around the artboard when it is fitted. */
 const PAD = 48;
-const LABEL_MIN = 240;
+/** Below this artboard width on screen (px), the label hides. */
+const LABEL_MIN = 40;
 /** Below this zoom, pictures are drawn from mipmaps, so fine detail averages instead of shimmering. */
 const MIP_BELOW = 0.75;
 /** At and above this zoom, pixels are drawn sharp (nearest neighbour). */
@@ -178,9 +183,9 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, className }: SketchViewportProps) {
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const labelRef = useRef<HTMLSpanElement>(null);
+  const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
   const handlesRef = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene | null>(null);
@@ -387,7 +392,9 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         const w = AW * t.k;
         label.style.setProperty('--x', `${t.x}px`);
         label.style.setProperty('--y', `${t.y}px`);
-        label.style.setProperty('--w', `${Math.max(0, Math.min(Math.max(w, LABEL_MIN), size.w - t.x - 16))}px`);
+        // Half the artboard's width less 16 px: it never reaches the top-centre rotate handle.
+        label.style.setProperty('--w', `${Math.max(0, w / 2 - 16)}px`);
+        label.toggleAttribute('data-tiny', w < LABEL_MIN);
       }
       const h = handlesRef.current;
       if (h) {
@@ -969,24 +976,17 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
 
   return (
     <PortalContainerContext.Provider value={presenting ? rootEl : null}>
-    <div ref={setRootEl} className={cn('canvas-frame grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]', className)} data-ground={view.ground} data-present={presenting || undefined}>
-      {/* A problem docks above the canvas instead of floating over it, so it never hides the art. */}
-      {problem && problemLayer && !presenting && (
-        <div className="border-b border-line-subtle p-3">
-          <SketchProblemMessage layerName={problemLayer.name} status={problem} others={failing - 1} onRestart={onRestart && (() => onRestart(problemLayer.id))} />
+    <div ref={setRootEl} className={cn('canvas-frame grid min-h-0 min-w-0', className)} data-ground={view.ground} data-present={presenting || undefined}>
+      <div ref={hostRef} className="canvas-host relative min-h-0 min-w-0 overflow-hidden">
+        {/* Outside the top-left edge; clicking it shows the artboard's settings in the inspector. */}
+        <div ref={labelRef} hidden={layers.length === 0 || !!presenting} className="artboard-label absolute start-(--x) top-(--y) flex w-(--w) -translate-y-full pb-1">
+          <Button variant="ghost" size="sm" className="min-w-0 max-w-full" aria-label={`Artboard settings: ${artboardName}, ${artboard.width} × ${artboard.height}`} title={`${artboardName} · ${artboard.width} × ${artboard.height}`} onClick={onSelectArtboard}>
+            <span className="truncate">{artboardName}</span>
+            <span className="shrink-0 tabular-nums">
+              {artboard.width} × {artboard.height}
+            </span>
+          </Button>
         </div>
-      )}
-      <div ref={hostRef} className="canvas-host relative row-start-2 min-h-0 min-w-0 overflow-hidden">
-        <span
-          ref={labelRef}
-          hidden={layers.length === 0 || !!presenting}
-          className="pointer-events-none absolute start-(--x) top-(--y) artboard-label flex w-(--w) -translate-y-full gap-2 pb-2 text-caption"
-        >
-          <span className="truncate">Artboard</span>
-          <span className="shrink-0 tabular-nums">
-            {artboard.width} × {artboard.height}
-          </span>
-        </span>
 
         {view.hud && !presenting && <Hud read={readHud} />}
 
@@ -1007,6 +1007,14 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         {compareMode === 'split' && <SplitWipe host={hostRef} at={splitAt ?? 0.5} onChange={setSplitAt} />}
 
         {presenting && <PresentTransport root={rootEl} playing={playing} onTogglePlay={onTogglePlay} onReseed={onReseed} onExit={exitPresent} demo={presentDemo} />}
+
+        {/* A problem floats over the top of the canvas: showing it never moves the artboard. At most half
+            the canvas tall (it scrolls past that), so a long error on a small canvas still leaves art to see. */}
+        {problem && problemLayer && !presenting && (
+          <div className="absolute inset-x-0 top-0 max-h-1/2 overflow-y-auto p-3">
+            <SketchProblemMessage layerName={problemLayer.name} status={problem} others={failing - 1} onRestart={onRestart && (() => onRestart(problemLayer.id))} />
+          </div>
+        )}
 
         <div hidden={!!presenting} className="absolute end-4 bottom-4 flex gap-2">
           {compareMode !== 'off' && active && (

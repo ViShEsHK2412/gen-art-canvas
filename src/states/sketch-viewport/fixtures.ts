@@ -30,6 +30,8 @@ export interface ViewportState {
   present?: 'idle' | 'moved';
   /** Snapshots taken as the picture shows, then split at a fraction or held. */
   compare?: { take: number; split?: number; hold?: boolean; otherSize?: boolean };
+  /** The artboard label's name (the project's), when not the default. */
+  projectName?: string;
 }
 
 export type Pattern = 'waves' | 'lines' | 'pixels' | 'transparent';
@@ -127,6 +129,14 @@ export function states(data: DataSet): ViewportState[] {
       frame: SQUARE,
       name,
     },
+    {
+      id: 'error-long',
+      label: 'Three-line error over the canvas',
+      group: 'Problems',
+      status: { kind: 'error', phase: 'draw', name: 'TypeError', message: "Cannot read properties of undefined (reading 'x')\n    at Particle.update (sketch.js:88:21)\n    at draw (sketch.js:142:9)", line: 88, column: 21 },
+      frame: SQUARE,
+      name,
+    },
     { id: 'hung-setup', label: 'Stopped while starting', group: 'Problems', status: { kind: 'hung', phase: 'setup', afterMs: 10_000 }, frame: null, name },
     { id: 'hung-draw', label: 'Stopped while playing', group: 'Problems', status: { kind: 'hung', phase: 'draw', afterMs: 5_000 }, frame: SQUARE, name },
     { id: 'portrait', label: 'Portrait 1080 × 1920', group: 'Artboard', status: { kind: 'paused' }, frame: { w: 1080, h: 1920 }, name },
@@ -137,6 +147,7 @@ export function states(data: DataSet): ViewportState[] {
     { id: 'cam-huge', label: 'Artboard 16384²', group: 'Camera', status: { kind: 'paused' }, frame: { w: 2048, h: 2048 }, name, artboard: { width: 16384, height: 16384 } },
     { id: 'cam-50', label: '50 layers', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, layers: 50 },
     { id: 'cam-far', label: 'Layer 100,000 px off the artboard', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, offsetX: 100_000 },
+    { id: 'art-long-name', label: 'Project name of 200 characters', group: 'Artboard', status: { kind: 'paused' }, frame: SQUARE, name, projectName: 'Flow field study for the gallery wall, final version with trails, glow and the warm palette, approved after the third review, exported at 4K and printed on cotton rag paper for the spring show'.slice(0, 200) },
     { id: 'cam-1', label: 'Zoom 1%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 0.01 },
     { id: 'cam-100', label: 'Zoom 100%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 1 },
     { id: 'cam-6400', label: 'Zoom 6400%', group: 'Camera', status: { kind: 'paused' }, frame: SQUARE, name, zoom: 64 },
