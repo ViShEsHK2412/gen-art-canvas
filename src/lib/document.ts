@@ -127,7 +127,8 @@ export function layerFromPreset(preset: Preset, layers: Layer[], seed = randomSe
 }
 
 export type Action =
-  | { type: 'add'; preset: Preset }
+  /** `seed`: the layer's seed (default: a random one). */
+  | { type: 'add'; preset: Preset; seed?: number }
   | { type: 'remove'; id: string }
   | { type: 'select'; id: string | null }
   | { type: 'rename'; id: string; name: string }
@@ -176,7 +177,7 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
   const update = (id: string, fn: (l: Layer) => Layer): DocumentState => ({ ...state, layers: state.layers.map(l => (l.id === id ? fn(l) : l)) });
   switch (action.type) {
     case 'add': {
-      const layer = layerFromPreset(action.preset, state.layers);
+      const layer = layerFromPreset(action.preset, state.layers, action.seed);
       return { ...state, layers: [...state.layers, layer], selectedId: layer.id };
     }
     case 'remove': {

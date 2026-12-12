@@ -11,6 +11,9 @@
   "panzoom.loaf": 20,
   "panzoom.p95": 666.6,
   "panzoom.work.p95": 1.2,
+  "picker.cold.inputDelay": 2.2,
+  "picker.cold.longFrameScript": 21.3,
+  "picker.warm.open": 126.9,
   "startup.first-edit": 1723.2,
   "startup.first-edit@4x": 7055.6
 }

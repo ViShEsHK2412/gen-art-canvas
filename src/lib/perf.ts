@@ -113,5 +113,8 @@ export const owned = {
   },
 };
 
+/** Pictures held for the interface, in bytes once decoded: the HUD's cache line adds them to the snapshot ring. */
+export const cached = { thumbnails: 0 };
+
 /** React commits per panel, counted by a dev-only <Profiler>, for "no commit during a gesture" checks. */
 export const commits: Record<string, number> = {};

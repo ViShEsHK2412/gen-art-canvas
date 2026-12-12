@@ -1,7 +1,7 @@
 // Workbenches for the paste flow and the resizable layout (state-machine + break-ui).
 import { useState } from 'react';
 import { App } from '@/app/app';
-import { AddLayerDialog } from '@/components/layer-dialogs';
+import { AddLayerDialog } from '@/features/presets/layer-dialogs';
 import { WorkbenchPage, type DataSet, type WorkbenchState } from './workbench';
 
 const OP_SKETCH = `i=0

@@ -4,19 +4,20 @@ import { Button } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Message } from '@/design-system/components/feedback';
 import { TextArea } from '@/design-system/components/fields';
-import { List, ListGroup, ListRow } from '@/design-system/components/list';
 import { Select } from '@/design-system/components/select';
 import { TabPanel, Tabs } from '@/design-system/components/tabs';
 import { analyzeSketch } from '@/lib/params';
 import { NODE_PRESET } from '@/nodes/node-layer';
-import { BLANK, galleryGroups, libraryShelf, pastedPreset, RUNTIME_LABEL, type P5Major, type Preset } from '@/lib/presets';
+import { BLANK, galleryGroups, libraryShelf, pastedPreset, PRESET_SEED, type P5Major, type Preset } from '@/lib/presets';
+import { PresetPicker, type PickerGroup } from './preset-picker';
+import type { ThumbnailCache } from './thumbnails';
 
-/** The preset list by look (the catalogue's categories), then a node graph, the Library examples and blanks. */
-const GROUPS: ReadonlyArray<{ label: string; items: readonly Preset[] }> = [
+/** The presets by look (the catalogue's categories), then a node graph, blanks, and the Library examples, folded. */
+const GROUPS: readonly PickerGroup[] = [
   ...galleryGroups().map(g => ({ label: g.category, items: g.items })),
-  { label: 'Nodes', items: [NODE_PRESET] },
-  { label: 'Library examples', items: libraryShelf() },
-  { label: 'Blank', items: [BLANK.p5, BLANK.canvas, BLANK.pixi] },
+  { label: 'Nodes', items: [NODE_PRESET], plain: true },
+  { label: 'Blank', items: [BLANK.p5, BLANK.canvas, BLANK.pixi], plain: true },
+  { label: 'Library examples', items: libraryShelf(), folded: true },
 ];
 const CHOICES: readonly Preset[] = GROUPS.flatMap(g => g.items);
 type Mode = 'presets' | 'paste';
@@ -29,12 +30,15 @@ type PasteLibrary = 'p5-1' | 'p5-2' | 'q5';
 export interface AddLayerDialogProps {
   open: boolean;
   onClose: () => void;
-  onAdd: (preset: Preset) => void;
+  /** Adds a layer from the preset, at `seed` (default: a random one). */
+  onAdd: (preset: Preset, seed?: number) => void;
   /** Code pasted onto the app (Ctrl+V outside a text field): opens on the Paste tab, filled in. */
   pastedCode?: string;
+  /** Preset thumbnails; without it, cards show names only. */
+  thumbnails?: ThumbnailCache;
 }
 
-export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDialogProps) {
+export function AddLayerDialog({ open, onClose, onAdd, pastedCode, thumbnails }: AddLayerDialogProps) {
   const [mode, setMode] = useState<Mode>(pastedCode ? 'paste' : 'presets');
   const [choice, setChoice] = useState<Preset>(CHOICES[0]!);
   const [pasted, setPasted] = useState(pastedCode ?? '');
@@ -51,8 +55,10 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
     setPasted('');
     setLibrary(null);
   };
-  const add = (p: Preset) => {
-    onAdd(p);
+  // A preset added as picked uses the seed its thumbnail shows; the dice pick a random one. Pasted
+  // code and blanks keep a random seed, as before.
+  const add = (p: Preset, random = false) => {
+    onAdd(p, random || p === preset ? undefined : PRESET_SEED);
     close();
   };
 
@@ -90,36 +96,8 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode }: AddLayerDia
       </div>
       {mode === 'presets' ? (
         <TabPanel label="Presets" className="grid gap-4">
-          <p>Presets work without code: add one and shape it with sliders. Blank sketches start from a few lines of p5, Canvas 2D or PixiJS.</p>
-          <div className="border border-line-subtle">
-            <List label="Starting points" scroll>
-              {GROUPS.map(g => (
-                <ListGroup key={g.label} label={g.label}>
-                  {g.items.map(p => (
-                    <ListRow
-                      key={p.id}
-                      selected={p.id === choice.id}
-                      icon={p.id.startsWith('blank') ? 'code' : p.id === NODE_PRESET.id ? 'graph' : 'sketch'}
-                      title={p.description}
-                      name={p.name}
-                      meta={[p.runtime === 'canvas' ? 'canvas' : RUNTIME_LABEL[p.runtime], ...(p.libraries ?? []).map(id => libraryById(id)?.name)].filter(Boolean).join(' · ')}
-                      onClick={() => setChoice(p)}
-                      onDoubleClick={() => add(p)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          add(choice);
-                        }
-                      }}
-                    />
-                  ))}
-                </ListGroup>
-              ))}
-            </List>
-          </div>
-          <p className="text-caption text-fg-tertiary" aria-live="polite">
-            {choice.description}
-          </p>
+          <p>Presets work without code: add one and shape it with sliders. Double-click or press Enter to add one; the dice add it with a random seed.</p>
+          <PresetPicker groups={GROUPS} value={choice} onSelect={setChoice} onAdd={add} thumbnails={thumbnails} />
         </TabPanel>
       ) : (
         <TabPanel label="Paste code" className="grid gap-4">
