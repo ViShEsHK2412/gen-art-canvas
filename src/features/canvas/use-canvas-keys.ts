@@ -28,7 +28,7 @@ const SELECTION_PAD = 64;
 const SELECTION_MAX_K = 8;
 
 /** Typing in a field: no canvas shortcut fires. */
-const typing = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
+export const typing = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
 /** Space also activates buttons, sliders and list options: leave it to them. */
 const spaceOwned = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, button, dialog, [role="slider"], [role="option"], [role="separator"], [contenteditable="true"], .cm-editor');
 

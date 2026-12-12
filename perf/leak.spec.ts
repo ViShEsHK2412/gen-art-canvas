@@ -18,6 +18,9 @@ test('no leaks from panels, dialogs and layers', async ({ page }) => {
     }
   };
   const tabs = async (n: number) => {
+    // The code and timeline panel starts closed (0.13).
+    const show = page.getByRole('button', { name: 'Show code and timeline' });
+    if (await show.isVisible()) await show.click();
     for (const tab of ['Timeline', 'Nodes']) {
       for (let i = 0; i < n; i++) {
         await page.getByRole('tab', { name: tab }).click();

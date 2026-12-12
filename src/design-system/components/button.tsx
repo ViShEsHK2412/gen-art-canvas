@@ -50,6 +50,11 @@ export interface IconButtonProps extends Omit<NativeButton, 'aria-label' | 'titl
   look?: 'outline' | 'fill';
   /** Keys shown in the tooltip: ['Ctrl', 'Z']. */
   shortcut?: readonly string[];
+  /**
+   * false: no tooltip. Only for a glyph everyone reads (a dialog's ×), where a tooltip opening on
+   * keyboard focus would also take the first Escape away from the dialog.
+   */
+  tooltip?: boolean;
 }
 
 /**
@@ -57,7 +62,7 @@ export interface IconButtonProps extends Omit<NativeButton, 'aria-label' | 'titl
  * also shows as a tooltip, with the shortcut when given. A disabled button gets no tooltip (it cannot
  * be hovered or focused); say why elsewhere.
  */
-export function IconButton({ variant = 'secondary', size = 'md', icon, label, shortcut, pressed, look, className, type = 'button', ...rest }: IconButtonProps) {
+export function IconButton({ variant = 'secondary', size = 'md', icon, label, shortcut, pressed, look, tooltip = true, className, type = 'button', ...rest }: IconButtonProps) {
   const button = (
     <button
       {...rest}
@@ -72,7 +77,7 @@ export function IconButton({ variant = 'secondary', size = 'md', icon, label, sh
       <Icon name={icon} look={look} />
     </button>
   );
-  if (rest.disabled) return button;
+  if (rest.disabled || !tooltip) return button;
   return (
     <Tooltip label={label} shortcut={shortcut}>
       {button}

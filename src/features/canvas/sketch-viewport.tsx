@@ -3,6 +3,7 @@ import { AlphaFilter, Application, Container, Graphics, ImageSource, Matrix, Rec
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
+import { PortalContainerContext } from '@/design-system/components/portal-container';
 import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
 import type { BlendMode } from '@/lib/document';
 import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
@@ -10,7 +11,9 @@ import { exposeForTests } from '@/lib/dev-hook';
 import { contexts, frameDeltas, frameWork, owned } from '@/lib/perf';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState } from './camera';
-import { useCanvasKeys } from './use-canvas-keys';
+import { typing, useCanvasKeys } from './use-canvas-keys';
+import { requestPresent, type PresentMode } from './present';
+import { PresentTransport } from './present-transport';
 import { animateCamera, useCameraInput } from './use-camera-input';
 import { debounced, readView, writeView } from './view-store';
 import { GROUND_TOKEN, ViewMenu, viewOptions, type ViewOptions } from './view-menu';
@@ -55,6 +58,14 @@ export interface SketchViewportProps {
   onTogglePlay?: () => void;
   /** Speed facts for the HUD, read four times a second while it is shown. */
   hudStats?: () => { fps: number; playing: boolean; slowest: { name: string; ms: number } | null };
+  /** For the Present transport's play button. */
+  playing?: boolean;
+  /** R in Present: a new seed for every unlocked layer, as one undo step. */
+  onReseed?: () => void;
+  /** Set to a function that enters Present (the toolbar button calls it). */
+  presentRef?: { current: (() => void) | null };
+  /** State pages: show Present inside the page, pinned idle or with the pointer just moved. */
+  presentDemo?: 'idle' | 'moved';
   className?: string;
 }
 
@@ -154,7 +165,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, className }: SketchViewportProps) {
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -168,6 +179,12 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   // View options: per project, outside the document and its undo, never exported.
   const [view, setView] = useState<ViewOptions>(() => viewOptions(viewKey ? readView(viewKey) : {}));
   const viewRef = useRef(view);
+  // Present: `presenting` renders; the ref is what the scene reads, set at once on enter and exit.
+  const [presenting, setPresenting] = useState<PresentMode | 'demo' | false>(presentDemo ? 'demo' : false);
+  const presentingRef = useRef<PresentMode | 'demo' | false>(presenting);
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
+  const savedCamera = useRef<CameraState | null>(null);
+  const restoring = useRef<{ camera: CameraState; until: number } | null>(null);
   const art = useRef(artboard);
   useEffect(() => {
     art.current = artboard;
@@ -238,7 +255,32 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         slot.mips = mips;
       } else if (sp.texture.source.scaleMode !== mode) {
         sp.texture.source.scaleMode = mode;
+        // The setter only changes the style object: update() tells the GPU sampler.
+        sp.texture.source.style.update();
       }
+    };
+
+    /**
+     * The layers' own pass covers only what is on screen (in artboard units), and with Clip only the
+     * artboard's part of it. Zoomed in, the whole artboard can pass the GPU's texture limit (8640 px at
+     * 800%), and the pass would then be drawn smaller and blurred back up.
+     */
+    const passArea = (t: CameraState) => {
+      const { width: AW, height: AH } = art.current;
+      let x0 = Math.floor(-t.x / t.k), y0 = Math.floor(-t.y / t.k);
+      let x1 = Math.ceil((size.w - t.x) / t.k), y1 = Math.ceil((size.h - t.y) / t.k);
+      if (viewRef.current.outside === 'clip' || presentingRef.current) {
+        x0 = Math.max(0, x0);
+        y0 = Math.max(0, y0);
+        x1 = Math.min(AW, x1);
+        y1 = Math.min(AH, y1);
+      }
+      const area = board.filterArea ?? new Rectangle();
+      area.x = x0;
+      area.y = y0;
+      area.width = Math.max(1, x1 - x0);
+      area.height = Math.max(1, y1 - y0);
+      board.filterArea = area;
     };
 
     /** Everything that follows the camera, set directly: no React render while panning or zooming. */
@@ -250,6 +292,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       // Squares stay 8 screen px at every zoom.
       checker.tileScale.set(1 / t.k);
       for (const slot of slots.values()) quality(slot);
+      passArea(t);
       mask.position.set(t.x, t.y);
       mask.scale.set(t.k);
       // The outline stays one screen pixel wide at every zoom, so it is drawn in screen space.
@@ -278,11 +321,12 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       const ground = cssVar(GROUND_TOKEN[v.ground]);
       if (scene.current) scene.current.app.renderer.background.color = ground;
       checker.visible = v.checkerboard;
-      const clip = v.outside === 'clip';
+      // Present shows the artwork alone: always clipped, no outline.
+      const clip = v.outside === 'clip' || !!presentingRef.current;
+      outline.visible = !presentingRef.current;
       board.mask = clip ? mask : null;
       mask.visible = clip;
-      // Clipped, the layers' own pass covers the artboard; dimmed, whatever is in view.
-      board.filterArea = clip ? new Rectangle(0, 0, AW, AH) : undefined;
+      passArea(camera.get());
       scrim.visible = !clip;
       const E = 1e6;
       scrim
@@ -423,9 +467,19 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         const w = el.clientWidth, h = el.clientHeight;
         const dpr = window.devicePixelRatio || 1;
         app.renderer.resize(Math.max(1, w), Math.max(1, h), dpr);
-        // A panel resize keeps the point at the centre of the canvas where it was.
         const t = camera.get();
-        camera.set({ k: t.k, x: t.x + (w - size.w) / 2, y: t.y + (h - size.h) / 2 });
+        const back = restoring.current;
+        if (presentingRef.current) {
+          // Presenting: the artboard always fills the screen.
+          const { width: AW, height: AH } = art.current;
+          camera.set(fitCamera({ x: 0, y: 0, width: AW, height: AH }, { width: w, height: h }, 0));
+        } else if (back && performance.now() < back.until) {
+          // Leaving Present: the camera from before, exactly, whatever the resize does.
+          camera.set(back.camera);
+        } else {
+          // A panel resize keeps the point at the centre of the canvas where it was.
+          camera.set({ k: t.k, x: t.x + (w - size.w) / 2, y: t.y + (h - size.h) / 2 });
+        }
         size = { w, h };
         applyCamera(camera.get());
         app.render();
@@ -653,6 +707,81 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     applyOrder();
   }, [layers, ready]);
 
+  const fitToScreen = () => {
+    const el = hostRef.current;
+    if (el) camera.set(fitCamera({ x: 0, y: 0, width: art.current.width, height: art.current.height }, { width: el.clientWidth, height: el.clientHeight }, 0));
+  };
+  const enterPresent = () => {
+    if (presentingRef.current || !rootEl) return;
+    savedCamera.current = camera.get();
+    restoring.current = null;
+    presentingRef.current = 'window';
+    void requestPresent(rootEl).then(mode => {
+      if (!presentingRef.current) return;
+      presentingRef.current = mode;
+      setPresenting(mode);
+    });
+  };
+  const finishPresent = () => {
+    if (!presentingRef.current || presentingRef.current === 'demo') return;
+    presentingRef.current = false;
+    const back = savedCamera.current;
+    if (back) {
+      // Held for a moment: leaving fullscreen resizes the canvas, maybe more than once.
+      restoring.current = { camera: back, until: performance.now() + 600 };
+      camera.set(back);
+    }
+    setPresenting(false);
+  };
+  const exitPresent = () => {
+    if (presentingRef.current === 'fullscreen' && document.fullscreenElement) void document.exitFullscreen(); // fullscreenchange finishes
+    else finishPresent();
+  };
+  const presentKeys = useRef({ enterPresent, exitPresent, finishPresent, onReseed });
+  useEffect(() => {
+    presentKeys.current = { enterPresent, exitPresent, finishPresent, onReseed };
+  });
+  useEffect(() => {
+    if (presentRef) presentRef.current = () => presentKeys.current.enterPresent();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return;
+      const k = presentKeys.current;
+      const on = presentingRef.current && presentingRef.current !== 'demo';
+      if (e.code === 'KeyF') {
+        e.preventDefault();
+        if (on) k.exitPresent();
+        else k.enterPresent();
+      } else if (on && e.key === 'Escape') {
+        e.preventDefault();
+        k.exitPresent();
+      } else if (on && e.code === 'KeyR' && !e.shiftKey) {
+        e.preventDefault();
+        k.onReseed?.();
+      }
+    };
+    // Esc in fullscreen is the browser's: it leaves fullscreen and tells us here.
+    const onFullscreen = () => {
+      if (presentingRef.current === 'fullscreen' && !document.fullscreenElement) presentKeys.current.finishPresent();
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFullscreen);
+    return () => {
+      if (presentRef) presentRef.current = null;
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFullscreen);
+    };
+  }, [presentRef]);
+  // Entering and leaving: outline and clip follow; entering fits (the resize also fits, if it happens).
+  useEffect(() => {
+    const sc = scene.current;
+    if (!sc || !ready) return;
+    sc.applyView();
+    if (presenting) fitToScreen();
+    sc.paint();
+    // fitToScreen reads only refs and the camera.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presenting, ready]);
+
   const fitArtboard = () => {
     const el = hostRef.current;
     if (el) animateCamera(camera, fitCamera({ x: 0, y: 0, width: artboard.width, height: artboard.height }, { width: el.clientWidth, height: el.clientHeight }, PAD));
@@ -664,9 +793,10 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   const booting = layers.length > 0 && layers.every(l => l.status.kind === 'booting');
 
   return (
-    <div className={cn('canvas-frame grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]', className)} data-ground={view.ground}>
+    <PortalContainerContext.Provider value={presenting ? rootEl : null}>
+    <div ref={setRootEl} className={cn('canvas-frame grid min-h-0 min-w-0 grid-rows-[auto_minmax(0,1fr)]', className)} data-ground={view.ground} data-present={presenting || undefined}>
       {/* A problem docks above the canvas instead of floating over it, so it never hides the art. */}
-      {problem && problemLayer && (
+      {problem && problemLayer && !presenting && (
         <div className="border-b border-line-subtle p-3">
           <SketchProblemMessage layerName={problemLayer.name} status={problem} others={failing - 1} onRestart={onRestart && (() => onRestart(problemLayer.id))} />
         </div>
@@ -674,7 +804,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       <div ref={hostRef} className="canvas-host relative row-start-2 min-h-0 min-w-0 overflow-hidden">
         <span
           ref={labelRef}
-          hidden={layers.length === 0}
+          hidden={layers.length === 0 || !!presenting}
           className="pointer-events-none absolute start-(--x) top-(--y) artboard-label flex w-(--w) -translate-y-full gap-2 pb-2 text-caption"
         >
           <span className="truncate">Artboard</span>
@@ -683,11 +813,11 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           </span>
         </span>
 
-        {view.hud && <Hud read={readHud} />}
+        {view.hud && !presenting && <Hud read={readHud} />}
 
         {/* Follows the camera through a CSS transform the camera sets directly (--_cam, --_inv-k). */}
         <div ref={handlesRef} className="camera-layer">
-          {ready && onTransform && (() => {
+          {ready && onTransform && !presenting && (() => {
             const sel = layers.find(l => l.id === selectedId);
             const size = sel && sizes[sel.id];
             if (!sel || !size || !(sel.visible || sel.isMask)) return null;
@@ -699,7 +829,9 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           })()}
         </div>
 
-        <div className="absolute end-4 bottom-4 flex gap-2">
+        {presenting && <PresentTransport root={rootEl} playing={playing} onTogglePlay={onTogglePlay} onReseed={onReseed} onExit={exitPresent} demo={presentDemo} />}
+
+        <div hidden={!!presenting} className="absolute end-4 bottom-4 flex gap-2">
           {refining && (
             <Badge solid>
               Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
@@ -736,7 +868,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           </div>
         )}
 
-        {layers.length > 0 && layers.every(l => !l.visible) && (
+        {layers.length > 0 && layers.every(l => !l.visible) && !presenting && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="text-ui text-fg-secondary">
               {layers.length === 1 ? 'The only layer is hidden.' : `All ${layers.length} layers are hidden.`} Show one in the Layers panel.
@@ -754,6 +886,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         )}
       </div>
     </div>
+    </PortalContainerContext.Provider>
   );
 }
 

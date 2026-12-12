@@ -31,7 +31,8 @@ export function Dialog({ open, onClose, title, size = 'sm', children, footer, cl
         <h2 className="dialog__title" id={titleId}>
           {title}
         </h2>
-        <IconButton className="ms-auto" variant="ghost" size="sm" icon="close" label="Close dialog" onClick={onClose} />
+        {/* No tooltip: focused on open, it would show at once and the first Escape would close it, not the dialog. */}
+        <IconButton className="ms-auto" variant="ghost" size="sm" icon="close" label="Close dialog" tooltip={false} onClick={onClose} />
       </div>
       <div className="dialog__body">{children}</div>
       {footer && <div className="dialog__footer">{footer}</div>}
