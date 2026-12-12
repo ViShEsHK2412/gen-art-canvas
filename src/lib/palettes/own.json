@@ -1,0 +1,5 @@
+[
+  {"id":"gac/bauhaus","name":"Bauhaus primaries","background":"#f2ede4","ink":"#151515","accents":["#d62828","#f2b705","#1d4e9e"],"weights":[1,1,1],"source":"gac","licence":"MIT"},
+  {"id":"gac/ink-on-paper","name":"Ink on paper","background":"#f4efe6","ink":"#1a1a1a","accents":["#1a1a1a"],"weights":[1],"source":"gac","licence":"MIT"},
+  {"id":"gac/riso-two-ink","name":"Riso blue and pink","background":"#fffdf6","ink":"#0078bf","accents":["#0078bf","#ff48b0"],"weights":[1,0.4],"source":"gac","licence":"MIT"}
+]
