@@ -33,3 +33,5 @@ export const PIXELS = stillDoc('Pixels', '((x * 7 + y * 13) % 5) * 60');
 export const HALF_OFF = stillDoc('Half off', '255', { x: 540 });
 /** White squares on transparency: for the checkerboard. */
 export const SPOTS = stillDoc('Spots', '255', { alpha: '((x >> 5) + (y >> 5)) % 2 ? 255 : 0' });
+/** One solid grey (200): the HUD's colour readout must say exactly that. */
+export const SOLID = stillDoc('Solid', '200');

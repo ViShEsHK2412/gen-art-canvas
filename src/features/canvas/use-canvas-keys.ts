@@ -11,6 +11,8 @@ export interface CanvasKeysContext {
   /** The selected layer's placed bounds in artboard units, or null with nothing selected. */
   selection: () => Rect | null;
   onTogglePlay?: () => void;
+  /** Alt+H. */
+  onToggleHud?: () => void;
 }
 
 /** Pointer modes the keys switch on: Space held (drag pans), Z held (click zooms). */
@@ -99,6 +101,11 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
         spaceAt = e.timeStamp;
         moved = false;
         setMode();
+        return;
+      }
+      if (e.altKey && !mod && e.code === 'KeyH' && !typing(e.target)) {
+        e.preventDefault();
+        latest.current.onToggleHud?.();
         return;
       }
       if (typing(e.target) || (e.altKey && e.code !== 'KeyZ' && e.key !== 'Alt')) return;

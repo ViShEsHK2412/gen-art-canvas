@@ -3,6 +3,8 @@
   "autosave.m.main-thread@4x": 1.2,
   "contexts.l.peak": 3,
   "export.m.png-4k": 4343.8,
+  "hud.perFrame": 0.053,
+  "hud.refresh.p95": 0.8,
   "leak.m.heap-growth": 1.57,
   "leak.m.reopen-x10-growth": 0.968,
   "open-project.m.first-picture": 4584.1,

@@ -1191,6 +1191,13 @@ html[data-resizing] * { user-select: none; }
 .canvas-host[data-zoom="in"] { cursor: zoom-in; }
 .canvas-host[data-zoom="out"] { cursor: zoom-out; }
 .canvas-host[data-pan] *, .canvas-host[data-zoom] * { cursor: inherit; }
+/* The canvas HUD: micro type, tabular numbers, never in the way of the pointer. */
+.hud { position: absolute; top: var(--space-4); left: var(--space-4); max-width: min(280px, calc(100% - 2 * var(--space-4))); padding: var(--space-3) var(--space-4); background: var(--color-surface-base); border: var(--border-width-hairline) solid var(--color-line-subtle); pointer-events: none; }
+.hud__list { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-4); row-gap: var(--space-1); margin: 0; font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
+.hud__list dt { color: var(--color-fg-tertiary); }
+.hud__list dd { margin: 0; color: var(--color-fg-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Monochrome: a value over its limit is shown inverted. */
+.hud__list dd[data-warn] { justify-self: start; padding: 0 var(--space-2); color: var(--color-fg-inverse); background: var(--color-surface-inverse); font-weight: var(--font-weight-semibold); }
 /* The canvas camera layer: its transform is set by the camera (--_cam), never by React. */
 .camera-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; transform: var(--_cam, none); }
 .transform-handles { position: absolute; top: 0; left: 0; max-width: none; overflow: visible; pointer-events: none; outline: none; }
