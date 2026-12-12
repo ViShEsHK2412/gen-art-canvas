@@ -42,6 +42,8 @@ export interface InspectorProps {
   onResetParams: () => void;
   onNewSeed: () => void;
   onDelete: () => void;
+  /** Shown when nothing is selected: the artboard's settings. */
+  empty?: ReactNode;
   /** For a node layer: the node section shown instead of the code's parameters. */
   nodes?: ReactNode;
   className?: string;
@@ -50,7 +52,7 @@ export interface InspectorProps {
 const MAX_SEED = 999_999_999;
 
 /** The selected layer's settings and the parameters its code declares. */
-export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, className }: InspectorProps) {
+export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, className }: InspectorProps) {
   return (
     <Panel label="Inspector" className={className}>
       <PanelHeader>
@@ -58,7 +60,7 @@ export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onS
       </PanelHeader>
       <PanelBody>
         {!layer ? (
-          <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>
+          (empty ?? <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>)
         ) : (
           <LayerSettings key={layer.id} layer={layer} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onTransform={onTransform} onResetTransform={onResetTransform} canMask={canMask} groupLocked={groupLocked} group={group} onGroupSet={onGroupSet} onUngroup={onUngroup} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} />
         )}
@@ -67,7 +69,7 @@ export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onS
   );
 }
 
-function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className'> & { layer: Layer }) {
+function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className' | 'empty'> & { layer: Layer }) {
   const id = useId();
   const locked = layer.locked || !!groupLocked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.

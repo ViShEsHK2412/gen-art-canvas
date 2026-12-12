@@ -97,6 +97,7 @@ export const ICONS = {
   'scan': 'scan',
   'activity': 'activity',
   'camera': 'camera',
+  'swap': 'arrow-left-right',
 };
 
 const version = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')).version;

@@ -3,7 +3,6 @@ import { Button, IconButton } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Badge } from '@/design-system/components/feedback';
 import { Panel, PanelHeader } from '@/design-system/components/panel';
-import { Select } from '@/design-system/components/select';
 import { Splitter } from '@/design-system/components/splitter';
 import { Tabs } from '@/design-system/components/tabs';
 import { Toolbar, ToolbarSeparator, ToolbarSpacer } from '@/design-system/components/toolbar';
@@ -37,6 +36,7 @@ import { fromProjectFile } from '@/features/project-io/project-file';
 import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring } from '@/lib/perf';
 import { renderSvg } from '@/features/sketch-host/render-svg';
 import { ExportDialog } from '@/features/export/export-dialog';
+import { ArtboardSettings } from '@/components/artboard-settings';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
@@ -44,14 +44,6 @@ import { createCamera } from '@/features/canvas/camera';
 import { LIMITS, useLayout } from './use-layout';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
-const ARTBOARD_PRESETS = [
-  { value: 'auto', label: 'Artboard: match bottom layer' },
-  { value: '1080x1080', label: 'Artboard: 1080 × 1080' },
-  { value: '1920x1080', label: 'Artboard: 1920 × 1080' },
-  { value: '1080x1920', label: 'Artboard: 1080 × 1920' },
-  { value: '3840x2160', label: 'Artboard: 3840 × 2160' },
-  { value: '800x800', label: 'Artboard: 800 × 800' },
-] as const;
 const AUTOSAVE_MS = 800;
 /** Main-thread milliseconds of the last autosaves, for the speed tests. */
 const autosaveMs = new Ring(20);
@@ -279,8 +271,6 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
 
   const bottomHost = doc.layers[0] ? snapshot.hosts.get(doc.layers[0].id) : undefined;
   const artboard = doc.artboard === 'auto' ? (bottomHost && bottomHost.size.width > 0 ? bottomHost.size : FALLBACK_ARTBOARD) : doc.artboard;
-  const sizeKey = doc.artboard === 'auto' ? 'auto' : `${doc.artboard.width}x${doc.artboard.height}`;
-  const artboardChoice = ARTBOARD_PRESETS.find(p => p.value === sizeKey)?.value ?? 'auto';
 
   // Transforms follow the playhead only when one is keyframed, so a still document never re-renders per frame.
   const transformTracks = useMemo(() => doc.tracks.filter(t => isTransformKey(t.param) && t.keys.length), [doc.tracks]);
@@ -422,6 +412,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     if (Object.keys(seeds).length) dispatch({ type: 'seeds', seeds });
   });
   const presentRef = useRef<(() => void) | null>(null);
+  const onSelectArtboard = useStableCallback(() => dispatch({ type: 'select', id: null }));
   // Snapshots remember each layer's seed and values; Restore puts them back as one undo step.
   const snapshotLayers = useStableCallback(() => store.getState().layers.map(l => ({ id: l.id, seed: l.seed, values: l.values })));
   const onRestoreSettings = useStableCallback((layers: { id: string; seed: number; values: ParamValues }[]) => dispatch({ type: 'restoreSettings', layers }));
@@ -475,19 +466,6 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         <IconButton variant="ghost" icon="skip-back" label="Back to the start" onClick={() => pool.transport.seek(0)} disabled={doc.layers.length === 0} />
         <IconButton variant="ghost" icon={transport.playing ? 'pause' : 'play'} look="fill" label={transport.playing ? 'Pause (Space)' : 'Play (Space)'} onClick={toggle} disabled={!anyReady && !transport.playing} />
         <Timecode source={pool.transport} fps={FPS} frame={frame} />
-        <ToolbarSeparator />
-        <Select
-          label="Artboard size"
-          hideLabel
-          className="w-60"
-          options={ARTBOARD_PRESETS}
-          value={artboardChoice}
-          onChange={v => {
-            if (v === 'auto') return dispatch({ type: 'artboard', size: 'auto' });
-            const [w, h] = v.split('x').map(Number);
-            dispatch({ type: 'artboard', size: { width: w!, height: h! } });
-          }}
-        />
         <ToolbarSpacer />
         <IconButton variant="ghost" icon="panel-left" label={sizes.left ? 'Hide layers panel' : 'Show layers panel'} pressed={sizes.left > 0} onClick={() => layout.toggle('left')} />
         <IconButton variant="ghost" icon="panel-bottom" label={sizes.bottom ? 'Hide code and timeline' : 'Show code and timeline'} pressed={sizes.bottom > 0} onClick={() => layout.toggle('bottom')} />
@@ -521,13 +499,14 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (
           <Counted id="inspector">
           <Inspector
             layer={selected}
+            empty={<ArtboardSettings artboard={doc.artboard} size={artboard} onChange={size => dispatch({ type: 'artboard', size })} />}
             tracks={selectedTracks}
             frame={frame}
             fps={FPS}
