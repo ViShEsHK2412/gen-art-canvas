@@ -57,7 +57,7 @@ const META: Record<string, Meta> = {
   'geo-life': { category: 'Cellular', tags: ['life', 'conway', 'cells', 'automaton'], shows: "Conway's Game of Life on a grid.", next: 'Change the starting density and play it.' },
   'geo-boids': { category: 'Particles', tags: ['flocking', 'boids', 'birds', 'simulation'], shows: 'Birds flocking with three simple rules.', next: 'Raise Cohesion, then lower Separation.' },
   'pencil-study': { category: 'Line', tags: ['pencil', 'hatching', 'sketch', 'drawing'], shows: 'Shapes drawn with a wobbly pencil and hatching.', next: 'Raise the roughness, then the hatch density.' },
-  'geo-contours': { category: 'Line', tags: ['contours', 'topography', 'marching squares', 'map'], shows: 'Contour lines of a noise height map.', next: 'Raise Levels for a denser map.' },
+  'geo-contours': { category: 'Line', tags: ['contours', 'topographic', 'marching squares', 'bands', 'map'], shows: 'A topographic map: filled bands with a heavier line every fifth level.', next: 'Lower Levels for broad bands, then turn on Drift and play.' },
   'falling-bodies': { category: 'Particles', tags: ['physics', 'matter', 'gravity', 'pile'], shows: 'Matter.js physics: bodies dropping into a pile.', next: 'Raise Bounce, then lower Gravity.', shelf: 'library' },
   'swinging-chains': { category: 'Particles', tags: ['physics', 'planck', 'box2d', 'chains'], shows: 'Planck.js (Box2D) physics: chains swinging from pins.', next: 'Change the start angle, then the gravity.', shelf: 'library' },
   'pixi-swarm': { category: 'Particles', tags: ['pixi', 'gpu', 'particles', 'swarm'], shows: 'PixiJS on the GPU: tens of thousands of particles.', next: 'Raise Count until the frame rate drops.', shelf: 'library' },
