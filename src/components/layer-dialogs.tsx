@@ -8,17 +8,14 @@ import { List, ListGroup, ListRow } from '@/design-system/components/list';
 import { Select } from '@/design-system/components/select';
 import { TabPanel, Tabs } from '@/design-system/components/tabs';
 import { analyzeSketch } from '@/lib/params';
-import { GEO_PRESETS } from '@/lib/geo-presets';
 import { NODE_PRESET } from '@/nodes/node-layer';
-import { BLANK, pastedPreset, PRESETS, RUNTIME_LABEL, type P5Major, type Preset } from '@/lib/presets';
+import { BLANK, galleryGroups, libraryShelf, pastedPreset, RUNTIME_LABEL, type P5Major, type Preset } from '@/lib/presets';
 
-const GEO_IDS = new Set(GEO_PRESETS.map(p => p.id));
-/** The preset list, grouped: sketches, drawing with geo, a node graph, sketches with add-on libraries, blanks. */
+/** The preset list by look (the catalogue's categories), then a node graph, the Library examples and blanks. */
 const GROUPS: ReadonlyArray<{ label: string; items: readonly Preset[] }> = [
-  { label: 'Sketches', items: PRESETS.filter(p => !GEO_IDS.has(p.id) && !p.libraries?.length) },
-  { label: 'Geometry', items: GEO_PRESETS },
+  ...galleryGroups().map(g => ({ label: g.category, items: g.items })),
   { label: 'Nodes', items: [NODE_PRESET] },
-  { label: 'With libraries', items: PRESETS.filter(p => !GEO_IDS.has(p.id) && !!p.libraries?.length) },
+  { label: 'Library examples', items: libraryShelf() },
   { label: 'Blank', items: [BLANK.p5, BLANK.canvas, BLANK.pixi] },
 ];
 const CHOICES: readonly Preset[] = GROUPS.flatMap(g => g.items);

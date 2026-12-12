@@ -35,7 +35,9 @@ export default defineConfig({
   test: {
     projects: [
       { extends: true, test: { name: 'unit', environment: 'node', include: ['src/**/*.test.ts', 'tests/unit/**/*.test.ts'], exclude: ['src/**/*.browser.test.{ts,tsx}'] } },
-      { extends: true, test: { name: 'browser', include: ['src/**/*.browser.test.{ts,tsx}', 'tests/browser/**/*.browser.test.ts'], exclude: ['src/**/*.slow.browser.test.ts'], browser: inBrowser } },
+      // One file at a time: files run side by side in one browser, and a parallel file can hold the page's
+      // focus, so the menu and popover keyboard tests (overlays.browser.test.tsx) fail by timing alone.
+      { extends: true, test: { name: 'browser', include: ['src/**/*.browser.test.{ts,tsx}', 'tests/browser/**/*.browser.test.ts'], exclude: ['src/**/*.slow.browser.test.ts'], browser: inBrowser, fileParallelism: false } },
       // Slow (minutes): old projects against their golden renders, and the repeat check of every preset. Runs in `npm run gate`, not `check`.
       // Writes generated fixtures (reference documents). Run on purpose only.
       { extends: true, test: { name: 'generate', include: ['tests/generate/**/*.browser.test.ts'], browser: inBrowser } },

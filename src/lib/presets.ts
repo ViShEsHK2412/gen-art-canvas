@@ -23,102 +23,44 @@ export interface Preset {
   code: string;
 }
 
-export const PRESETS: readonly Preset[] = [
-  {
-    id: 'flow-field',
-    name: 'Flow field',
-    runtime: 'p5',
-    description: 'Particles follow a noise field and leave trails.',
-    code: `export const params = {
-  count: { value: 1800, min: 100, max: 6000, step: 100 },
-  speed: { value: 2.2, min: 0.2, max: 8, step: 0.1 },
-  noiseScale: { value: 0.0035, min: 0.0005, max: 0.02, step: 0.0005 },
-  trail: { value: 14, min: 1, max: 80, label: 'Trail fade' },
-  stroke: '#f5f5f5',
+/** Groups by look, in the order the preset picker shows them. */
+export const CATEGORIES = ['Flow', 'Geometry', 'Growth', 'Cellular', 'Particles', 'Line', 'Loops'] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** A preset in the catalogue: the picker groups, searches and explains it with these. */
+export interface CatalogueEntry extends Preset {
+  category: Category;
+  /** Words the picker's search matches, besides the name. */
+  tags: string[];
+  /** "Shows: …", what the preset demonstrates. */
+  shows: string;
+  /** "Try this next: …", one thing to change first. */
+  next: string;
+  /** On a shelf instead of in the gallery: 'library' for the Library examples (Matter, Planck, Pixi). */
+  shelf?: 'library';
+}
+
+type Meta = Omit<CatalogueEntry, keyof Preset>;
+
+/** Catalogue data per preset id, in gallery order within each category. */
+const META: Record<string, Meta> = {
+  'geo-flow-lines': { category: 'Flow', tags: ['streamlines', 'noise', 'lines', 'field'], shows: 'Evenly spaced streamlines through a noise field.', next: 'Lower Spacing for denser lines, then raise Turn for curls.' },
+  'noise-grid': { category: 'Flow', tags: ['noise', 'grid', 'angles'], shows: 'A grid of strokes turned by a noise field.', next: 'Raise the noise scale to see the field break up.' },
+  'geo-subdivision': { category: 'Geometry', tags: ['grid', 'recursive', 'rectangles', 'mondrian'], shows: 'A square split again and again into smaller rectangles.', next: 'Raise Depth, then try another seed.' },
+  'geo-voronoi-cells': { category: 'Geometry', tags: ['voronoi', 'cells', 'relax', 'lloyd'], shows: 'Voronoi cells, relaxed so they even out.', next: 'Raise the relax steps and watch the cells settle.' },
+  'geo-offset-rings': { category: 'Geometry', tags: ['offset', 'rings', 'blobs', 'contour'], shows: 'Blobs repeated inward as offset rings.', next: 'Change the ring spacing, then the number of blobs.' },
+  'geo-stipple': { category: 'Geometry', tags: ['dots', 'poisson', 'stipple', 'points'], shows: 'Dots spread evenly with Poisson-disc sampling.', next: 'Lower the spacing until the dots form a texture.' },
+  'geo-lsystem': { category: 'Growth', tags: ['plant', 'l-system', 'branches', 'tree'], shows: 'A plant grown from a rewriting rule (an L-system).', next: 'Change the angle, then the depth.' },
+  'geo-life': { category: 'Cellular', tags: ['life', 'conway', 'cells', 'automaton'], shows: "Conway's Game of Life on a grid.", next: 'Change the starting density and play it.' },
+  'geo-boids': { category: 'Particles', tags: ['flocking', 'boids', 'birds', 'simulation'], shows: 'Birds flocking with three simple rules.', next: 'Raise Cohesion, then lower Separation.' },
+  'pencil-study': { category: 'Line', tags: ['pencil', 'hatching', 'sketch', 'drawing'], shows: 'Shapes drawn with a wobbly pencil and hatching.', next: 'Raise the roughness, then the hatch density.' },
+  'geo-contours': { category: 'Line', tags: ['contours', 'topography', 'marching squares', 'map'], shows: 'Contour lines of a noise height map.', next: 'Raise Levels for a denser map.' },
+  'falling-bodies': { category: 'Particles', tags: ['physics', 'matter', 'gravity', 'pile'], shows: 'Matter.js physics: bodies dropping into a pile.', next: 'Raise Bounce, then lower Gravity.', shelf: 'library' },
+  'swinging-chains': { category: 'Particles', tags: ['physics', 'planck', 'box2d', 'chains'], shows: 'Planck.js (Box2D) physics: chains swinging from pins.', next: 'Change the start angle, then the gravity.', shelf: 'library' },
+  'pixi-swarm': { category: 'Particles', tags: ['pixi', 'gpu', 'particles', 'swarm'], shows: 'PixiJS on the GPU: tens of thousands of particles.', next: 'Raise Count until the frame rate drops.', shelf: 'library' },
 };
 
-let particles = [];
-// The trails build up on the canvas, so a frame is the whole run up to it. When a setting changes the
-// run starts again from the layer's seed and is replayed to this frame; drawing the same frame again
-// changes nothing. So the same settings, seed and frame always give the same picture.
-let built = '';
-let stepped = 0;
-
-function setup() {
-  createCanvas(1080, 1080);
-}
-
-function startTrails() {
-  background(7);
-  particles = geo.withSeed(geo.seed, () => Array.from({ length: params.count }, () => createVector(geo.rand(width), geo.rand(height))));
-}
-
-function moveParticles(f) {
-  noStroke();
-  fill(7, params.trail);
-  rect(0, 0, width, height);
-  const c = color(params.stroke);
-  c.setAlpha(70);
-  stroke(c);
-  strokeWeight(1.2);
-  geo.withSeed(geo.seed * 31 + f, () => {
-    for (const p of particles) {
-      const a = noise(p.x * params.noiseScale, p.y * params.noiseScale, f * 0.002) * TWO_PI * 2;
-      const q = p.copy();
-      p.add(cos(a) * params.speed, sin(a) * params.speed);
-      line(q.x, q.y, p.x, p.y);
-      if (p.x < 0 || p.x > width || p.y < 0 || p.y > height) p.set(geo.rand(width), geo.rand(height));
-    }
-  });
-}
-
-function draw() {
-  const key = [params.count, params.speed, params.noiseScale, params.trail, params.stroke, geo.seed].join();
-  // frameCount is frame + 1 in every draw (p5 counts before it draws), so frame 0 is one step in.
-  const target = frameCount;
-  if (key !== built || target < stepped) {
-    startTrails();
-    built = key;
-    stepped = 0;
-  }
-  while (stepped < target) moveParticles(++stepped);
-}
-`,
-  },
-  {
-    id: 'orbits',
-    name: 'Orbits',
-    runtime: 'p5',
-    description: 'Rings of points turning at different speeds.',
-    code: `export const params = {
-  rings: { value: 14, min: 1, max: 30 },
-  spacing: { value: 34, min: 8, max: 80 },
-  speed: { value: 1, min: 0, max: 5, step: 0.05 },
-  dot: { value: 5, min: 1, max: 20, label: 'Dot size' },
-  fill: '#f5f5f5',
-};
-
-function setup() {
-  createCanvas(1080, 1080);
-}
-
-function draw() {
-  background(7);
-  translate(width / 2, height / 2);
-  noStroke();
-  for (let r = 1; r <= params.rings; r++) {
-    const n = r * 9;
-    const c = color(params.fill);
-    c.setAlpha(60 + (r / params.rings) * 195);
-    fill(c);
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * TWO_PI + frameCount * 0.004 * params.speed * (params.rings + 1 - r) * (r % 2 ? 1 : -1);
-      circle(cos(a) * r * params.spacing, sin(a) * r * params.spacing, params.dot + (r % 3));
-    }
-  }
-}
-`,
-  },
+const SKETCH_PRESETS: readonly Preset[] = [
   {
     id: 'falling-bodies',
     name: 'Falling bodies',
@@ -210,7 +152,7 @@ function draw() {
   length: { value: 22, min: 6, max: 40, label: 'Link length' },
   start: { value: 70, min: 0, max: 90, label: 'Start angle' },
   gravity: { value: 10, min: 0, max: 40, step: 0.5 },
-  width: { value: 3, min: 1, max: 12, label: 'Line width' },
+  width: { value: 3, min: 1, max: 12, label: 'Line width', more: true },
   color: '#f5f5f5',
 };
 
@@ -282,151 +224,6 @@ export function draw({ ctx, width, height, params: p, frame }) {
 `,
   },
   {
-    id: 'voronoi-drift',
-    name: 'Voronoi drift',
-    runtime: 'p5',
-    libraries: ['d3-delaunay'],
-    description: 'Drifting points and the Voronoi cells between them, with d3-delaunay.',
-    code: `export const params = {
-  points: { value: 260, min: 10, max: 2000, step: 10 },
-  speed: { value: 1, min: 0, max: 5, step: 0.05 },
-  drift: { value: 120, min: 0, max: 400 },
-  relax: { value: 1, min: 0, max: 5, label: 'Relax steps' },
-  weight: { value: 1.5, min: 0.5, max: 6, step: 0.5, label: 'Line weight' },
-  dots: true,
-  color: '#f5f5f5',
-};
-
-const MAX = 2000;
-let base = [];
-
-function setup() {
-  createCanvas(1080, 1080);
-  for (let i = 0; i < MAX; i++) base.push([random(width), random(height), random(1000)]);
-}
-
-function centroid(poly) {
-  let x = 0, y = 0;
-  for (let i = 0; i < poly.length - 1; i++) { x += poly[i][0]; y += poly[i][1]; }
-  return [x / (poly.length - 1), y / (poly.length - 1)];
-}
-
-function draw() {
-  const t = frameCount * 0.004 * params.speed;
-  // Each frame is computed from the frame number alone: no state carries over.
-  let pts = base.slice(0, params.points).map(([x, y, s]) => [
-    constrain(x + (noise(s, t) - 0.5) * params.drift * 2, 0, width),
-    constrain(y + (noise(s + 50, t) - 0.5) * params.drift * 2, 0, height),
-  ]);
-  for (let k = 0; k < params.relax; k++) {
-    const v = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);
-    pts = pts.map((p, i) => { const c = v.cellPolygon(i); return c ? centroid(c) : p; });
-  }
-  const voronoi = d3.Delaunay.from(pts).voronoi([0, 0, width, height]);
-
-  background(7);
-  noFill();
-  stroke(params.color);
-  strokeWeight(params.weight);
-  for (let i = 0; i < pts.length; i++) {
-    const cell = voronoi.cellPolygon(i);
-    if (!cell) continue;
-    beginShape();
-    for (const [x, y] of cell) vertex(x, y);
-    endShape(CLOSE);
-  }
-  if (params.dots) {
-    noStroke();
-    fill(params.color);
-    for (const [x, y] of pts) circle(x, y, params.weight * 3);
-  }
-}
-`,
-  },
-  {
-    id: 'colour-bands',
-    name: 'Colour bands',
-    runtime: 'canvas',
-    libraries: ['chroma'],
-    description: 'Waving bands blended through three colours, with chroma.js scales.',
-    code: `export const params = {
-  from: '#0b1d51',
-  mid: '#e0475b',
-  to: '#f7c873',
-  mode: { value: 'oklch', options: ['oklch', 'lab', 'lch', 'rgb'] },
-  bands: { value: 28, min: 2, max: 120 },
-  wave: { value: 50, min: 0, max: 200 },
-  speed: { value: 1, min: 0, max: 5, step: 0.05 },
-};
-
-let scale = null;
-let built = '';
-
-export function draw({ ctx, t, width, height, params: p }) {
-  const key = [p.from, p.mid, p.to, p.mode].join();
-  if (key !== built) {
-    scale = chroma.scale([p.from, p.mid, p.to]).mode(p.mode);
-    built = key;
-  }
-  const step = height / p.bands;
-  // Top band first; each one below covers the one above from its wavy edge down.
-  for (let i = 0; i < p.bands; i++) {
-    ctx.fillStyle = scale(p.bands === 1 ? 0 : i / (p.bands - 1)).hex();
-    ctx.beginPath();
-    ctx.moveTo(0, height);
-    for (let x = 0; x <= width; x += 12) {
-      const y = i * step + Math.sin(x * 0.006 + t * p.speed + i * 0.35) * p.wave * Math.sin(i * 0.2 + t * p.speed * 0.3);
-      ctx.lineTo(x, i === 0 ? 0 : y);
-    }
-    ctx.lineTo(width, height);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-`,
-  },
-  {
-    id: 'oklch-rings',
-    name: 'OKLCH rings',
-    runtime: 'canvas',
-    libraries: ['culori'],
-    description: 'Concentric rings blended between two colours in OKLCH, with Culori.',
-    code: `export const params = {
-  from: '#ff4d6d',
-  to: '#3a86ff',
-  space: { value: 'oklch', options: ['oklch', 'oklab', 'lab', 'rgb'] },
-  rings: { value: 14, min: 2, max: 160 },
-  wobble: { value: 90, min: 0, max: 300 },
-  speed: { value: 1, min: 0, max: 5, step: 0.05 },
-  background: '#070707',
-};
-
-let mix = null;
-let built = '';
-
-export function draw({ ctx, t, width, height, params: p }) {
-  const key = [p.from, p.to, p.space].join();
-  if (key !== built) {
-    mix = culori.interpolate([p.from, p.to], p.space);
-    built = key;
-  }
-  ctx.fillStyle = p.background;
-  ctx.fillRect(0, 0, width, height);
-  const max = Math.min(width, height) * 0.46;
-  // Outermost ring first, so each smaller one sits on top.
-  for (let i = 0; i < p.rings; i++) {
-    const f = p.rings === 1 ? 0 : i / (p.rings - 1);
-    const r = max * (1 - f * 0.97);
-    const a = t * p.speed + i * 0.22;
-    ctx.fillStyle = culori.formatHex(culori.clampChroma(mix(f), 'oklch'));
-    ctx.beginPath();
-    ctx.arc(width / 2 + Math.cos(a) * p.wobble * f, height / 2 + Math.sin(a) * p.wobble * f, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-`,
-  },
-  {
     id: 'pencil-study',
     name: 'Pencil study',
     runtime: 'p5',
@@ -436,7 +233,7 @@ export function draw({ ctx, t, width, height, params: p }) {
   shapes: { value: 12, min: 1, max: 60 },
   pencil: { value: '2B', options: ['2B', 'HB', '2H', 'cpencil', 'charcoal', 'pen', 'rotring', 'marker'] },
   hatch: { value: 7, min: 2, max: 40, label: 'Hatch spacing' },
-  angle: { value: 45, min: 0, max: 180, label: 'Hatch angle' },
+  angle: { value: 45, min: 0, max: 180, label: 'Hatch angle', more: true },
   wobble: { value: 1, min: 0, max: 6, step: 0.1 },
   ink: '#262626',
   paper: '#f2efe8',
@@ -577,42 +374,27 @@ export function draw({ app, PIXI, t, width, height, params }) {
 }
 `,
   },
-  {
-    id: 'canvas-waves',
-    name: 'Waves (canvas)',
-    runtime: 'canvas',
-    description: 'Plain Canvas 2D, no library: stacked sine waves.',
-    code: `// Plain Canvas 2D. draw() gets the context, time in seconds and your params.
-export const params = {
-  lines: { value: 40, min: 2, max: 160 },
-  amplitude: { value: 60, min: 0, max: 300 },
-  frequency: { value: 0.012, min: 0.001, max: 0.05, step: 0.001 },
-  color: '#f5f5f5',
-};
-
-export const size = [1080, 1080];
-
-export function draw({ ctx, t, width, height, params }) {
-  ctx.fillStyle = '#070707';
-  ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < params.lines; i++) {
-    const y0 = ((i + 0.5) / params.lines) * height;
-    ctx.globalAlpha = 0.25 + 0.75 * (i / params.lines);
-    ctx.beginPath();
-    for (let x = 0; x <= width; x += 6) {
-      const y = y0 + Math.sin(x * params.frequency + t * 1.5 + i * 0.35) * params.amplitude * Math.sin(i * 0.2 + t * 0.4);
-      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-}
-`,
-  },
-  ...GEO_PRESETS,
 ];
+
+const ORDER = Object.keys(META);
+/** The catalogue: every preset with its metadata, grouped by category in the picker's order. Flow lines is first (the starter). */
+export const PRESETS: readonly CatalogueEntry[] = [...SKETCH_PRESETS, ...GEO_PRESETS]
+  .map(p => {
+    const meta = META[p.id];
+    if (!meta) throw new Error(`No catalogue entry for preset ${p.id}`);
+    return { ...p, ...meta };
+  })
+  .sort((a, b) => CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category) || ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+
+/** The gallery: presets by look, each category in order, without the shelf. */
+export function galleryGroups(): { category: Category; items: CatalogueEntry[] }[] {
+  return CATEGORIES.map(category => ({ category, items: PRESETS.filter(p => p.category === category && !p.shelf) })).filter(g => g.items.length > 0);
+}
+
+/** The Library examples shelf: presets that show an add-on library more than a look. */
+export function libraryShelf(): CatalogueEntry[] {
+  return PRESETS.filter(p => p.shelf === 'library');
+}
 
 /**
  * Code pasted from the p5 editor or OpenProcessing. A sketch that exports draw({ ctx, ... }) is plain

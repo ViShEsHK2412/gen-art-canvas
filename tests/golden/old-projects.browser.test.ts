@@ -29,7 +29,13 @@ function single(p: Preset): { name: string; doc: DocumentState } {
 
 function stack(names: string[], edit: (layers: Layer[]) => Layer[] = l => l): Layer[] {
   const out: Layer[] = [];
-  for (const id of names) out.push(layerFromPreset(PRESETS.find(p => p.id === id)!, out, 4127 + out.length));
+  for (const id of names) {
+    // The stored fixtures are frozen: several of these presets left the catalogue in step 0.19, so the
+    // writer can no longer rebuild them. Write a new fixture by hand instead.
+    const preset = PRESETS.find(p => p.id === id);
+    if (!preset) throw new Error(`Fixture writer: preset ${id} is no longer in the catalogue (step 0.19). The stored fixtures are frozen.`);
+    out.push(layerFromPreset(preset, out, 4127 + out.length));
+  }
   return edit(out);
 }
 
