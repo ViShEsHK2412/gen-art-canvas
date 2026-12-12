@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { analyzeSketch, clampNumber, labelFromKey, mergeValues, type ParamSpec } from './params';
+import { DEFAULT_PALETTES } from './palettes';
 
 const specsOf = (code: string) => {
   const a = analyzeSketch(code);
@@ -94,5 +95,41 @@ describe('clampNumber', () => {
         return Number.isFinite(out) && out >= min && out <= min + span;
       }),
     );
+  });
+});
+
+describe('palette params', () => {
+  it('reads any bundled palette by id, and keeps it through mergeValues', () => {
+    fc.assert(
+      fc.property(fc.constantFrom(...DEFAULT_PALETTES), fc.constantFrom('palette', 'colours', 'ink_set'), (p, key) => {
+        const a = analyzeSketch(`export const params = { ${key}: { palette: ${JSON.stringify(p.id)} } };\nfunction draw() {}`);
+        expect(a.ok).toBe(true);
+        if (!a.ok) return;
+        expect(a.params).toEqual([{ kind: 'palette', key, label: labelFromKey(key), value: p }]);
+        expect(mergeValues(a.params, {})[key]).toEqual(p);
+      }),
+    );
+  });
+
+  it('a label is kept', () => {
+    const a = analyzeSketch(`export const params = { p: { palette: 'gac/bauhaus', label: 'Colours' } };`);
+    expect(a.ok && a.params[0]).toMatchObject({ kind: 'palette', label: 'Colours' });
+  });
+
+  it('an unknown id is an error at its position', () => {
+    const a = analyzeSketch(`// colours\nexport const params = {\n  palette: { palette: 'chromotome/nope' },\n};`);
+    expect(a.ok).toBe(false);
+    if (a.ok) return;
+    expect(a.problem.message).toContain('chromotome/nope');
+    expect(a.problem.line).toBe(3);
+  });
+
+  it('mergeValues keeps a valid saved palette, even one not bundled, and drops a broken one', () => {
+    const a = analyzeSketch(`export const params = { palette: { palette: 'chromotome/tundra3' } };`);
+    if (!a.ok) throw new Error('parse');
+    const saved = { ...DEFAULT_PALETTES[3]!, id: 'wada/12', name: 'Saved' };
+    expect(mergeValues(a.params, { palette: saved }).palette).toEqual(saved);
+    for (const broken of ['chromotome/tundra3', 4, { ...saved, ink: 'black' }, { ...saved, weights: [] }])
+      expect(mergeValues(a.params, { palette: broken as never }).palette).toEqual(a.params[0]!.value);
   });
 });

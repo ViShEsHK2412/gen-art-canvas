@@ -56,6 +56,7 @@ export const ICONS = {
   'delete': 'trash-2',
   'paste': 'clipboard-paste',
   // navigation
+  'chevron-left': 'chevron-left',
   'chevron-right': 'chevron-right',
   'chevron-down': 'chevron-down',
   'plus': 'plus',

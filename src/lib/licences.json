@@ -89,6 +89,13 @@
       "shipped": "bundle"
     },
     {
+      "package": "culori",
+      "name": "culori (palette generator)",
+      "url": "https://culorijs.org",
+      "shipped": "bundle",
+      "notice": "Compiled into the app for the palette picker's Generate tab; also shipped unmodified in public/vendor for sketches."
+    },
+    {
       "package": "p5",
       "name": "p5.js 2",
       "url": "https://p5js.org",

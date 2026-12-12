@@ -12,6 +12,7 @@ import { StatusBarPage } from './status-bar-pages';
 import { MenuPage, PopoverPage, TooltipPage } from './overlay-pages';
 import { HudPage } from './hud-page';
 import { ArtboardSettingsPage } from './artboard-settings-page';
+import { PaletteFieldPage } from './palette-field-page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
   'states/sketch-viewport': () => <SketchViewportStates />,
@@ -34,6 +35,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/menu': () => <MenuPage />,
   'states/hud': () => <HudPage />,
   'states/artboard-settings': () => <ArtboardSettingsPage />,
+  'states/palette-field': () => <PaletteFieldPage />,
   'states/popover': () => <PopoverPage />,
   'states/tooltip': () => <TooltipPage />,
 };

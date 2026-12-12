@@ -42,6 +42,7 @@ const INSET = 8;
 function formatValue(v: ParamValue): string {
   if (typeof v === 'number') return new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 }).format(v);
   if (typeof v === 'boolean') return v ? 'on' : 'off';
+  if (typeof v === 'object') return v.name;
   return String(v);
 }
 

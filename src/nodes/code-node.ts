@@ -44,6 +44,8 @@ function inputFromParam(p: ParamSpec): InputDef {
       return { key: p.key, type: 'color', value: p.value, label };
     case 'select':
       return { key: p.key, type: 'select', value: p.value, options: p.options, label };
+    case 'palette':
+      throw new CodeNodeError(`${p.key}: a code node takes colours, not a palette. Use a colour such as "#f5f5f5".`);
     default:
       return { key: p.key, type: 'text', value: p.value, label };
   }

@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
 import { keyAt, paramsAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
@@ -13,6 +13,9 @@ import { BLEND_MODES, type BlendMode, type Layer, type LayerGroup } from '@/lib/
 import type { ParamSpec, ParamValue } from '@/lib/params';
 import { detectLibraries, LIBRARIES, libraryBlocker, libraryById, type Library } from '@/lib/libraries';
 import type { P5Major } from '@/lib/presets';
+import { isPalette } from '@/lib/palettes';
+import { rolled, seedHistories, stepped } from '@/lib/seed-history';
+import { PaletteField } from './palette-field';
 import { isTransformKey, MASK_MODES, TRANSFORM_SPECS, transformAt, type LayerTransform, type MaskMode } from '@/lib/transform';
 
 /** Version labels for the p5 choice, injected at build time. */
@@ -40,7 +43,8 @@ export interface InspectorProps {
   onGroupSet?: (patch: Partial<Omit<LayerGroup, 'id'>>) => void;
   onUngroup?: () => void;
   onResetParams: () => void;
-  onNewSeed: () => void;
+  /** Sets the layer's seed to `seed`, or a new random one, as its own undo step; returns the seed. */
+  onNewSeed: (seed?: number) => number | void;
   onDelete: () => void;
   /** Shown when nothing is selected: the artboard's settings. */
   empty?: ReactNode;
@@ -117,10 +121,7 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </PropertyRow>
         )}
         <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
-          <div className="flex gap-1">
-            <NumberField id={`${id}-seed`} className="flex-1" label="Seed" letter="#" plain value={layer.seed} step={1} min={0} max={MAX_SEED} disabled={locked} onChange={v => onSet({ seed: v })} />
-            <IconButton size="sm" icon="seed" label="New seed" disabled={locked} onClick={onNewSeed} />
-          </div>
+          <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
         </PropertyRow>
       </Section>
       {group && (
@@ -162,6 +163,8 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </p>
         ) : (
           params.map(spec => {
+            if (spec.kind === 'palette')
+              return <ParamControl key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} onChange={v => onParam(spec.key, v)} lead={null} />;
             const track = tracks.find(t => t.param === spec.key && t.keys.length > 0);
             const state: DriverState = !track ? 'none' : keyAt(track, frame) ? 'key' : 'animated';
             const label =
@@ -311,7 +314,50 @@ function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: strin
           <TextField label={spec.label} hideLabel value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
+    case 'palette':
+      return (
+        <PropertyRow label={spec.label} lead={lead}>
+          <PaletteField label={spec.label} value={isPalette(value) ? value : spec.value} disabled={disabled} onChange={onChange} />
+        </PropertyRow>
+      );
   }
+}
+
+/**
+ * The seed: its number, the dice for a new one, and back and forward through the seeds the dice gave
+ * this session (20 per layer, not saved). Each roll or step is one undo entry, like typing a seed.
+ */
+function SeedDice({ id, layerId, seed, locked, onSet, onNewSeed }: { id: string; layerId: string; seed: number; locked: boolean; onSet: InspectorProps['onSet']; onNewSeed: InspectorProps['onNewSeed'] }) {
+  const history = useSyncExternalStore(seedHistories.subscribe, () => seedHistories.get(layerId));
+  // In step: the seed shown is where the history stands. A seed typed in since the last roll is not:
+  // then Previous goes back to the last rolled seed, and Next waits for a roll or a step.
+  const synced = !!history && history.seeds[history.at] === seed;
+  const go = (by: -1 | 1) => {
+    if (!history) return;
+    if (!synced) {
+      if (by === -1) onNewSeed(history.seeds[history.at]!);
+      return;
+    }
+    const next = stepped(history, by);
+    if (!next) return;
+    seedHistories.set(layerId, next);
+    onNewSeed(next.seeds[next.at]!);
+  };
+  const roll = () => {
+    const next = onNewSeed();
+    if (typeof next === 'number') seedHistories.set(layerId, rolled(history, seed, next));
+  };
+  const canBack = !!history && (!synced || history.at > 0);
+  const canForward = synced && history.at < history.seeds.length - 1;
+  return (
+    // The number keeps room for six digits; in a narrow inspector the buttons wrap below it.
+    <div className="flex flex-wrap gap-1">
+      <NumberField id={`${id}-seed`} className="min-w-22 flex-1" label="Seed" letter="#" plain value={seed} step={1} min={0} max={MAX_SEED} disabled={locked} onChange={v => onSet({ seed: v })} />
+      <IconButton size="sm" icon="chevron-left" label="Previous seed" disabled={locked || !canBack} onClick={() => go(-1)} />
+      <IconButton size="sm" icon="dices" label="Roll a new seed" disabled={locked} onClick={roll} />
+      <IconButton size="sm" icon="chevron-right" label="Next seed" disabled={locked || !canForward} onClick={() => go(1)} />
+    </div>
+  );
 }
 
 const names = (libs: readonly Library[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(libs.map(l => l.name));

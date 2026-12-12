@@ -236,7 +236,8 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
     }
     case 'toggleKey': {
       const layer = state.layers.find(l => l.id === action.id);
-      if (!layer || !(isTransformKey(action.key) || layer.params.some(p => p.key === action.key))) return state;
+      // A palette is a whole object, not a value between keys: it is never animated.
+      if (!layer || !(isTransformKey(action.key) || layer.params.some(p => p.key === action.key && p.kind !== 'palette'))) return state;
       const track = findTrack(state, action.id, action.key) ?? { layerId: action.id, param: action.key, keys: [] };
       const f = Math.round(action.frame);
       const at = track.keys.find(k => k.frame === f);
