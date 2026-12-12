@@ -380,35 +380,102 @@ export function draw({ ctx, t, width, height, params }) {
     id: 'geo-contours',
     name: 'Contour map',
     runtime: 'canvas',
-    description: 'Topographic lines of slowly moving noise (marching squares).',
+    description: 'Topographic bands from the palette, with heavier index lines (marching squares).',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
-  levels: { value: 16, min: 2, max: 60, step: 1 },
-  scale: { value: 0.003, min: 0.0005, max: 0.015, step: 0.0005, label: 'Noise scale' },
-  resolution: { value: 6, min: 2, max: 24, step: 1, label: 'Sampling', more: true },
-  speed: { value: 0.1, min: 0, max: 1, step: 0.01 },
-  weight: { value: 1, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
-  color: '#f5f5f5',
+  palette: { palette: 'wada/243' },
+  levels: { value: 14, min: 3, max: 40, step: 1 },
+  scale: { value: 1, min: 0.25, max: 4, step: 0.05, label: 'Scale' },
+  fill: { value: true, label: 'Fill bands' },
+  weight: { value: 2, min: 0.5, max: 8, step: 0.25, label: 'Line weight' },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
+  drift: { value: 0, min: 0, max: 1, step: 0.05, label: 'Drift', more: true },
 };
 
 export const size = [1080, 1080];
+/** With Drift on, the noise travels round a circle and is back where it started after 8 s. */
+export const loop = 8;
+
+let cache = { look: '' };
 
 export function draw({ ctx, t, width, height, params }) {
-  const s = params.scale;
-  const z = t * params.speed + params.variation * 3.1;
-  const field = (x, y) => geo.noise(x * s, y * s, z) + 0.5 * geo.noise(x * s * 2.1, y * s * 2.1, z + 9);
-  const levels = Array.from({ length: params.levels }, (_, i) => -1.2 + (2.4 * (i + 0.5)) / params.levels);
-  const lines = geo.contours(field, width, height, params.resolution, levels);
+  const { palette: pal, levels } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = Math.round(params.margin * Math.min(width, height));
+  const w = width - m * 2, h = height - m * 2;
+  const phase = ((t % loop) / loop) * geo.TAU;
+  const ox = params.drift * 1.5 * Math.cos(phase), oy = params.drift * 1.5 * Math.sin(phase);
+  const look = [params.drift > 0 ? phase : 0, levels, params.scale, params.fill, params.weight, params.margin, width, height, geo.seed, pal.id, pal.background, pal.ink, pal.accents.join()].join();
+  // A still map is not drawn again while playing: the canvas keeps its picture.
+  if (look === cache.look) return;
+  cache.look = look;
 
-  ctx.fillStyle = '#070707';
+  const s = 0.0026 / (params.scale * k);
+  const field = (x, y) => geo.noise(x * s + ox, y * s + oy) + 0.45 * geo.noise(x * s * 2.3 + oy, y * s * 2.3 - ox + 17);
+
+  // Sample once on a grid of small cells: the bands use the samples, and the levels span their range.
+  const cell = 2.5 * k;
+  const cols = Math.ceil(w / cell), rows = Math.ceil(h / cell);
+  const v = new Float32Array(cols * rows);
+  let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const f = field((i + 0.5) * cell, (j + 0.5) * cell);
+      v[j * cols + i] = f;
+      if (f < lo) lo = f;
+      if (f > hi) hi = f;
+    }
+  const band = f => Math.min(levels - 1, Math.max(0, Math.floor(((f - lo) / (hi - lo || 1)) * levels)));
+
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = params.weight;
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  geo.trace(ctx, lines);
-  ctx.stroke();
+  if (params.fill) {
+    // Each band's colour is a seeded pick from the palette, never the same as the band below it.
+    const colours = [pal.background, ...pal.accents];
+    const weights = [1, ...pal.weights];
+    const fills = geo.withSeed(geo.seed, () => {
+      const out = [];
+      for (let b = 0; b < levels; b++) {
+        let c = geo.pick(colours, weights);
+        for (let tries = 0; tries < 8 && c === out[b - 1]; tries++) c = geo.pick(colours, weights);
+        out.push(c);
+      }
+      return out;
+    });
+    // Runs of one band along each row become rectangles, one path per colour (shapes in the SVG too).
+    const paths = new Map();
+    for (let j = 0; j < rows; j++) {
+      let start = 0, cur = band(v[j * cols]);
+      for (let i = 1; i <= cols; i++) {
+        const b = i < cols ? band(v[j * cols + i]) : -1;
+        if (b === cur) continue;
+        const c = fills[cur];
+        if (!paths.has(c)) paths.set(c, new Path2D());
+        paths.get(c).rect(m + start * cell, m + j * cell, (i - start) * cell + 0.5, cell + 0.5);
+        start = i;
+        cur = b;
+      }
+    }
+    for (const [c, p] of paths) {
+      ctx.fillStyle = c;
+      ctx.fill(p);
+    }
+  }
+
+  // The lines at the same levels; every fifth one (an index contour) heavier.
+  const at = i => lo + ((hi - lo) * i) / levels;
+  const minor = [], index = [];
+  for (let i = 1; i < levels; i++) (i % 5 === 0 ? index : minor).push(at(i));
+  ctx.strokeStyle = pal.ink;
+  ctx.lineJoin = ctx.lineCap = 'round';
+  for (const [list, lw] of [[minor, params.weight * k], [index, params.weight * k * 1.8]]) {
+    if (!list.length) continue;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    // Traced inside the margin box and moved into place, so nothing needs clipping (SVG export too).
+    geo.trace(ctx, geo.contours(field, w, h, cell * 1.6, list).map(p => geo.translate(p, m, m)));
+    ctx.stroke();
+  }
 }
 `,
   },
