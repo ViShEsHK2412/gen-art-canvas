@@ -30,6 +30,15 @@ export function createGeo(seed = 1) {
     }
   }
 
+  /** One of items, chosen with rand; weights (default all 1) make some rarer, such as a palette's accent. */
+  function pick(items, weights) {
+    if (!items.length) return undefined;
+    const w = weights && weights.length === items.length ? weights : items.map(() => 1);
+    let r = rand(w.reduce((a, b) => a + b, 0));
+    for (let i = 0; i < items.length; i++) if ((r -= w[i]) < 0) return items[i];
+    return items[items.length - 1];
+  }
+
   // ---- measure ---------------------------------------------------------------------------------
   const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   function length(path, closed = false) {
@@ -666,7 +675,7 @@ export function createGeo(seed = 1) {
   return {
     // The layer's seed: a simulation rebuilt with withSeed(seed, ...) is the same however the frame was reached.
     seed,
-    TAU, rand, withSeed,
+    TAU, rand, withSeed, pick,
     dist, length, area, centroid, bounds,
     circle, polygon, rect, grid,
     map, translate, scale, rotate,

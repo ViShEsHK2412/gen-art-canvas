@@ -146,3 +146,40 @@ export async function repeatCheck(layer: Layer, frames: readonly number[] = [0, 
   }
   return rows;
 }
+
+/** Test-only: the picture's hash at each frame (ascending), stepping one worker there in batches. */
+export async function frameHashes(layer: Layer, frames: readonly number[]): Promise<number[]> {
+  const w = open(layer);
+  try {
+    const out: number[] = [];
+    let h = await w.start();
+    for (const f of frames) {
+      if (f > w.host.frame) h = await w.advance(f, Math.max(1, f - w.host.frame));
+      out.push(h);
+    }
+    return out;
+  } finally {
+    w.host.dispose();
+  }
+}
+
+/**
+ * Test-only: how long a redraw at frame 0 takes, in ms, after the first picture, with `values` (pick
+ * values that invalidate the sketch's caches, so it measures a full first frame). The median of 3.
+ */
+export async function redrawMs(layer: Layer, values: readonly ParamValues[]): Promise<number> {
+  const w = open(layer);
+  try {
+    await w.start();
+    const times: number[] = [];
+    for (const v of values) {
+      const t0 = performance.now();
+      await w.redraw(v);
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return times[Math.floor(times.length / 2)]!;
+  } finally {
+    w.host.dispose();
+  }
+}

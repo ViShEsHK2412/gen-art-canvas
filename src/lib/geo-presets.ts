@@ -50,51 +50,110 @@ export function draw({ ctx, t, width, height, params }) {
     id: 'geo-flow-lines',
     name: 'Flow lines',
     runtime: 'canvas',
-    description: 'Evenly spaced streamlines through a noise field.',
+    description: 'Evenly spaced streamlines through a noise field, coloured by direction; or particles drifting along it.',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
-  spacing: { value: 10, min: 4, max: 60, step: 0.5, label: 'Spacing' },
-  scale: { value: 0.0025, min: 0.0005, max: 0.01, step: 0.0005, label: 'Noise scale', more: true },
-  turn: { value: 2, min: 0, max: 8, step: 0.1 },
-  length: { value: 400, min: 10, max: 1500, label: 'Max length' },
-  reveal: { value: 0, min: 0, max: 20, step: 0.5, label: 'Draw-on (s)', more: true },
-  weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
-  color: '#f5f5f5',
+  palette: { palette: 'chromotome/rag-taj' },
+  chaos: { value: 0.3, min: 0, max: 1, step: 0.01, label: 'Calm ↔ Chaos' },
+  spacing: { value: 14, min: 5, max: 60, step: 0.5, label: 'Spacing' },
+  length: { value: 500, min: 20, max: 1500, label: 'Length' },
+  weight: { value: 2.5, min: 0.5, max: 8, step: 0.25, label: 'Line weight' },
+  style: { value: 'lines', options: ['lines', 'particles'] },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
+  drawOn: { value: 0, min: 0, max: 20, step: 0.5, label: 'Draw on (s)', more: true },
 };
 
 export const size = [1080, 1080];
 
-let cache = { key: '', lines: [], drawn: '' };
+let cache = { key: '', lines: [], longest: 1, drawn: '' };
+
+/** The palette colour for a direction: the accents share the half-turn by weight, so a rare one is a narrow band. */
+function colourFor(path, pal) {
+  const a = path[0], b = path[path.length - 1];
+  const u = ((Math.atan2(b[1] - a[1], b[0] - a[0]) / Math.PI) % 1 + 1) % 1;
+  const total = pal.weights.reduce((s, w) => s + w, 0);
+  let edge = 0;
+  for (let i = 0; i < pal.accents.length; i++) {
+    edge += pal.weights[i] / total;
+    if (u < edge) return pal.accents[i];
+  }
+  return pal.accents[pal.accents.length - 1];
+}
 
 export function draw({ ctx, t, width, height, params }) {
-  const { spacing, scale, turn, length, variation } = params;
-  const key = [spacing, scale, turn, length, variation, width, height].join();
+  const { palette: pal, chaos, style } = params;
+  const k = Math.min(width, height) / 1080; // sizes are set at 1080 and follow the canvas
+  const m = params.margin * Math.min(width, height);
+  const box = [m, m, width - m, height - m];
+  const spacing = params.spacing * k;
+  const key = [chaos, params.spacing, params.length, style, params.margin, width, height, geo.seed].join();
   if (key !== cache.key) {
-    const field = (x, y) => geo.noise(x * scale, y * scale, variation * 7.31) * turn * Math.PI;
-    const lines = geo.withSeed(variation, () =>
-      geo.flowLines(field, geo.poisson(width, height, spacing), { step: 2, steps: length / 2, gap: spacing, box: [0, 0, width, height] }),
-    );
-    cache = { key, lines, drawn: '' };
+    // Calm: broad, gentle turns. Chaos: tighter noise that turns further.
+    const scale = (0.0012 + chaos * 0.006) / k;
+    const turn = (0.4 + chaos * 3) * Math.PI;
+    const field = (x, y) => geo.noise(x * scale, y * scale) * turn;
+    const lines = geo.withSeed(geo.seed, () => {
+      if (style === 'particles') {
+        // Particles: seeded starts, each integrated once; frames show a moving slice of each path.
+        const starts = geo.poisson(width - m * 2, height - m * 2, spacing * 2.5).map(([x, y]) => [x + m, y + m]);
+        return geo.flowLines(field, starts, { step: 2 * k, steps: (params.length * k) / 2, gap: 0, box, both: false });
+      }
+      const all = geo.flowLines(field, geo.poisson(width, height, spacing), { step: 2 * k, steps: (params.length * k) / 2, gap: spacing, box });
+      // Stubs squeezed between longer lines read as noise: keep lines at least three spacings long.
+      return all.filter(l => l.length * 2 * k >= spacing * 3);
+    });
+    const longest = Math.max(1, ...lines.map(l => l.length));
+    cache = { key, lines, longest, drawn: '' };
   }
 
-  const shown = params.reveal > 0 ? Math.min(1, t / params.reveal) : 1;
-  // The canvas keeps its picture between frames: once the lines are fully drawn, an unchanged
-  // picture is not stroked again (about a thousand long lines, every frame, while playing).
-  const look = [shown, params.weight, params.color].join();
+  const weight = params.weight * k;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (style === 'particles') {
+    ctx.fillStyle = pal.background;
+    ctx.fillRect(0, 0, width, height);
+    cache.drawn = '';
+    // A quarter of each path, sliding along it and wrapping: stateless, so any frame can be drawn alone.
+    cache.lines.forEach((line, i) => {
+      const n = line.length;
+      if (n < 4) return;
+      const tail = Math.max(2, Math.floor(n / 4));
+      const head = Math.floor((t * 30 + i * 7.3) % n);
+      const part = head >= tail ? line.slice(head - tail, head + 1) : line.slice(0, head + 1);
+      if (part.length < 2) return;
+      ctx.strokeStyle = colourFor(line, pal);
+      ctx.lineWidth = weight;
+      ctx.beginPath();
+      geo.trace(ctx, part);
+      ctx.stroke();
+    });
+    return;
+  }
+
+  const shown = params.drawOn > 0 ? Math.min(1, t / params.drawOn) : 1;
+  // The canvas keeps its picture between frames: an unchanged picture is not stroked again (about a
+  // thousand long lines, every frame, while playing).
+  const look = [cache.key, shown, params.weight, pal.id, pal.background, pal.accents.join()].join();
   if (cache.drawn === look) return;
   cache.drawn = look;
-  ctx.fillStyle = '#070707';
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = params.weight;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
+  // Grouped by colour and weight, so there are a few strokes rather than one per line.
+  const groups = new Map();
   for (const line of cache.lines) {
-    const n = Math.max(2, Math.round(line.length * shown));
-    geo.trace(ctx, line.slice(0, n));
+    const heavy = line.length > cache.longest * 0.7; // the longest lines carry the accent weight
+    const id = colourFor(line, pal) + (heavy ? '|h' : '|n');
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(line);
   }
-  ctx.stroke();
+  for (const [id, lines] of groups) {
+    const [colour, w] = id.split('|');
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = w === 'h' ? weight * 1.8 : weight;
+    ctx.beginPath();
+    for (const line of lines) geo.trace(ctx, line.slice(0, Math.max(2, Math.round(line.length * shown))));
+    ctx.stroke();
+  }
 }
 `,
   },
