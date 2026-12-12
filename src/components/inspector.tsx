@@ -162,7 +162,8 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
             This sketch has no parameters. Add <code className="text-fg-secondary">export const params = {'{ size: 200 }'}</code> to its code to get a slider.
           </p>
         ) : (
-          params.map(spec => {
+          // Core settings first, then those the code marks more: true (a More fold comes in Phase 1).
+          [...params.filter(p => !p.more), ...params.filter(p => p.more)].map(spec => {
             if (spec.kind === 'palette')
               return <ParamControl key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} onChange={v => onParam(spec.key, v)} lead={null} />;
             const track = tracks.find(t => t.param === spec.key && t.keys.length > 0);

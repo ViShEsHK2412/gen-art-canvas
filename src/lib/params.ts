@@ -1,8 +1,12 @@
 import { parse, tokenizer, tokTypes, type Expression, type Node, type ObjectExpression, type Program, type Property } from 'acorn';
 import { defaultPalette, isPalette, type Palette } from './palettes';
 
-/** One control a sketch asks for through `export const params = { ... }`. */
-export type ParamSpec =
+/**
+ * One control a sketch asks for through `export const params = { ... }`. `more: true` marks a
+ * secondary setting: the inspector lists it after the core ones (a More fold arrives in Phase 1).
+ */
+export type ParamSpec = ParamKind & { more?: boolean };
+type ParamKind =
   | { kind: 'number'; key: string; label: string; value: number; min?: number; max?: number; step: number }
   | { kind: 'boolean'; key: string; label: string; value: boolean }
   | { kind: 'color'; key: string; label: string; value: string }
@@ -187,7 +191,9 @@ function readParams(obj: ObjectExpression): ParamSpec[] {
     const key = keyOf(prop);
     if (seen.has(key)) throw new ParamError(`params has ${key} twice. Keep one.`, prop);
     seen.add(key);
-    return specFor(key, prop.value as Expression);
+    const spec = specFor(key, prop.value as Expression);
+    const more = prop.value.type === 'ObjectExpression' && prop.value.properties.some(f => f.type === 'Property' && !f.computed && f.key.type === 'Identifier' && f.key.name === 'more' && f.value.type === 'Literal' && f.value.value === true);
+    return more ? { ...spec, more: true } : spec;
   });
 }
 

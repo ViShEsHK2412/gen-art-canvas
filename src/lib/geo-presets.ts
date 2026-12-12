@@ -50,22 +50,22 @@ export function draw({ ctx, t, width, height, params }) {
     id: 'geo-flow-lines',
     name: 'Flow lines',
     runtime: 'canvas',
-    description: 'Evenly spaced streamlines through a noise field, drawn on over time.',
+    description: 'Evenly spaced streamlines through a noise field.',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
   spacing: { value: 10, min: 4, max: 60, step: 0.5, label: 'Spacing' },
-  scale: { value: 0.0025, min: 0.0005, max: 0.01, step: 0.0005, label: 'Noise scale' },
+  scale: { value: 0.0025, min: 0.0005, max: 0.01, step: 0.0005, label: 'Noise scale', more: true },
   turn: { value: 2, min: 0, max: 8, step: 0.1 },
   length: { value: 400, min: 10, max: 1500, label: 'Max length' },
-  reveal: { value: 4, min: 0, max: 20, step: 0.5, label: 'Draw-on (s)' },
+  reveal: { value: 0, min: 0, max: 20, step: 0.5, label: 'Draw-on (s)', more: true },
   weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
+  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
   color: '#f5f5f5',
 };
 
 export const size = [1080, 1080];
 
-let cache = { key: '', lines: [] };
+let cache = { key: '', lines: [], drawn: '' };
 
 export function draw({ ctx, t, width, height, params }) {
   const { spacing, scale, turn, length, variation } = params;
@@ -75,12 +75,17 @@ export function draw({ ctx, t, width, height, params }) {
     const lines = geo.withSeed(variation, () =>
       geo.flowLines(field, geo.poisson(width, height, spacing), { step: 2, steps: length / 2, gap: spacing, box: [0, 0, width, height] }),
     );
-    cache = { key, lines };
+    cache = { key, lines, drawn: '' };
   }
 
+  const shown = params.reveal > 0 ? Math.min(1, t / params.reveal) : 1;
+  // The canvas keeps its picture between frames: once the lines are fully drawn, an unchanged
+  // picture is not stroked again (about a thousand long lines, every frame, while playing).
+  const look = [shown, params.weight, params.color].join();
+  if (cache.drawn === look) return;
+  cache.drawn = look;
   ctx.fillStyle = '#070707';
   ctx.fillRect(0, 0, width, height);
-  const shown = params.reveal > 0 ? Math.min(1, t / params.reveal) : 1;
   ctx.strokeStyle = params.color;
   ctx.lineWidth = params.weight;
   ctx.lineCap = 'round';
@@ -103,13 +108,13 @@ export function draw({ ctx, t, width, height, params }) {
 export const params = {
   points: { value: 220, min: 3, max: 3000, step: 1 },
   relax: { value: 2, min: 0, max: 10, step: 1, label: 'Relax steps' },
-  drift: { value: 40, min: 0, max: 200 },
-  speed: { value: 0.2, min: 0, max: 2, step: 0.05 },
+  drift: { value: 40, min: 0, max: 200, more: true },
+  speed: { value: 0.2, min: 0, max: 2, step: 0.05, more: true },
   inset: { value: 6, min: 0, max: 40, step: 0.5 },
-  rounding: { value: 2, min: 0, max: 4, step: 1 },
+  rounding: { value: 2, min: 0, max: 4, step: 1, more: true },
   filled: false,
   weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
+  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
   color: '#f5f5f5',
 };
 
@@ -163,13 +168,13 @@ export function draw({ ctx, t, width, height, params }) {
     code: `// geo.union and geo.offset use Clipper (on in this layer's Libraries).
 export const params = {
   blobs: { value: 14, min: 1, max: 80, step: 1 },
-  size: { value: 140, min: 20, max: 400, label: 'Blob size' },
+  size: { value: 140, min: 20, max: 400, label: 'Blob size', more: true },
   rings: { value: 10, min: 1, max: 40, step: 1 },
   spacing: { value: 10, min: 2, max: 40, step: 0.5, label: 'Spacing' },
   dash: { value: 12, min: 0, max: 60, step: 1 }, // 0: solid
-  speed: { value: 30, min: 0, max: 200, label: 'Dash speed' },
-  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
+  speed: { value: 30, min: 0, max: 200, label: 'Dash speed', more: true },
+  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight', more: true },
+  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
   color: '#f5f5f5',
 };
 
@@ -218,8 +223,8 @@ export const params = {
   depth: { value: 4, min: 1, max: 6, step: 1 },
   angle: { value: 22, min: 5, max: 90, step: 0.5, label: 'Angle' },
   sway: { value: 4, min: 0, max: 30, step: 0.5 },
-  speed: { value: 1, min: 0, max: 4, step: 0.05 },
-  weight: { value: 1, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
+  speed: { value: 1, min: 0, max: 4, step: 0.05, more: true },
+  weight: { value: 1, min: 0.25, max: 6, step: 0.25, label: 'Line weight', more: true },
   color: '#f5f5f5',
 };
 
@@ -265,14 +270,14 @@ export function draw({ ctx, t, width, height, params }) {
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
   depth: { value: 6, min: 1, max: 12, step: 1 },
-  smallest: { value: 40, min: 8, max: 300, label: 'Min size' },
+  smallest: { value: 40, min: 8, max: 300, label: 'Min size', more: true },
   split: { value: 0.8, min: 0, max: 1, step: 0.05, label: 'Split' },
-  jitter: { value: 0.5, min: 0, max: 1, step: 0.05 },
+  jitter: { value: 0.5, min: 0, max: 1, step: 0.05, more: true },
   gutter: { value: 10, min: 0, max: 60, step: 0.5 },
-  hatch: { value: 8, min: 2, max: 40, step: 0.5 },
-  speed: { value: 0.3, min: 0, max: 3, step: 0.05 },
+  hatch: { value: 8, min: 2, max: 40, step: 0.5, more: true },
+  speed: { value: 0.3, min: 0, max: 3, step: 0.05, more: true },
   weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
+  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
   color: '#f5f5f5',
 };
 
@@ -321,10 +326,10 @@ export function draw({ ctx, t, width, height, params }) {
 export const params = {
   levels: { value: 16, min: 2, max: 60, step: 1 },
   scale: { value: 0.003, min: 0.0005, max: 0.015, step: 0.0005, label: 'Noise scale' },
-  resolution: { value: 6, min: 2, max: 24, step: 1, label: 'Sampling' },
+  resolution: { value: 6, min: 2, max: 24, step: 1, label: 'Sampling', more: true },
   speed: { value: 0.1, min: 0, max: 1, step: 0.01 },
   weight: { value: 1, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
+  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
   color: '#f5f5f5',
 };
 
@@ -349,100 +354,6 @@ export function draw({ ctx, t, width, height, params }) {
 `,
   },
   {
-    id: 'geo-dashed-rings',
-    name: 'Dashed rings',
-    runtime: 'canvas',
-    description: 'Concentric rings bent by noise, dashed, turning in opposite directions.',
-    code: `// geo is the geometry toolkit, a global in every sketch.
-export const params = {
-  rings: { value: 24, min: 1, max: 120, step: 1 },
-  wobble: { value: 30, min: 0, max: 200 },
-  frequency: { value: 1.5, min: 0.1, max: 6, step: 0.1 },
-  dash: { value: 14, min: 1, max: 100, step: 0.5 },
-  gap: { value: 8, min: 1, max: 100, step: 0.5 },
-  speed: { value: 0.5, min: 0, max: 3, step: 0.05 },
-  weight: { value: 2, min: 0.25, max: 8, step: 0.25, label: 'Line weight' },
-  color: '#f5f5f5',
-};
-
-export const size = [1080, 1080];
-
-export function draw({ ctx, t, width, height, params }) {
-  const cx = width / 2, cy = height / 2;
-  const R = Math.min(width, height) * 0.45;
-  ctx.fillStyle = '#070707';
-  ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = params.weight;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  for (let i = 0; i < params.rings; i++) {
-    const r = ((i + 1) / params.rings) * R;
-    const n = Math.min(720, Math.max(32, Math.round(r * 0.6)));
-    const ring = geo.circle(0, 0, 1, n).map(([x, y]) => {
-      const k = r + geo.noise(x * params.frequency, y * params.frequency, i * 0.3 + t * params.speed * 0.3) * params.wobble;
-      return [cx + x * k, cy + y * k];
-    });
-    const turned = geo.rotate(ring, t * params.speed * 0.2 * (i % 2 ? 1 : -1), [cx, cy]);
-    geo.trace(ctx, geo.dash(turned, params.dash, params.gap, true));
-  }
-  ctx.stroke();
-}
-`,
-  },
-  {
-    id: 'geo-sketchy',
-    name: 'Sketchy shapes',
-    runtime: 'canvas',
-    description: 'Hand-drawn polygons and hatching that redraw themselves a few times a second.',
-    code: `// geo is the geometry toolkit, a global in every sketch.
-export const params = {
-  columns: { value: 3, min: 1, max: 12, step: 1 },
-  roughness: { value: 2, min: 0, max: 12, step: 0.25 },
-  passes: { value: 2, min: 1, max: 4, step: 1, label: 'Strokes' },
-  boil: { value: 8, min: 0, max: 24, step: 1 }, // redraws a second
-  hatch: { value: 12, min: 0, max: 40, step: 1 }, // spacing, 0: off
-  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
-  color: '#f5f5f5',
-};
-
-export const size = [1080, 1080];
-
-export function draw({ ctx, t, width, height, params }) {
-  const n = params.columns;
-  const cell = Math.min(width, height) / n;
-  // The shapes depend on the variation; the wobble on the redraw count, so it "boils".
-  const shapes = geo.withSeed(params.variation, () =>
-    geo.grid(n, n, cell * n, cell * n).map(c => {
-      const sides = Math.floor(geo.rand(3, 9));
-      return sides === 8 ? geo.circle(c.center[0], c.center[1], cell * 0.34, 48) : geo.polygon(c.center[0], c.center[1], cell * 0.36, sides, geo.rand(geo.TAU));
-    }),
-  );
-  const tick = params.boil > 0 ? Math.floor(t * params.boil) : 0;
-  const strokes = geo.withSeed(params.variation * 7919 + tick, () => {
-    const out = [];
-    for (const s of shapes) {
-      out.push(...geo.rough(s, { roughness: params.roughness, passes: params.passes, closed: true }));
-      if (params.hatch > 0) for (const h of geo.hatch(s, params.hatch, -0.7)) out.push(...geo.rough(h, { roughness: params.roughness * 0.6, passes: 1 }));
-    }
-    return out;
-  });
-
-  ctx.fillStyle = '#070707';
-  ctx.fillRect(0, 0, width, height);
-  ctx.translate((width - cell * n) / 2, (height - cell * n) / 2);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = params.weight;
-  ctx.lineCap = ctx.lineJoin = 'round';
-  ctx.beginPath();
-  geo.trace(ctx, strokes);
-  ctx.stroke();
-  ctx.resetTransform();
-}
-`,
-  },
-  {
     id: 'geo-boids',
     name: 'Boids',
     runtime: 'canvas',
@@ -450,13 +361,13 @@ export function draw({ ctx, t, width, height, params }) {
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
   count: { value: 500, min: 10, max: 4000, step: 10 },
-  speed: { value: 3, min: 0.5, max: 10, step: 0.1 },
-  vision: { value: 40, min: 10, max: 150 },
+  speed: { value: 3, min: 0.5, max: 10, step: 0.1, more: true },
+  vision: { value: 40, min: 10, max: 150, more: true },
   separation: { value: 1.5, min: 0, max: 4, step: 0.1 },
   alignment: { value: 1, min: 0, max: 4, step: 0.1 },
   cohesion: { value: 1, min: 0, max: 4, step: 0.1 },
-  tail: { value: 10, min: 2, max: 40, label: 'Tail length' },
-  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
+  tail: { value: 10, min: 2, max: 40, label: 'Tail length', more: true },
+  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight', more: true },
   color: '#f5f5f5',
 };
 
