@@ -323,55 +323,107 @@ export function draw({ ctx, t, width, height, params }) {
   },
   {
     id: 'geo-subdivision',
-    name: 'Subdivided grid',
+    name: 'Recursive grid',
     runtime: 'canvas',
-    description: 'A rectangle split again and again, each part outlined, filled or hatched.',
+    description: 'A square split again and again with weighted ratios, in Mondrian or Bauhaus style.',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
-  depth: { value: 6, min: 1, max: 12, step: 1 },
-  smallest: { value: 40, min: 8, max: 300, label: 'Min size', more: true },
-  split: { value: 0.8, min: 0, max: 1, step: 0.05, label: 'Split' },
-  jitter: { value: 0.5, min: 0, max: 1, step: 0.05, more: true },
-  gutter: { value: 10, min: 0, max: 60, step: 0.5 },
-  hatch: { value: 8, min: 2, max: 40, step: 0.5, more: true },
-  speed: { value: 0.3, min: 0, max: 3, step: 0.05, more: true },
-  weight: { value: 1.25, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
-  color: '#f5f5f5',
+  palette: { palette: 'gac/bauhaus' },
+  depth: { value: 6, min: 1, max: 10, step: 1 },
+  bias: { value: 0.5, min: 0, max: 1, step: 0.05, label: 'Split bias' },
+  gutter: { value: 12, min: 0, max: 40, step: 0.5 },
+  style: { value: 'mondrian', options: ['mondrian', 'bauhaus'] },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
 export const size = [1080, 1080];
 
-let cache = { key: '', cells: [] };
+let cache = { look: '' };
 
-export function draw({ ctx, t, width, height, params }) {
-  const m = 40;
-  const key = [params.depth, params.smallest, params.split, params.jitter, params.variation, width, height].join();
-  if (key !== cache.key) {
-    const cells = geo.withSeed(params.variation, () =>
-      geo.subdivide(m, m, width - m * 2, height - m * 2, { depth: params.depth, min: params.smallest, chance: params.split, jitter: params.jitter }).map(c => ({ ...c, look: Math.floor(geo.rand(4)) })),
-    );
-    cache = { key, cells };
+/** Splits a cell again and again: even halves at bias 0, thirds and quarters more often as it rises. */
+function split(x, y, w, h, d, o, out) {
+  const ratios = [0.5, 1 / 3, 2 / 3, 0.25, 0.75];
+  const weights = [1, o.bias * 1.5, o.bias * 1.5, o.bias, o.bias];
+  if (d >= o.depth || (w < o.min * 2 && h < o.min * 2) || (d > 1 && geo.rand() < d / (o.depth * 2.5))) {
+    out.push({ x, y, w, h, d });
+    return;
   }
+  const r = geo.pick(ratios, weights);
+  // Mostly across the longer side, so cells stay readable.
+  const across = w > h ? geo.rand() < 0.8 : geo.rand() < 0.2;
+  if (across && w >= o.min * 2) {
+    const a = Math.max(o.min, Math.min(w - o.min, w * r));
+    split(x, y, a, h, d + 1, o, out);
+    split(x + a, y, w - a, h, d + 1, o, out);
+  } else if (h >= o.min * 2) {
+    const a = Math.max(o.min, Math.min(h - o.min, h * r));
+    split(x, y, w, a, d + 1, o, out);
+    split(x, y + a, w, h - a, d + 1, o, out);
+  } else out.push({ x, y, w, h, d });
+}
 
-  ctx.fillStyle = '#070707';
+export function draw({ ctx, width, height, params }) {
+  const { palette: pal, style } = params;
+  const look = [params.depth, params.bias, params.gutter, style, params.margin, width, height, geo.seed, pal.id, pal.background, pal.ink, pal.accents.join()].join();
+  // A still picture is not drawn again while playing: the canvas keeps it.
+  if (look === cache.look) return;
+  cache.look = look;
+
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  const g = params.gutter * k;
+  // One accent is always rare: the last one gets a third of its weight.
+  const last = pal.accents.length - 1;
+  const accentWeights = pal.weights.map((w, i) => (i === last && last > 0 ? w * 0.35 : w));
+
+  const { cells, fills, motifs } = geo.withSeed(geo.seed, () => {
+    const cells = [];
+    split(m, m, width - m * 2, height - m * 2, 0, { depth: params.depth, bias: params.bias, min: 36 * k }, cells);
+    const fills = cells.map(() =>
+      style === 'mondrian'
+        ? geo.rand() < 0.28 ? geo.pick(pal.accents, accentWeights) : pal.background
+        : geo.pick([pal.background, ...pal.accents, pal.ink], [1.2, ...accentWeights, 0.5]),
+    );
+    const motifs = cells.map(() => (style === 'bauhaus' ? geo.pick(['none', 'circle', 'half', 'quarter'], [2, 1, 1, 1]) : 'none'));
+    return { cells, fills, motifs: motifs.map(kind => ({ kind, turn: Math.floor(geo.rand(4)) })) };
+  });
+
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = ctx.fillStyle = params.color;
-  ctx.lineWidth = params.weight;
-  const g = params.gutter / 2;
-  cache.cells.forEach((c, i) => {
-    if (c.w <= params.gutter || c.h <= params.gutter) return;
-    const box = geo.rect(c.x + g, c.y + g, c.w - g * 2, c.h - g * 2);
+  if (style === 'mondrian') {
+    // The gutters are the black lines: ink under the whole grid, cells inset by half a gutter.
+    ctx.fillStyle = pal.ink;
+    ctx.fillRect(m, m, width - m * 2, height - m * 2);
+  }
+  const contrast = c => {
+    const options = [pal.background, ...pal.accents, pal.ink].filter(x => x !== c);
+    return options[options.length > 1 ? 1 : 0];
+  };
+  cells.forEach((c, i) => {
+    const x = c.x + g / 2, y = c.y + g / 2, w = c.w - g, h = c.h - g;
+    if (w <= 0 || h <= 0) return;
+    ctx.fillStyle = fills[i];
+    ctx.fillRect(x, y, w, h);
+    const { kind, turn } = motifs[i];
+    if (kind === 'none') return;
+    // Bauhaus motifs: a circle, a half circle on one edge, or a quarter circle in one corner.
+    const r = Math.min(w, h) / 2;
+    ctx.fillStyle = contrast(fills[i]);
     ctx.beginPath();
-    geo.trace(ctx, box, true);
-    if (c.look === 2) return ctx.fill();
-    ctx.stroke();
-    if (c.look === 0) return;
-    const turn = t * params.speed * (i % 2 ? 1 : -1);
-    ctx.beginPath();
-    geo.trace(ctx, geo.hatch(box, params.hatch, Math.PI / 4 + turn));
-    if (c.look === 3) geo.trace(ctx, geo.hatch(box, params.hatch, -Math.PI / 4 + turn));
-    ctx.stroke();
+    if (kind === 'circle') ctx.arc(x + w / 2, y + h / 2, r * 0.8, 0, geo.TAU);
+    else if (kind === 'half') {
+      const a = (turn * Math.PI) / 2;
+      const cx = x + w / 2 + Math.cos(a) * (w / 2), cy = y + h / 2 + Math.sin(a) * (h / 2);
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, a + Math.PI / 2, a + Math.PI * 1.5);
+    } else {
+      const cx = turn & 1 ? x + w : x, cy = turn & 2 ? y + h : y;
+      const start = [0, Math.PI / 2, -Math.PI / 2, Math.PI][turn];
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, Math.min(w, h), start, start + Math.PI / 2);
+    }
+    ctx.closePath();
+    ctx.fill();
   });
 }
 `,
