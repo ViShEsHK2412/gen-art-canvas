@@ -85,7 +85,12 @@ export function LiveInspector({ initial, canMask = true, group }: { initial: Lay
       onGroupSet={patch => setG(x => (x ? { ...x, ...patch } : x))}
       onUngroup={() => setG(undefined)}
       onResetParams={() => l && d({ type: 'resetParams', id: l.id })}
-      onNewSeed={() => l && d({ type: 'set', id: l.id, patch: { seed: 98765 } })}
+      onNewSeed={(given?: number) => {
+        if (!l) return;
+        const seed = given ?? 1000 + Math.floor(Math.random() * 9000);
+        d({ type: 'seeds', seeds: { [l.id]: seed } });
+        return seed;
+      }}
       onDelete={() => setL(null)}
     />
   );

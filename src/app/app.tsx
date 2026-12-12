@@ -521,7 +521,13 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             onGroupSet={patch => selected?.group && onGroupSet(selected.group, patch)}
             onUngroup={() => selected?.group && onUngroup(selected.group)}
             onResetParams={() => selected && dispatch({ type: 'resetParams', id: selected.id })}
-            onNewSeed={() => selected && dispatch({ type: 'set', id: selected.id, patch: { seed: randomSeed() } })}
+            onNewSeed={(given?: number) => {
+              if (!selected) return;
+              const seed = given ?? randomSeed();
+              // Its own undo step: two quick rolls are two steps, unlike typing a seed.
+              dispatch({ type: 'seeds', seeds: { [selected.id]: seed } });
+              return seed;
+            }}
             onDelete={() => selected && askDelete(selected.id)}
             nodes={nodeLayer && graph ? <NodeProperties graph={graph} nodeId={selectedNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} onEditCode={() => setBottomTab('code')} /> : undefined}
           />

@@ -71,6 +71,8 @@
   transition-duration: var(--duration-micro), var(--duration-micro), var(--duration-micro), var(--duration-press);
   transition-timing-function: var(--ease-hover), var(--ease-hover), var(--ease-hover), var(--ease-out);
 }
+/* A label longer than the button truncates instead of spilling out (a palette name, a project name). */
+.button__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .button[data-size="sm"] { --_h: var(--size-control-sm); padding: 0 var(--space-4); font-size: var(--font-size-caption); gap: var(--space-2); }
 .button[data-size="lg"] { --_h: var(--size-control-lg); padding: 0 var(--space-6); }
 .button:has(> .icon:first-child):not([data-icon-only]) { padding-inline-start: calc(var(--space-5) - var(--space-1)); }
@@ -1231,3 +1233,46 @@ html[data-resizing] * { user-select: none; }
 /* Layer groups: the fold chevron turns when the group is open. */
 .layer-group__fold { display: grid; color: var(--color-icon-muted); transition: rotate var(--duration-micro) var(--ease-out); }
 .layer-group__fold[data-open] { rotate: 90deg; }
+
+/* =========================================================================
+   Palette field and picker (src/components/palette-field.tsx)
+   ========================================================================= */
+.palette-strip {
+  display: flex;
+  flex: none;
+  width: 56px;
+  height: 14px;
+  outline: var(--border-width-hairline) solid var(--color-overlay-image-outline);
+  outline-offset: -1px;
+}
+.palette-strip > span { flex-basis: 0; min-width: 2px; }
+.palette-strip--large { width: 100%; height: var(--size-control-md); }
+.palette-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); width: min(320px, calc(100vw - var(--space-8) * 2)); }
+/* Five library tabs in one row: tighter than panel tabs, and scrolling rather than spilling on a narrow screen. */
+.palette-picker .tabs { overflow-x: auto; scrollbar-width: none; }
+.palette-picker .tab { padding-inline: var(--space-3); flex: none; }
+.palette-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--size-control-md);
+  padding-inline: var(--space-3) var(--space-2);
+  color: var(--color-fg-secondary);
+  font-size: var(--font-size-ui);
+  cursor: default;
+  user-select: none;
+}
+@media (hover: hover) {
+  .palette-row:hover { background: var(--color-control-hover); color: var(--color-fg-primary); }
+}
+.palette-row[aria-selected="true"] { background: var(--color-control-selected); color: var(--color-fg-primary); }
+.palette-row[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--border-width-thick);
+  background: var(--color-line-selected);
+}
+.palette-row:focus-visible { outline-offset: -2px; }
+.palette-row__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

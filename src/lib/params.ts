@@ -1,4 +1,5 @@
 import { parse, tokenizer, tokTypes, type Expression, type Node, type ObjectExpression, type Program, type Property } from 'acorn';
+import { defaultPalette, isPalette, type Palette } from './palettes';
 
 /** One control a sketch asks for through `export const params = { ... }`. */
 export type ParamSpec =
@@ -6,9 +7,11 @@ export type ParamSpec =
   | { kind: 'boolean'; key: string; label: string; value: boolean }
   | { kind: 'color'; key: string; label: string; value: string }
   | { kind: 'select'; key: string; label: string; value: string; options: string[] }
-  | { kind: 'text'; key: string; label: string; value: string };
+  | { kind: 'text'; key: string; label: string; value: string }
+  // Declared as palette: { palette: 'chromotome/tundra3' }; the sketch reads the whole palette.
+  | { kind: 'palette'; key: string; label: string; value: Palette };
 
-export type ParamValue = number | boolean | string;
+export type ParamValue = number | boolean | string | Palette;
 export type ParamValues = Record<string, ParamValue>;
 
 export interface CodeProblem {
@@ -79,7 +82,7 @@ class ParamError extends Error {
   }
 }
 
-function literal(node: Expression): ParamValue | undefined {
+function literal(node: Expression): number | boolean | string | undefined {
   if (node.type === 'Literal' && (typeof node.value === 'number' || typeof node.value === 'string' || typeof node.value === 'boolean')) return node.value;
   if (node.type === 'UnaryExpression' && node.operator === '-' && node.argument.type === 'Literal' && typeof node.argument.value === 'number') return -node.argument.value;
   if (node.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0]?.value.cooked ?? '';
@@ -100,7 +103,7 @@ function specFor(key: string, node: Expression): ParamSpec {
   if (typeof plain === 'string') return HEX.test(plain) ? { kind: 'color', key, label, value: plain } : { kind: 'text', key, label, value: plain };
   if (node.type !== 'ObjectExpression') throw new ParamError(`Write ${key} as a plain value (500, true, "#ff4400") or as { value, min, max, step }.`, node);
 
-  const o: Record<string, ParamValue | string[]> = {};
+  const o: Record<string, number | boolean | string | string[]> = {};
   for (const prop of node.properties) {
     if (prop.type !== 'Property') throw new ParamError(`${key} cannot use spread (...). List its fields one by one.`, prop);
     const k = keyOf(prop);
@@ -118,6 +121,12 @@ function specFor(key: string, node: Expression): ParamSpec {
     o[k] = v;
   }
   const custom = typeof o.label === 'string' && o.label.trim() ? o.label.trim() : label;
+  if ('palette' in o) {
+    const id = o.palette;
+    const found = typeof id === 'string' ? defaultPalette(id) : undefined;
+    if (!found) throw new ParamError(`${key}: there is no bundled palette ${JSON.stringify(id)}. Use an id such as "chromotome/tundra3", or pick one in the inspector.`, node);
+    return { kind: 'palette', key, label: custom, value: found };
+  }
   const value = o.value;
   if (Array.isArray(o.options)) {
     if (o.options.length === 0) throw new ParamError(`${key}.options is empty. Give it at least one choice.`, node);
@@ -192,6 +201,7 @@ export function mergeValues(specs: ParamSpec[], previous: ParamValues): ParamVal
     else if (s.kind === 'color' && typeof old === 'string' && HEX.test(old)) out[s.key] = old;
     else if (s.kind === 'select' && typeof old === 'string' && s.options.includes(old)) out[s.key] = old;
     else if (s.kind === 'text' && typeof old === 'string') out[s.key] = old;
+    else if (s.kind === 'palette' && isPalette(old)) out[s.key] = old;
     else out[s.key] = s.value;
   }
   return out;

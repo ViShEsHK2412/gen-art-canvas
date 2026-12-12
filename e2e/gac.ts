@@ -14,6 +14,7 @@ export interface Gac {
     getState(): { layers: GacLayer[]; selectedId: string | null };
     dispatch(action: { type: string; [k: string]: unknown }): void;
     getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
+    undo(): void;
   };
   transport: { play(): void; pause(): void; seek(frame: number): void; getState(): { playing: boolean; frame: number; fps: number } };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };
