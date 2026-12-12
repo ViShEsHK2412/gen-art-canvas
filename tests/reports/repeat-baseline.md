@@ -17,8 +17,8 @@ Written by `src/features/sketch-host/repeat.slow.browser.test.ts` (seed 4127, fr
 | Noise grid | `noise-grid` | pass | pass | pass |
 | Offset rings | `geo-offset-rings` | pass | pass | pass |
 | Pencil study | `pencil-study` | pass | pass | pass |
+| Recursive grid | `geo-subdivision` | pass | pass | pass |
 | Stipple | `geo-stipple` | pass | pass | pass |
-| Subdivided grid | `geo-subdivision` | pass | pass | pass |
 | Swarm (Pixi) | `pixi-swarm` | pass | pass | pass |
 | Swinging chains | `swinging-chains` | pass | pass | pass |
-| Voronoi cells | `geo-voronoi-cells` | pass | pass | pass |
+| Voronoi stained glass | `geo-voronoi-cells` | pass | pass | pass |
