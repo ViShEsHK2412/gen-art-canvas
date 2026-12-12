@@ -1,6 +1,6 @@
 import 'pixi.js/advanced-blend-modes';
 import { AlphaFilter, Application, Container, Graphics, ImageSource, Matrix, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { PortalContainerContext } from '@/design-system/components/portal-container';
@@ -14,6 +14,7 @@ import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState 
 import { typing, useCanvasKeys } from './use-canvas-keys';
 import { requestPresent, type PresentMode } from './present';
 import { PresentTransport } from './present-transport';
+import { createSnapshotRing, SNAPSHOT_MAX, snapshotFit, snapshotLabel, type Snapshot, type SnapshotLayer } from './snapshots';
 import { animateCamera, useCameraInput } from './use-camera-input';
 import { debounced, readView, writeView } from './view-store';
 import { GROUND_TOKEN, ViewMenu, viewOptions, type ViewOptions } from './view-menu';
@@ -66,6 +67,12 @@ export interface SketchViewportProps {
   presentRef?: { current: (() => void) | null };
   /** State pages: show Present inside the page, pinned idle or with the pointer just moved. */
   presentDemo?: 'idle' | 'moved';
+  /** Each layer's seed and values now, for a snapshot to remember. */
+  snapshotLayers?: () => SnapshotLayer[];
+  /** "Restore settings" on a snapshot: put its seeds and values back (one undo step). */
+  onRestoreSettings?: (layers: SnapshotLayer[]) => void;
+  /** State pages: take snapshots once the picture shows; split at a fraction or hold; one of another size. */
+  compareDemo?: { take: number; split?: number; hold?: boolean; otherSize?: boolean };
   className?: string;
 }
 
@@ -103,7 +110,13 @@ interface Scene {
   applyView: () => void;
   /** The layers' colour at an artboard pixel (unpremultiplied 0–255), from their own pass. */
   pickRgba: (x: number, y: number) => number[] | null;
+  /** The layers' own pass, whole artboard, into a texture the caller owns (capped at SNAPSHOT_MAX). */
+  capture: () => Pick<Snapshot, 'texture' | 'w' | 'h' | 'artboard'>;
+  /** Shows the snapshot in compareRef: in place of the live picture, or left of the split line. */
+  applyCompare: () => void;
 }
+
+type CompareMode = 'off' | 'hold' | 'split';
 
 /** Space around the artboard when it is fitted. */
 const PAD = 48;
@@ -165,7 +178,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, className }: SketchViewportProps) {
+function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -185,6 +198,15 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   const savedCamera = useRef<CameraState | null>(null);
   const restoring = useRef<{ camera: CameraState; until: number } | null>(null);
+  // Snapshots: the session's ring, the one being compared, and how (hold F5, or a split at a fraction).
+  const [ring] = useState(() => createSnapshotRing());
+  const snapshots = useSyncExternalStore(ring.subscribe, ring.list);
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [splitAt, setSplitAt] = useState<number | null>(null);
+  const [holding, setHolding] = useState(false);
+  const active = snapshots.find(s => s.id === activeId) ?? snapshots.at(-1) ?? null;
+  const compareMode: CompareMode = presenting || !active ? 'off' : holding ? 'hold' : splitAt !== null ? 'split' : 'off';
+  const compareRef = useRef<{ mode: CompareMode; snap: Snapshot | null; split: number }>({ mode: 'off', snap: null, split: 0.5 });
   const art = useRef(artboard);
   useEffect(() => {
     art.current = artboard;
@@ -222,6 +244,18 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     const checker = new TilingSprite({ texture: checkerTexture(), width: 1, height: 1 });
     /** With "Dim": the ground at 70% over everything outside the artboard. */
     const scrim = new Graphics();
+    /** The live layers, so the split can mask them as a whole (board keeps its own artboard clip). */
+    const live = new Container();
+    live.addChild(board);
+    /** The snapshot being compared, above the live layers, fitted to the artboard. */
+    const compare = new Container();
+    const snapSprite = new Sprite(Texture.EMPTY);
+    compare.addChild(snapSprite);
+    compare.visible = false;
+    /** Split masks, in screen space: the snapshot left of the line, the live picture right of it. */
+    const splitSnap = new Graphics();
+    const splitLive = new Graphics();
+    splitSnap.visible = splitLive.visible = false;
     const mask = new Graphics();
     const outline = new Graphics();
     const slots = new Map<string, Slot>();
@@ -283,6 +317,56 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       board.filterArea = area;
     };
 
+    /** The snapshot is sampled like the layers: sharp pixels from 400%. */
+    const snapQuality = (t: CameraState) => {
+      const src = snapSprite.texture.source;
+      const mode = t.k >= NEAREST_FROM ? 'nearest' : 'linear';
+      if (snapSprite.texture === Texture.EMPTY || src.scaleMode === mode) return;
+      src.scaleMode = mode;
+      src.style.update();
+    };
+
+    const applyCompare = () => {
+      const c = compareRef.current;
+      const snap = c.mode === 'off' ? null : c.snap;
+      live.visible = true;
+      live.mask = null;
+      compare.visible = false;
+      compare.mask = null;
+      splitSnap.visible = splitLive.visible = false;
+      if (!snap || snap.texture.destroyed) return;
+      snapSprite.texture = snap.texture;
+      const f = snapshotFit(snap, art.current);
+      snapSprite.position.set(f.x, f.y);
+      snapSprite.setSize(f.w, f.h);
+      snapQuality(camera.get());
+      compare.visible = true;
+      if (c.mode === 'hold') {
+        live.visible = false;
+        return;
+      }
+      const x = Math.round(c.split * size.w);
+      if (x <= 0) compare.visible = false;
+      else if (x >= size.w) live.visible = false;
+      else {
+        splitSnap.clear().rect(0, 0, x, size.h).fill(0xffffff);
+        splitLive.clear().rect(x, 0, size.w - x, size.h).fill(0xffffff);
+        splitSnap.visible = splitLive.visible = true;
+        compare.mask = splitSnap;
+        live.mask = splitLive;
+      }
+    };
+    // A snapshot leaving the ring is destroyed at once: never draw it after that.
+    /** Sources of dropped snapshots, so the leak test can check the GPU let every one go. */
+    const dropped = new WeakSet<object>();
+    ring.setBeforeDrop(s => {
+      dropped.add(s.texture.source);
+      if (snapSprite.texture !== s.texture) return;
+      snapSprite.texture = Texture.EMPTY;
+      compareRef.current = { ...compareRef.current, snap: null };
+      applyCompare();
+    });
+
     /** Everything that follows the camera, set directly: no React render while panning or zooming. */
     const applyCamera = (t: CameraState) => {
       const sc = scene.current;
@@ -293,6 +377,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       checker.tileScale.set(1 / t.k);
       for (const slot of slots.values()) quality(slot);
       passArea(t);
+      snapQuality(t);
       mask.position.set(t.x, t.y);
       mask.scale.set(t.k);
       // The outline stays one screen pixel wide at every zoom, so it is drawn in screen space.
@@ -371,8 +456,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       app.canvas.classList.add('block', 'size-full');
       el.prepend(app.canvas);
       board.mask = mask;
-      world.addChild(checker, board, scrim);
-      app.stage.addChild(world, mask, outline);
+      world.addChild(checker, live, compare, scrim);
+      app.stage.addChild(world, mask, outline, splitSnap, splitLive);
       let raf = 0;
       let lastFrame = 0;
       /** Pictures uploaded since the last frame, with whether they build mipmaps. */
@@ -409,7 +494,22 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
         uploads++;
         if (mips) mipUploads++;
-      }, quality, applyView, pickRgba: (x: number, y: number) => {
+      }, quality, applyView, applyCompare, capture: () => {
+        const { width: AW, height: AH } = art.current;
+        const res = Math.min(1, SNAPSHOT_MAX / Math.max(AW, AH));
+        // The board alone at artboard size: no screen clip, its pass over the whole artboard.
+        const m = board.mask, area = board.filterArea;
+        board.mask = null;
+        board.filterArea = new Rectangle(0, 0, AW, AH);
+        try {
+          // With mipmaps, so zoomed out it averages like the live layers do instead of shimmering beside them.
+          const texture = app.renderer.generateTexture({ target: board, frame: new Rectangle(0, 0, AW, AH), resolution: res, textureSourceOptions: { autoGenerateMipmaps: true } });
+          return { texture, w: texture.source.pixelWidth, h: texture.source.pixelHeight, artboard: { width: AW, height: AH } };
+        } finally {
+          board.mask = m;
+          board.filterArea = area;
+        }
+      }, pickRgba: (x: number, y: number) => {
         const { width: AW, height: AH } = art.current;
         const px = Math.floor(x), py = Math.floor(y);
         if (px < 0 || py < 0 || px >= AW || py >= AH) return null;
@@ -445,6 +545,15 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       exposeForTests('viewFlags', flags);
       exposeForTests('hudCost', hudCost);
       exposeForTests('hudRenders', hudRenders);
+      exposeForTests('snapshots', {
+        count: () => ring.list().length,
+        alive: () => ring.alive(),
+        clear: () => ring.clear(),
+        // Pixi leaves a null in this list for every texture it has released: count the live ones.
+        gpuTextures: () => (app.renderer.texture as unknown as { managedTextures?: unknown[] }).managedTextures?.filter(Boolean).length ?? -1,
+        /** Dropped snapshots whose texture the GPU still holds: must stay 0. */
+        leakedGpu: () => ((app.renderer.texture as unknown as { managedTextures?: (object | null)[] }).managedTextures ?? []).filter(t => t && dropped.has(t)).length,
+      });
       // Tests read one pixel of the canvas as shown (screen px from its top-left), outside the artboard too.
       exposeForTests('readScreenPixel', (sx: number, sy: number) => {
         applyCamera(camera.get());
@@ -481,6 +590,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           camera.set({ k: t.k, x: t.x + (w - size.w) / 2, y: t.y + (h - size.h) / 2 });
         }
         size = { w, h };
+        applyCompare();
         applyCamera(camera.get());
         app.render();
       });
@@ -514,6 +624,9 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         closeSprite(slot);
       }
       slots.clear();
+      snapSprite.texture = Texture.EMPTY;
+      ring.setBeforeDrop(undefined);
+      ring.clear();
       if (scene.current) {
         scene.current.app.destroy({ removeView: true }, { children: true, texture: true });
         contexts.release('viewport');
@@ -582,8 +695,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     const s = latestStats.current?.() ?? { fps: 0, playing: false, slowest: null };
     const p = pointer.current;
     // Density is always full until preview density exists; the cache line is fed by 0.14 and 0.20.
-    return { ...s, compositeMs: frameWork.mean(), density: 1, cursor: p.cursor, rgba: p.rgba, contexts: contexts.live(), bitmapBytes: owned.bytes, cacheBytes: 0 };
-  }, []);
+    return { ...s, compositeMs: frameWork.mean(), density: 1, cursor: p.cursor, rgba: p.rgba, contexts: contexts.live(), bitmapBytes: owned.bytes, cacheBytes: ring.bytes() };
+  }, [ring]);
 
   const changeView = (patch: Partial<ViewOptions>) => {
     setView(v => ({ ...v, ...patch }));
@@ -707,6 +820,52 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     applyOrder();
   }, [layers, ready]);
 
+  // Snapshots: Shift+F5 takes one, holding F5 shows it, the split shows it left of a line.
+  const take = () => {
+    const sc = scene.current;
+    if (!sc) return null;
+    const snap = ring.add({ ...sc.capture(), takenAt: Date.now(), layers: snapshotLayers?.() ?? [] });
+    setActiveId(snap.id);
+    return snap;
+  };
+  const takeRef = useRef(take);
+  useEffect(() => {
+    takeRef.current = take;
+  });
+  useEffect(() => {
+    compareRef.current = { mode: compareMode, snap: active, split: splitAt ?? 0.5 };
+    const sc = scene.current;
+    if (!sc || !ready) return;
+    sc.applyCompare();
+    sc.paint();
+  }, [compareMode, active, splitAt, ready]);
+  // State pages: snapshots taken as soon as the picture shows.
+  useEffect(() => {
+    if (!compareDemo || !ready) return;
+    let frame = 0;
+    let tries = 0;
+    const go = () => {
+      const sc = scene.current;
+      if (!sc) return;
+      if (![...sc.slots.values()].some(s => s.sprite) && tries++ < 120) {
+        frame = requestAnimationFrame(go);
+        return;
+      }
+      for (let i = 0; i < compareDemo.take; i++) {
+        const shot = sc.capture();
+        const other = compareDemo.otherSize && i === compareDemo.take - 1;
+        const snap = ring.add({ ...shot, artboard: other ? { width: shot.artboard.width * 2, height: shot.artboard.height } : shot.artboard, takenAt: Date.UTC(2026, 11, 12, 12, 4, 31 + i), layers: [{ id: 'one', seed: 4127 + i, values: {} }] });
+        setActiveId(snap.id);
+      }
+      if (compareDemo.split !== undefined) setSplitAt(compareDemo.split);
+      if (compareDemo.hold) setHolding(true);
+    };
+    frame = requestAnimationFrame(go);
+    return () => cancelAnimationFrame(frame);
+    // Once per state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
   const fitToScreen = () => {
     const el = hostRef.current;
     if (el) camera.set(fitCamera({ x: 0, y: 0, width: art.current.width, height: art.current.height }, { width: el.clientWidth, height: el.clientHeight }, 0));
@@ -744,6 +903,14 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   useEffect(() => {
     if (presentRef) presentRef.current = () => presentKeys.current.enterPresent();
     const onKey = (e: KeyboardEvent) => {
+      // F5 never reloads (work would be lost); Ctrl+F5 still does.
+      if (e.key === 'F5' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (e.shiftKey) takeRef.current();
+        else setHolding(true);
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return;
       const k = presentKeys.current;
       const on = presentingRef.current && presentingRef.current !== 'demo';
@@ -763,11 +930,19 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     const onFullscreen = () => {
       if (presentingRef.current === 'fullscreen' && !document.fullscreenElement) presentKeys.current.finishPresent();
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'F5') setHolding(false);
+    };
+    const onBlur = () => setHolding(false);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     document.addEventListener('fullscreenchange', onFullscreen);
     return () => {
       if (presentRef) presentRef.current = null;
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       document.removeEventListener('fullscreenchange', onFullscreen);
     };
   }, [presentRef]);
@@ -829,9 +1004,17 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           })()}
         </div>
 
+        {compareMode === 'split' && <SplitWipe host={hostRef} at={splitAt ?? 0.5} onChange={setSplitAt} />}
+
         {presenting && <PresentTransport root={rootEl} playing={playing} onTogglePlay={onTogglePlay} onReseed={onReseed} onExit={exitPresent} demo={presentDemo} />}
 
         <div hidden={!!presenting} className="absolute end-4 bottom-4 flex gap-2">
+          {compareMode !== 'off' && active && (
+            <Badge solid>
+              {compareMode === 'hold' ? 'Snapshot' : 'Split'} · {snapshotLabel(active)}
+              {(active.artboard.width !== artboard.width || active.artboard.height !== artboard.height) && ' · Different size'}
+            </Badge>
+          )}
           {refining && (
             <Badge solid>
               Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
@@ -842,6 +1025,21 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
             options={view}
             onChange={changeView}
             commands={commands}
+            compare={{
+              snapshots,
+              activeId: active?.id ?? null,
+              split: splitAt !== null,
+              artboard,
+              onTake: () => void take(),
+              onSelect: setActiveId,
+              onSplit: on => setSplitAt(on ? 0.5 : null),
+              onRestore: id => {
+                const s = ring.list().find(x => x.id === id);
+                if (s) onRestoreSettings?.(s.layers);
+              },
+              onDelete: id => ring.remove(id),
+              onClear: () => ring.clear(),
+            }}
             trigger={
               <Button size="sm" onDoubleClick={fitArtboard}>
                 <span className="visually-hidden">View options, zoom </span>
@@ -887,6 +1085,49 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       </div>
     </div>
     </PortalContainerContext.Provider>
+  );
+}
+
+/**
+ * The split line: snapshot to its left, live picture to its right. 1 px on screen, 24 px to grab;
+ * arrow keys move it 8 px (Home and End go to the edges).
+ */
+function SplitWipe({ host, at, onChange }: { host: { readonly current: HTMLElement | null }; at: number; onChange: (at: number) => void }) {
+  const dragging = useRef(false);
+  const toAt = (clientX: number) => {
+    const r = host.current!.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+  };
+  const key = (e: React.KeyboardEvent) => {
+    const w = host.current?.clientWidth || 1;
+    const next = e.key === 'ArrowLeft' ? at - 8 / w : e.key === 'ArrowRight' ? at + 8 / w : e.key === 'Home' ? 0 : e.key === 'End' ? 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    onChange(Math.min(1, Math.max(0, next)));
+  };
+  return (
+    <div
+      className="split-wipe"
+      style={{ '--_at': `${at * 100}%` } as CSSProperties}
+      role="slider"
+      tabIndex={0}
+      aria-label="Snapshot split: snapshot on the left, live on the right"
+      aria-orientation="horizontal"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(at * 100)}
+      aria-valuetext={`${Math.round(at * 100)}% snapshot`}
+      onKeyDown={key}
+      onPointerDown={e => {
+        if (e.button !== 0) return;
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragging.current = true;
+      }}
+      onPointerMove={e => dragging.current && onChange(toAt(e.clientX))}
+      onPointerUp={() => (dragging.current = false)}
+      onPointerCancel={() => (dragging.current = false)}
+    />
   );
 }
 

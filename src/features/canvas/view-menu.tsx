@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import { Menu } from '@/design-system/components/menu';
+import { snapshotLabel, type Snapshot } from './snapshots';
 
 export type Ground = 'dark' | 'grey' | 'light';
 export type Outside = 'clip' | 'dim';
@@ -41,7 +42,23 @@ export function viewOptions(saved: Record<string, unknown>): ViewOptions {
   };
 }
 
-export function ViewMenu({ options, onChange, commands, trigger }: { options: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void; commands: { readonly current: ViewCommands }; trigger: ReactElement<Record<string, unknown>> }) {
+/** The Compare group: snapshots of the canvas to hold up against the live picture. */
+export interface CompareMenu {
+  snapshots: readonly Snapshot[];
+  /** The snapshot F5 and the split show. */
+  activeId: number | null;
+  split: boolean;
+  artboard: { width: number; height: number };
+  onTake: () => void;
+  onSelect: (id: number) => void;
+  onSplit: (split: boolean) => void;
+  onRestore: (id: number) => void;
+  onDelete: (id: number) => void;
+  onClear: () => void;
+}
+
+export function ViewMenu({ options, onChange, commands, compare, trigger }: { options: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void; commands: { readonly current: ViewCommands }; compare?: CompareMenu; trigger: ReactElement<Record<string, unknown>> }) {
+  const active = compare?.snapshots.find(s => s.id === compare.activeId) ?? null;
   return (
     <Menu>
       <Menu.Trigger render={trigger} />
@@ -72,6 +89,26 @@ export function ViewMenu({ options, onChange, commands, trigger }: { options: Vi
             <Menu.RadioItem value="dim" label="Dim" />
           </Menu.RadioGroup>
         </Menu.Group>
+        {compare && (
+          <>
+            <Menu.Separator />
+            <Menu.Group label="Compare">
+              <Menu.Item icon="camera" label="Take snapshot" shortcut={['Shift', 'F5']} onSelect={compare.onTake} />
+              <Menu.CheckboxItem label="Split view" hint={active ? undefined : 'Take a snapshot first'} disabled={!active} checked={compare.split && !!active} onCheckedChange={compare.onSplit} />
+              <Menu.Submenu label={`Snapshots (${compare.snapshots.length})`} disabled={!compare.snapshots.length} hint={active ? 'Hold F5 to show the chosen one' : undefined}>
+                <Menu.RadioGroup value={String(compare.activeId ?? '')} onValueChange={v => compare.onSelect(Number(v))}>
+                  {[...compare.snapshots].reverse().map(s => (
+                    <Menu.RadioItem key={s.id} value={String(s.id)} label={snapshotLabel(s)} hint={s.artboard.width === compare.artboard.width && s.artboard.height === compare.artboard.height ? undefined : `Different size: ${s.artboard.width} × ${s.artboard.height}`} />
+                  ))}
+                </Menu.RadioGroup>
+                <Menu.Separator />
+                <Menu.Item label="Restore settings" hint="Seeds and values, as one undo step" disabled={!active} onSelect={() => active && compare.onRestore(active.id)} />
+                <Menu.Item label="Delete" disabled={!active} onSelect={() => active && compare.onDelete(active.id)} />
+                <Menu.Item label="Clear all" onSelect={compare.onClear} />
+              </Menu.Submenu>
+            </Menu.Group>
+          </>
+        )}
       </Menu.Content>
     </Menu>
   );

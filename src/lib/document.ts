@@ -162,6 +162,8 @@ export type Action =
   | { type: 'restart'; id: string }
   /** New seeds for several layers at once: one undo step (Present's R). */
   | { type: 'seeds'; seeds: Record<string, number> }
+  /** A snapshot's seeds and values back on the layers that still exist: one undo step. */
+  | { type: 'restoreSettings'; layers: { id: string; seed: number; values: ParamValues }[] }
   /**
    * A node layer's new graph. `merge` names a continuous gesture (dragging one node, scrubbing one
    * input) so it makes one undo step. Libraries its nodes need are switched on.
@@ -204,6 +206,11 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
       const tidy = tidyLayers(layers);
       if (tidy.every((l, i) => l === state.layers[i])) return state;
       return { ...state, layers: tidy, groups: state.groups.filter(g => tidy.some(l => l.group === g.id)) };
+    }
+    case 'restoreSettings': {
+      const by = new Map(action.layers.map(l => [l.id, l]));
+      if (!state.layers.some(l => by.has(l.id))) return state;
+      return { ...state, layers: state.layers.map(l => (by.has(l.id) ? { ...l, seed: by.get(l.id)!.seed, values: { ...by.get(l.id)!.values } } : l)) };
     }
     case 'seeds': {
       if (!state.layers.some(l => l.id in action.seeds)) return state;
