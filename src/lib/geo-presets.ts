@@ -159,61 +159,94 @@ export function draw({ ctx, t, width, height, params }) {
   },
   {
     id: 'geo-voronoi-cells',
-    name: 'Voronoi cells',
+    name: 'Voronoi stained glass',
     runtime: 'canvas',
     libraries: ['d3-delaunay'],
-    description: 'Relaxed Voronoi cells, inset and rounded, drifting with noise.',
+    description: 'Relaxed Voronoi cells as stained glass: palette panes in thick dark lead, a few lit.',
     code: `// geo is the geometry toolkit; geo.voronoi uses d3-delaunay (on in this layer's Libraries).
 export const params = {
-  points: { value: 220, min: 3, max: 3000, step: 1 },
-  relax: { value: 2, min: 0, max: 10, step: 1, label: 'Relax steps' },
-  drift: { value: 40, min: 0, max: 200, more: true },
-  speed: { value: 0.2, min: 0, max: 2, step: 0.05, more: true },
-  inset: { value: 6, min: 0, max: 40, step: 0.5 },
-  rounding: { value: 2, min: 0, max: 4, step: 1, more: true },
-  filled: false,
-  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight' },
-  variation: { value: 1, min: 1, max: 99, step: 1, more: true },
-  color: '#f5f5f5',
+  palette: { palette: 'chromotome/dale-night' },
+  cells: { value: 160, min: 3, max: 1500, step: 1 },
+  relax: { value: 3, min: 0, max: 10, step: 1, label: 'Relax' },
+  inset: { value: 6, min: 0, max: 30, step: 0.5, label: 'Inset' },
+  lead: { value: 7, min: 0, max: 24, step: 0.5, label: 'Lead width' },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
 export const size = [1080, 1080];
 
-let cache = { key: '', base: [] };
+let cache = { key: '', cells: [], look: '' };
 
-export function draw({ ctx, t, width, height, params }) {
-  const box = [0, 0, width, height];
-  const key = [params.points, params.relax, params.variation, width, height].join();
+/** A colour mixed toward white by t (0–1). */
+function lighter(hex, t) {
+  const n = parseInt(hex.slice(1, 7), 16);
+  const c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.round(v + (255 - v) * t));
+  return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * The polygon moved inward by d. Cells often have tiny edges that would flip, where geo.inset gives
+ * up: then the same without its short edges, and failing that, scaled toward its centre.
+ */
+function shrink(poly, d) {
+  const direct = geo.inset(poly, d);
+  if (direct) return direct;
+  const simpler = geo.simplify([...poly, poly[0]], d).slice(0, -1);
+  const again = simpler.length > 2 ? geo.inset(simpler, d) : null;
+  if (again) return again;
+  const r = Math.sqrt(Math.abs(geo.area(poly)) / Math.PI);
+  const f = Math.max(0, 1 - d / Math.max(r, 1e-6));
+  return f > 0.05 ? geo.scale(poly, f, f, geo.centroid(poly)) : null;
+}
+
+export function draw({ ctx, width, height, params }) {
+  const { palette: pal } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  const box = [m, m, width - m, height - m];
+  // The relaxed cells depend on these alone: made once, so frame 0 is already settled.
+  const key = [params.cells, params.relax, params.margin, width, height, geo.seed].join();
   if (key !== cache.key) {
-    const base = geo.withSeed(params.variation, () => {
-      const pts = Array.from({ length: params.points }, () => [geo.rand(width), geo.rand(height)]);
-      return geo.relax(pts, box, params.relax);
+    const cells = geo.withSeed(geo.seed, () => {
+      const pts = Array.from({ length: params.cells }, () => [geo.rand(box[0], box[2]), geo.rand(box[1], box[3])]);
+      const relaxed = geo.relax(pts, box, params.relax);
+      return geo.voronoi(relaxed, box).map(shape => ({
+        shape,
+        colour: geo.pick(pal.accents, pal.weights),
+        // A few panes catch the light.
+        lit: geo.rand() < 0.07,
+      }));
     });
-    cache = { key, base };
+    cache = { key, cells, look: '' };
   }
-  const k = t * params.speed;
-  const pts = cache.base.map(([x, y], i) => [
-    Math.min(width, Math.max(0, x + geo.noise(i * 0.37, k) * params.drift)),
-    Math.min(height, Math.max(0, y + geo.noise(i * 0.37 + 40, k) * params.drift)),
-  ]);
+  const look = [key, params.inset, params.lead, pal.id, pal.background, pal.ink, pal.accents.join()].join();
+  // A still picture is not drawn again while playing: the canvas keeps it.
+  if (look === cache.look) return;
+  cache.look = look;
 
-  ctx.fillStyle = '#070707';
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.beginPath();
-  for (const cell of geo.voronoi(pts, box)) {
-    let shape = cell.length > 2 ? geo.inset(cell, params.inset) : null;
-    if (!shape) continue;
-    if (params.rounding) shape = geo.smooth(shape, params.rounding, true);
-    geo.trace(ctx, shape, true);
-  }
-  if (params.filled) {
-    ctx.fillStyle = params.color;
+  // The lead: ink under the whole window; each pane is inset by half the lead width.
+  ctx.fillStyle = pal.ink;
+  ctx.fillRect(box[0], box[1], box[2] - box[0], box[3] - box[1]);
+  const half = (params.lead * k) / 2;
+  const inner = params.inset * k;
+  for (const { shape, colour, lit } of cache.cells) {
+    if (shape.length < 3) continue;
+    const pane = half > 0 ? shrink(shape, half) : shape;
+    if (!pane || pane.length < 3) continue;
+    const base = lit ? lighter(colour, 0.55) : colour;
+    ctx.fillStyle = base;
+    ctx.beginPath();
+    geo.trace(ctx, geo.smooth(pane, 1, true), true);
     ctx.fill();
-  } else {
-    ctx.strokeStyle = params.color;
-    ctx.lineWidth = params.weight;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
+    // A lighter inner pane gives the glass some depth.
+    const core = inner > 0 ? shrink(pane, inner) : null;
+    if (!core || core.length < 3) continue;
+    ctx.fillStyle = lighter(base, lit ? 0.35 : 0.18);
+    ctx.beginPath();
+    geo.trace(ctx, geo.smooth(core, 1, true), true);
+    ctx.fill();
   }
 }
 `,
