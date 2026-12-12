@@ -664,6 +664,8 @@ export function createGeo(seed = 1) {
   }
 
   return {
+    // The layer's seed: a simulation rebuilt with withSeed(seed, ...) is the same however the frame was reached.
+    seed,
     TAU, rand, withSeed,
     dist, length, area, centroid, bounds,
     circle, polygon, rect, grid,

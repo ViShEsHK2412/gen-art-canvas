@@ -4,6 +4,8 @@ import { openStarter, settle } from './helpers';
 
 const trigger = (page: Page) => page.getByRole('button', { name: /View options/ });
 const png = (page: Page) => page.evaluate(() => window.__gac.readComposite()!.png);
+// The badge or slider can update a frame before the canvas does: give the picture a moment.
+const SHOWN = { timeout: 3_000 };
 const layer = (page: Page) => page.evaluate(() => window.__gac.store.getState().layers[0]!);
 
 /** How many pixels of two same-size PNGs differ (by more than `tol` in any channel), in a column range. */
@@ -41,13 +43,18 @@ async function actualSize(page: Page) {
     window.__gac.camera.set({ k: 1, x: Math.round(host.clientWidth / 2 - 540), y: Math.round(host.clientHeight / 2 - 540) });
   });
   await page.waitForTimeout(200);
+  // A zoom change redraws the layer at the new sharpness: wait for it, so "before" is what a snapshot takes.
+  await settle(page);
 }
 
 async function reseed(page: Page, seed: number) {
+  const old = await png(page);
   await page.evaluate(s => {
     const st = window.__gac.store;
     st.dispatch({ type: 'set', id: st.getState().layers[0]!.id, patch: { seed: s } });
   }, seed);
+  // Wait for the new seed's picture first: settle alone can see the old one twice on a busy machine.
+  await expect.poll(() => png(page), { timeout: 30_000 }).not.toBe(old);
   await settle(page);
 }
 
@@ -67,10 +74,10 @@ test('Shift+F5 takes a snapshot; holding F5 shows it, releasing shows live; F5 n
 
   await page.keyboard.down('F5');
   await expect(page.locator('.badge', { hasText: 'Snapshot ·' })).toBeVisible();
-  expect(await differ(page, await png(page), before, 0, 1, 1)).toBe(0);
+  await expect.poll(async () => differ(page, await png(page), before, 0, 1, 1), SHOWN).toBe(0);
   await page.keyboard.up('F5');
   await expect(page.locator('.badge', { hasText: 'Snapshot ·' })).toHaveCount(0);
-  expect(await differ(page, await png(page), live, 0, 1, 1)).toBe(0);
+  await expect.poll(async () => differ(page, await png(page), live, 0, 1, 1), SHOWN).toBe(0);
   expect(await page.evaluate(() => (window as unknown as { notReloaded?: boolean }).notReloaded)).toBe(true);
 });
 
@@ -84,10 +91,9 @@ test('the split shows the snapshot left of the line and live to the right; arrow
   await page.keyboard.press('Escape');
   const wipe = page.getByRole('slider', { name: /Snapshot split/ });
   await expect(wipe).toHaveAttribute('aria-valuenow', '50');
-  const now = await png(page);
   // The line sits at the canvas centre, which is the artboard's centre at this camera.
-  expect(await differ(page, now, before, 0, 0.48, 1)).toBe(0);
-  expect(await differ(page, now, live, 0.52, 1, 1)).toBe(0);
+  await expect.poll(async () => differ(page, await png(page), before, 0, 0.48, 1), SHOWN).toBe(0);
+  expect(await differ(page, await png(page), live, 0.52, 1, 1)).toBe(0);
   const w = await page.locator('.canvas-host').evaluate(el => el.clientWidth);
   await wipe.focus();
   await page.keyboard.press('ArrowRight');
@@ -95,7 +101,7 @@ test('the split shows the snapshot left of the line and live to the right; arrow
   await expect(wipe).toHaveAttribute('aria-valuenow', String(Math.round((0.5 + 16 / w) * 100)));
   await page.keyboard.press('Home');
   await expect(wipe).toHaveAttribute('aria-valuenow', '0');
-  expect(await differ(page, await png(page), live, 0, 1, 1)).toBe(0);
+  await expect.poll(async () => differ(page, await png(page), live, 0, 1, 1), SHOWN).toBe(0);
 });
 
 test('Restore settings puts the seed and values back as one undo step', async ({ page }) => {
