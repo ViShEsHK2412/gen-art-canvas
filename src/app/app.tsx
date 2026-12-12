@@ -315,9 +315,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   };
 
   // ---- keyboard: undo/redo, save/open (the canvas owns Space and the zoom keys) -------------------
-  const actions = useRef({ toggle, save, open, exportOpen: () => {} });
+  const actions = useRef({ toggle, save, open, exportOpen: () => {}, focus: () => {} });
   useEffect(() => {
-    actions.current = { toggle, save, open, exportOpen: () => doc.layers.length > 0 && setExporting(true) };
+    actions.current = { toggle, save, open, exportOpen: () => doc.layers.length > 0 && setExporting(true), focus: layout.toggleFocus };
   });
   // Stable, so the memoized canvas does not re-render when play state changes.
   const togglePlay = useCallback(() => actions.current.toggle(), []);
@@ -345,6 +345,10 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       } else if (mod && !typing(t) && k === 'y') {
         e.preventDefault();
         store.redo();
+      } else if (mod && e.code === 'Backslash') {
+        // Focus mode: every panel hidden. Esc does not leave it; Ctrl+\ again does.
+        e.preventDefault();
+        a.focus();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -409,6 +413,14 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     }
     return { fps: t.fps, playing: t.playing, slowest };
   });
+
+  // Present's R: a new seed for every unlocked layer, as one undo step.
+  const onReseedAll = useStableCallback(() => {
+    const d = store.getState();
+    const seeds = Object.fromEntries(d.layers.filter(l => editable(d, l)).map(l => [l.id, randomSeed()]));
+    if (Object.keys(seeds).length) dispatch({ type: 'seeds', seeds });
+  });
+  const presentRef = useRef<(() => void) | null>(null);
 
   const deletingLayer = doc.layers.find(l => l.id === deleting) ?? null;
   const { sizes } = layout;
@@ -476,6 +488,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         <IconButton variant="ghost" icon="panel-left" label={sizes.left ? 'Hide layers panel' : 'Show layers panel'} pressed={sizes.left > 0} onClick={() => layout.toggle('left')} />
         <IconButton variant="ghost" icon="panel-bottom" label={sizes.bottom ? 'Hide code and timeline' : 'Show code and timeline'} pressed={sizes.bottom > 0} onClick={() => layout.toggle('bottom')} />
         <IconButton variant="ghost" icon="panel-right" label={sizes.right ? 'Hide inspector' : 'Show inspector'} pressed={sizes.right > 0} onClick={() => layout.toggle('right')} />
+        <IconButton variant="ghost" icon="maximize" label="Present" shortcut={['F']} disabled={doc.layers.length === 0} onClick={() => presentRef.current?.()} />
         <ToolbarSeparator />
         <Badge>p5 {P5_VERSION}</Badge>
       </Toolbar>
@@ -504,7 +517,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

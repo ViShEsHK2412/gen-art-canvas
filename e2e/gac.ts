@@ -4,6 +4,8 @@ export interface GacLayer {
   name: string;
   visible: boolean;
   runnable: string;
+  seed: number;
+  locked: boolean;
   transform?: { x: number; y: number; scale: number; rotation: number };
 }
 
@@ -13,7 +15,7 @@ export interface Gac {
     dispatch(action: { type: string; [k: string]: unknown }): void;
     getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
   };
-  transport: { play(): void; pause(): void; seek(frame: number): void };
+  transport: { play(): void; pause(): void; seek(frame: number): void; getState(): { playing: boolean; frame: number; fps: number } };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };
   readComposite(): { png: string; zoom: number; width: number; height: number; artboard: { width: number; height: number }; whole: boolean } | null;
   viewFlags: { mipmaps: boolean };

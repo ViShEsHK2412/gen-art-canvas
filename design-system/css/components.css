@@ -1191,6 +1191,12 @@ html[data-resizing] * { user-select: none; }
 .canvas-host[data-zoom="in"] { cursor: zoom-in; }
 .canvas-host[data-zoom="out"] { cursor: zoom-out; }
 .canvas-host[data-pan] *, .canvas-host[data-zoom] * { cursor: inherit; }
+/* Present mode: the canvas alone, fullscreen or (when fullscreen is refused) over the whole window. */
+.canvas-frame[data-present="window"] { position: fixed; inset: 0; z-index: var(--z-dialog); }
+.canvas-frame[data-present][data-idle], .canvas-frame[data-present][data-idle] * { cursor: none; }
+.present-transport { position: absolute; bottom: var(--space-7); left: 50%; translate: -50% 0; display: flex; gap: var(--space-2); padding: var(--space-2); background: var(--color-surface-base); border: var(--border-width-hairline) solid var(--color-line-subtle); opacity: 0; pointer-events: none; transition: opacity var(--duration-exit) var(--ease-out); }
+.present-transport[data-shown] { opacity: 1; pointer-events: auto; transition-duration: var(--duration-enter); }
+@media (prefers-reduced-motion: reduce) { .present-transport { transition: none; } }
 /* The canvas HUD: micro type, tabular numbers, never in the way of the pointer. */
 .hud { position: absolute; top: var(--space-4); left: var(--space-4); max-width: min(280px, calc(100% - 2 * var(--space-4))); padding: var(--space-3) var(--space-4); background: var(--color-surface-base); border: var(--border-width-hairline) solid var(--color-line-subtle); pointer-events: none; }
 .hud__list { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-4); row-gap: var(--space-1); margin: 0; font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }

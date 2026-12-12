@@ -7,7 +7,7 @@ export type DataSet = 'demo' | 'worst';
 export interface ViewportState {
   id: string;
   label: string;
-  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera' | 'Display' | 'View';
+  group: 'Sketch' | 'Problems' | 'Artboard' | 'Camera' | 'Display' | 'View' | 'Present';
   status: SketchStatus;
   /** Canvas size of the mock frame; null renders no picture (nothing has drawn yet). */
   frame: { w: number; h: number } | null;
@@ -26,6 +26,8 @@ export interface ViewportState {
   pattern?: Pattern;
   /** View menu options saved for this state before it opens. */
   view?: Record<string, unknown>;
+  /** Present mode shown inside the page: idle (cursor and transport hidden) or the pointer just moved. */
+  present?: 'idle' | 'moved';
 }
 
 export type Pattern = 'waves' | 'lines' | 'pixels' | 'transparent';
@@ -145,6 +147,11 @@ export function states(data: DataSet): ViewportState[] {
     { id: 'v-grey', label: 'Grey ground', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', view: { ground: 'grey' } },
     { id: 'v-light', label: 'Light ground', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', view: { ground: 'light' } },
     { id: 'v-nocheck', label: 'Checkerboard off', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', view: { checkerboard: false } },
+    { id: 'p-entering', label: 'Entering (still starting)', group: 'Present', status: { kind: 'booting' }, frame: null, name, present: 'moved' },
+    { id: 'p-idle', label: 'Idle: no cursor, no transport', group: 'Present', status: { kind: 'paused' }, frame: SQUARE, name, present: 'idle', offsetX: worst ? 700 : 0, view: worst ? { outside: 'dim', hud: true } : undefined },
+    { id: 'p-moved', label: 'Pointer moved: transport', group: 'Present', status: { kind: 'running', fps: 60 }, frame: SQUARE, name, present: 'moved', refining: worst },
+    { id: 'p-tiny', label: '1 × 1 artboard', group: 'Present', status: { kind: 'paused' }, frame: { w: 1, h: 1 }, name, present: 'moved', artboard: { width: 1, height: 1 } },
+    { id: 'p-huge', label: '16384 × 16384 artboard', group: 'Present', status: { kind: 'paused' }, frame: SQUARE, name, present: 'moved', artboard: { width: 16384, height: 16384 } },
     { id: 'v-light-dim', label: 'Light ground, Dim, no checks', group: 'View', status: { kind: 'paused' }, frame: SQUARE, name, pattern: 'transparent', offsetX: 700, zoom: 0.3, view: { ground: 'light', outside: 'dim', checkerboard: false } },
   ];
 }

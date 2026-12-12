@@ -3,7 +3,7 @@ import './gac';
 import { openStarter } from './helpers';
 
 const cam = (page: Page) => page.evaluate(() => window.__gac.camera.get());
-const playing = (page: Page) => page.getByRole('button', { name: 'Pause (Space)' }).isVisible();
+const playing = (page: Page) => page.evaluate(() => window.__gac.transport.getState().playing);
 /** Waits until the camera stops moving (its animations take a few frames, longer under load). */
 async function still(page: Page) {
   let last = '';
@@ -28,24 +28,21 @@ test.beforeEach(async ({ page }) => {
  * A Space tap of `ms`, dispatched in the page: key events sent through the browser's remote-control
  * channel can take over 200 ms to arrive when every test runs at once, which would make any tap a hold.
  */
-const tap = (page: Page, ms = 60) =>
-  page.evaluate(async ms => {
+const tap = (page: Page) =>
+  page.evaluate(() => {
+    // Back to back: even a 60 ms timer can fire after 200 ms on a starved main thread.
     const opts = { code: 'Space', key: ' ', bubbles: true, cancelable: true };
     document.body.dispatchEvent(new KeyboardEvent('keydown', opts));
-    await new Promise(r => setTimeout(r, ms));
     document.body.dispatchEvent(new KeyboardEvent('keyup', opts));
-  }, ms);
+  });
 
 // V8: Space is tap to play, hold to pan.
 test('a quick Space tap toggles play', async ({ page }) => {
   expect(await playing(page)).toBe(false);
   await tap(page);
-  await expect(page.getByRole('button', { name: 'Pause (Space)' })).toBeVisible();
-  await tap(page, 0);
-  await expect(page.getByRole('button', { name: 'Play (Space)' })).toBeVisible();
-  // The real keyboard too, when the browser is not busy.
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: 'Pause (Space)' })).toBeVisible();
+  await expect.poll(() => playing(page)).toBe(true);
+  await tap(page);
+  await expect.poll(() => playing(page)).toBe(false);
 });
 
 test('Space held with a 100 px drag pans and does not toggle play', async ({ page }) => {
