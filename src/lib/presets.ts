@@ -49,7 +49,7 @@ type Meta = Omit<CatalogueEntry, keyof Preset>;
 const META: Record<string, Meta> = {
   'geo-flow-lines': { category: 'Flow', tags: ['streamlines', 'noise', 'lines', 'field', 'particles', 'jobard-lefer'], shows: 'Evenly spaced streamlines through a noise field, coloured by direction.', next: 'Slide toward Chaos for curls, then switch Style to particles and play.' },
   'noise-grid': { category: 'Flow', tags: ['noise', 'grid', 'angles'], shows: 'A grid of strokes turned by a noise field.', next: 'Raise the noise scale to see the field break up.' },
-  'geo-subdivision': { category: 'Geometry', tags: ['grid', 'recursive', 'rectangles', 'mondrian'], shows: 'A square split again and again into smaller rectangles.', next: 'Raise Depth, then try another seed.' },
+  'geo-subdivision': { category: 'Geometry', tags: ['grid', 'recursive', 'rectangles', 'mondrian', 'bauhaus'], shows: 'A square split again and again, filled from the palette with one rare accent.', next: 'Raise Split bias for uneven thirds, then switch Style to Bauhaus.' },
   'geo-voronoi-cells': { category: 'Geometry', tags: ['voronoi', 'cells', 'relax', 'lloyd'], shows: 'Voronoi cells, relaxed so they even out.', next: 'Raise the relax steps and watch the cells settle.' },
   'geo-offset-rings': { category: 'Geometry', tags: ['offset', 'rings', 'blobs', 'contour'], shows: 'Blobs repeated inward as offset rings.', next: 'Change the ring spacing, then the number of blobs.' },
   'geo-stipple': { category: 'Geometry', tags: ['dots', 'poisson', 'stipple', 'points'], shows: 'Dots spread evenly with Poisson-disc sampling.', next: 'Lower the spacing until the dots form a texture.' },
