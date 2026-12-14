@@ -17,7 +17,7 @@ const MAX_SIDE = 8192;
 const SCALES = [0.25, 0.5, 1, 2, 4] as const;
 type Scale = (typeof SCALES)[number];
 
-export type ExportPhase = { kind: 'form'; note?: string } | { kind: 'running'; done: number; total: number; eta: string } | { kind: 'done'; result: ExportResult } | { kind: 'error'; message: string };
+export type ExportPhase = { kind: 'form'; note?: string } | { kind: 'running'; done: number; total: number; eta: string; stage?: 'colours' } | { kind: 'done'; result: ExportResult } | { kind: 'error'; message: string };
 
 export interface ExportDialogProps {
   open: boolean;
@@ -209,7 +209,8 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
     }
     const ctrl = new AbortController();
     abort.current = ctrl;
-    const startedAt = performance.now();
+    let startedAt = performance.now();
+    let stage: 'colours' | undefined;
     setPhase({ kind: 'running', done: 0, total: frameCount, eta: 'Starting the sketches…' });
     onBusy?.(true);
     try {
@@ -220,9 +221,14 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
         dest,
         ctrl.signal,
         p => {
+          // A GIF renders every frame, then writes them in its one palette; the estimate restarts for that.
+          if (p.stage !== stage) {
+            stage = p.stage;
+            startedAt = performance.now();
+          }
           const per = (performance.now() - startedAt) / Math.max(1, p.done);
-          const eta = p.done < 3 ? 'Starting the sketches…' : `About ${formatSeconds(((p.total - p.done) * per) / 1000)} left`;
-          setPhase({ kind: 'running', done: p.done, total: p.total, eta });
+          const eta = p.done < 3 && p.stage === 'colours' ? 'Writing the GIF in one palette…' : p.done < 3 ? 'Starting the sketches…' : `About ${formatSeconds(((p.total - p.done) * per) / 1000)} left`;
+          setPhase({ kind: 'running', done: p.done, total: p.total, eta, stage: p.stage });
         },
       );
       setPhase({ kind: 'done', result });
@@ -258,7 +264,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
     <Dialog open={open} onClose={close} title="Export" size="md" footer={footer}>
       {phase.kind === 'running' ? (
         <div className="grid gap-3" aria-live="polite">
-          <p className="tabular-nums">{format === 'svg' ? `Recording frame ${formatTimecode(frame, FPS)} as shapes` : `Rendering frame ${count(phase.done)} of ${count(phase.total)} at ${out.width} × ${out.height}`}</p>
+          <p className="tabular-nums">{format === 'svg' ? `Recording frame ${formatTimecode(frame, FPS)} as shapes` : phase.stage === 'colours' ? `Writing frame ${count(phase.done)} of ${count(phase.total)} in one palette of 256 colours` : `Rendering frame ${count(phase.done)} of ${count(phase.total)} at ${out.width} × ${out.height}`}</p>
           <Progress label="Export progress" value={format === 'svg' ? undefined : phase.total ? phase.done / phase.total : undefined} />
           <p className="text-caption text-fg-tertiary">{phase.eta}. The preview is paused while the export runs. Closing this cancels it.</p>
         </div>
@@ -363,7 +369,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
             <p className="text-caption text-fg-tertiary">
               {animated ? `${count(frameCount)} frames at ${rate} fps, ${formatSeconds(frameCount / rate)}` : '1 frame'}, {out.width} × {out.height}
             {layers.length ? `, ${layers.length} ${layers.length === 1 ? 'layer' : 'layers'}` : ''}. Rendered frame by frame, so it matches the preview exactly
-              {format === 'gif' ? '; GIFs are limited to 256 colours per frame' : ''}.
+              {format === 'gif' ? '; one palette of 256 colours for the whole GIF' : ''}.
             </p>
           )}
         </div>

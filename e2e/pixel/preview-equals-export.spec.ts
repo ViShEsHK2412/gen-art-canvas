@@ -37,7 +37,7 @@ test.describe('preview equals export', () => {
     const exportAs = (format: string) => page.evaluate(([f, w, h, a]) => (window as unknown as { __gac: { exportFile(f: string, s: object): Promise<string> } }).__gac.exportFile(f, { width: w, height: h, artboard: a, quality: 'best' }), [format, W, H, artboard] as const);
     const png = await rgbaOf(page, await exportAs('png'), W, H);
 
-    // GIF: 256 colours per frame, so a small loss.
+    // GIF: one palette of 256 colours for the whole GIF, so a small loss.
     expect(psnr(await rgbaOf(page, await exportAs('gif'), W, H), png)).toBeGreaterThanOrEqual(30);
 
     // MP4 (H.264) and WebM (VP9): the first frame. Video keeps brightness at full resolution but colour
