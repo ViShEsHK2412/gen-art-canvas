@@ -11,11 +11,13 @@ export interface TabsProps<V extends string> {
   items: ReadonlyArray<TabItem<V>>;
   value: V;
   onChange: (value: V) => void;
+  /** A tab is pointed at or focused: a chance to load what it shows before it is chosen. */
+  onPreview?: (value: V) => void;
   className?: string;
 }
 
 /** APG tabs: arrow keys move and select, only the selected tab is a tab stop. Pair with TabPanel. */
-export function Tabs<V extends string>({ label, items, value, onChange, className }: TabsProps<V>) {
+export function Tabs<V extends string>({ label, items, value, onChange, onPreview, className }: TabsProps<V>) {
   const base = useId();
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = items.findIndex(t => t.value === value);
@@ -41,6 +43,8 @@ export function Tabs<V extends string>({ label, items, value, onChange, classNam
           data-value={t.value}
           className="tab"
           onClick={() => onChange(t.value)}
+          onPointerEnter={onPreview && (() => onPreview(t.value))}
+          onFocus={onPreview && (() => onPreview(t.value))}
         >
           {t.label}
         </button>

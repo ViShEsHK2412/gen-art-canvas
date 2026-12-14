@@ -1,4 +1,4 @@
-import { Profiler, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ProfilerOnRenderCallback, type ReactNode } from 'react';
+import { Profiler, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Badge } from '@/design-system/components/feedback';
@@ -6,36 +6,31 @@ import { Panel, PanelHeader } from '@/design-system/components/panel';
 import { Splitter } from '@/design-system/components/splitter';
 import { Tabs } from '@/design-system/components/tabs';
 import { Toolbar, ToolbarSeparator, ToolbarSpacer } from '@/design-system/components/toolbar';
-import { CodePanel } from '@/components/code-panel';
 import { ConsoleLog } from '@/components/console-log';
-import { NodeCodePanel } from '@/components/node-code-panel';
 import { Inspector } from '@/components/inspector';
 import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dialogs';
 import { LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
-import { Timeline } from '@/components/timeline';
 import { createDocumentStore, emptyDocument, layerFromPreset, editable, randomSeed, stackOf, useDocument, useHistory, type DocumentState, type DocumentStore, type LayerGroup } from '@/lib/document';
 import { isTransformKey, transformAt, type LayerTransform } from '@/lib/transform';
 import { PRESET_SEED, PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
 import { FPS, P5_VERSION, useHostPool, useLayerLog, useNodeView } from '@/features/sketch-host/host-pool';
-import { NodeEditor } from '@/components/node-editor';
 import { NodeProperties } from '@/components/node-properties';
 import { paramsAt } from '@/lib/animation';
 import { graphOf, isCodeNode, isNodeLayer, NODE_PRESET } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
+import { CodePanel, ExportDialog, NodeCodePanel, NodeEditor, prefetch, prefetchAllWhenIdle, prefetchTimes, Timeline } from './lazy-panels';
+import { PanelLoading } from '@/components/panel-loading';
 import { paceNote, StatusBar } from '@/components/status-bar';
-import { renderFrames } from '@/features/sketch-host/render-frames';
 import type { ExportFormat, ExportSettings } from '@/features/export/encode';
 import { exposeForTests, TEST_HOOKS } from '@/lib/dev-hook';
 import { TooltipProvider } from '@/design-system/components/tooltip';
 import type { ParamValues } from '@/lib/params';
 import { fromProjectFile } from '@/features/project-io/project-file';
 import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring } from '@/lib/perf';
-import { renderSvg } from '@/features/sketch-host/render-svg';
-import { ExportDialog } from '@/features/export/export-dialog';
 import { ArtboardSettings } from '@/components/artboard-settings';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
@@ -119,10 +114,11 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
     exposeForTests('thumbnails', thumbnails.stats);
+    exposeForTests('prefetch', prefetchTimes);
     // Exports the current document exactly as the export dialog would, returned as a data URL.
     // Loaded on call, so the hooks add nothing to the app's own loading.
     exposeForTests('exportFile', async (format: ExportFormat, s: Partial<ExportSettings> & { width: number; height: number }) => {
-      const { runExport } = await import('@/features/export/encode');
+      const [{ runExport }, { renderFrames }] = await Promise.all([import('@/features/export/encode'), import('@/features/sketch-host/render-frames')]);
       const handle = await (await navigator.storage.getDirectory()).getFileHandle(`test-export.${format}`, { create: true });
       const settings: ExportSettings = { format, density: 1, background: 'black', from: 0, to: 0, fps: format === 'gif' ? 20 : 30, quality: 'high', ...s };
       await runExport(renderFrames, store.getState(), settings, { kind: 'file', handle }, new AbortController().signal, () => {});
@@ -144,7 +140,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       c.getContext('2d')!.drawImage(frame.canvas, 0, 0);
       return c.toDataURL('image/png');
     });
-    exposeForTests('exportSvg', async (width: number, height: number) => (await renderSvg({ doc: store.getState(), width, height, background: 'black', frame: 0, signal: new AbortController().signal })).svg);
+    exposeForTests('exportSvg', async (width: number, height: number) => (await (await import('@/features/sketch-host/render-svg')).renderSvg({ doc: store.getState(), width, height, background: 'black', frame: 0, signal: new AbortController().signal })).svg);
     exposeForTests('exportHtml', async (width: number, height: number) => (await import('@/features/export/html-page')).buildHtmlPage(store.getState(), { width, height }, 'Test'));
   }, [store, pool]);
   const layout = useLayout();
@@ -153,6 +149,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [exporting, setExporting] = useState(false);
+  // The export dialog loads on its first open, then stays mounted.
+  const [exportMounted, setExportMounted] = useState(false);
+  if (exporting && !exportMounted) setExportMounted(true);
   const [bottomTab, setBottomTab] = useState<BottomTab>('code');
 
   // ---- project: name, folder, saved state, autosave ------------------------------------------
@@ -275,6 +274,14 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   };
   const selectedTracks = useMemo(() => doc.tracks.filter(t => t.layerId === selected?.id), [doc.tracks, selected?.id]);
   const anyReady = doc.layers.some(l => snapshot.statuses[l.id]?.kind === 'ready');
+  // Once every visible layer has its first picture, the heavy panels' code loads in the background,
+  // on idle, so it never competes with startup.
+  const pictured = doc.layers.every(l => !l.visible || !l.runnable || (snapshot.statuses[l.id] && snapshot.statuses[l.id]!.kind !== 'booting'));
+  const prefetching = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (pictured && !prefetching.current) prefetching.current = prefetchAllWhenIdle();
+  }, [pictured]);
+  useEffect(() => () => prefetching.current?.(), []);
   const overall: SketchStatus = transport.playing ? { kind: 'running', fps: transport.fps } : anyReady ? { kind: 'paused' } : selected ? (statuses[selected.id] ?? { kind: 'empty' }) : { kind: 'empty' };
 
   const bottomHost = doc.layers[0] ? snapshot.hosts.get(doc.layers[0].id) : undefined;
@@ -451,6 +458,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         ]}
         value={bottomTab}
         onChange={setBottomTab}
+        onPreview={tab => prefetch(tab)}
       />
     ),
     [bottomTab, trackCount],
@@ -460,7 +468,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_var(--bottom)_auto] overflow-hidden bg-surface-base text-fg-primary" style={vars}>
       <Toolbar label="Project">
         <ProjectBar name={name} folder={folderName} dirty={dirty} canUseFolders={canUseFolders()} onRename={setName} onNew={newProject} onOpen={() => void open()} onSave={() => void save(false)} onSaveAs={() => void save(true)} />
-        <Button variant="ghost" size="sm" icon="export" onClick={() => setExporting(true)} disabled={doc.layers.length === 0} title="Export a video, GIF or image (Ctrl+Shift+E)">
+        <Button variant="ghost" size="sm" icon="export" onClick={() => setExporting(true)} onPointerEnter={() => prefetch('export')} onFocus={() => prefetch('export')} disabled={doc.layers.length === 0} title="Export a video, GIF or image (Ctrl+Shift+E)">
           Export
         </Button>
         <ToolbarSeparator />
@@ -549,8 +557,11 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       {sizes.bottom === 0 ? (
         <div />
       ) : bottomTab === 'code' && nodeLayer && graph && codeNode ? (
-        <NodeCodePanel heading={bottomTabs} layerId={nodeLayer.id} graph={graph} node={codeNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} console={consoleLog} />
+        <Suspense fallback={<PanelLoading label="Code" heading={bottomTabs} />}>
+          <NodeCodePanel heading={bottomTabs} layerId={nodeLayer.id} graph={graph} node={codeNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} console={consoleLog} />
+        </Suspense>
       ) : bottomTab === 'code' ? (
+        <Suspense fallback={<PanelLoading label="Code" heading={bottomTabs} />}>
         <CodePanel
           heading={bottomTabs}
           layer={selected}
@@ -560,7 +571,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           onRevert={onRevertCode}
           console={consoleLog}
         />
+        </Suspense>
       ) : bottomTab === 'nodes' ? (
+        <Suspense fallback={<PanelLoading label="Nodes" heading={bottomTabs} />}>
         <NodeEditor
           heading={bottomTabs}
           layerId={nodeLayer?.id ?? null}
@@ -574,7 +587,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           onGraph={onGraph}
           onAddNodeLayer={addNodeLayer}
         />
+        </Suspense>
       ) : (
+        <Suspense fallback={<PanelLoading label="Timeline" heading={bottomTabs} />}>
         <Panel label="Timeline">
           <PanelHeader>{bottomTabs}</PanelHeader>
           <Timeline
@@ -594,6 +609,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
             onSelectLayer={id => dispatch({ type: 'select', id })}
           />
         </Panel>
+        </Suspense>
       )}
 
       <StatusBar status={overall} pace={pace} note={note} artboard={artboard} layerCount={doc.layers.length} />
@@ -611,17 +627,12 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           if (f) void openProjectFile(f).then(r => loaded(r, f.name), err => report(err, 'Opening'));
         }}
       />
-      <ExportDialog
-        open={exporting}
-        onClose={() => setExporting(false)}
-        doc={doc}
-        render={renderFrames}
-        renderSvg={renderSvg}
-        artboard={artboard}
-        frame={frame}
-        projectName={name}
-        onBusy={busy => busy && pool.transport.pause()}
-      />
+      {/* Mounted from its first open on, so closing keeps its settings. */}
+      {exportMounted && (
+        <Suspense fallback={null}>
+          <ExportDialog open={exporting} onClose={() => setExporting(false)} doc={doc} artboard={artboard} frame={frame} projectName={name} onBusy={busy => busy && pool.transport.pause()} />
+        </Suspense>
+      )}
       <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} thumbnails={thumbnails} onClose={() => setAdding(false)} onAdd={(preset, seed) => {
           dispatch({ type: 'add', preset, seed });
           if (preset.id === NODE_PRESET.id) setBottomTab('nodes');

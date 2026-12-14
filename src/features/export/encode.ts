@@ -26,6 +26,9 @@ const quality = async (q: VideoQuality): Promise<Quality> => {
   return { medium: m.QUALITY_MEDIUM, high: m.QUALITY_HIGH, best: m.QUALITY_VERY_HIGH }[q];
 };
 
+/** Loads the encoders (mediabunny for video, gifenc) ahead of an export, so it starts at once. */
+export const preloadEncoders = () => Promise.all([media(), import('gifenc')]);
+
 export const isVideo = (f: ExportFormat) => f === 'mp4' || f === 'webm';
 /** Formats rendered frame by frame (not one frame, an SVG or the live web page). */
 export const isAnimated = (f: ExportFormat) => f !== 'png' && f !== 'svg' && f !== 'html';
