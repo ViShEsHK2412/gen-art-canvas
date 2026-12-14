@@ -338,51 +338,128 @@ export function draw({ ctx, t, width, height, params }) {
   },
   {
     id: 'geo-lsystem',
-    name: 'L-system plant',
+    name: 'L-system plants',
     runtime: 'canvas',
-    description: 'A plant grown from rewriting rules, swaying in the wind.',
+    description: 'Named plants grown from rewriting rules (L-systems), tapering to coloured tips and swaying on a loop.',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
-  plant: { value: 0, min: 0, max: 2, step: 1 }, // 0 bush, 1 fern, 2 weed
-  depth: { value: 4, min: 1, max: 6, step: 1 },
-  angle: { value: 22, min: 5, max: 90, step: 0.5, label: 'Angle' },
-  sway: { value: 4, min: 0, max: 30, step: 0.5 },
-  speed: { value: 1, min: 0, max: 4, step: 0.05, more: true },
-  weight: { value: 1, min: 0.25, max: 6, step: 0.25, label: 'Line weight', more: true },
-  color: '#f5f5f5',
+  palette: { palette: 'wada/278' },
+  species: { value: 'bush', options: ['bush', 'fern', 'weed', 'seaweed'] },
+  depth: { value: 4, min: 1, max: 7, step: 1 },
+  angle: { value: 24, min: 5, max: 60, step: 0.5, label: 'Angle' },
+  wind: { value: 4, min: 0, max: 20, step: 0.5 },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
 export const size = [1080, 1080];
+/** The wind is periodic: the plant is back where it started after 6 s. */
+export const loop = 6;
 
-const PLANTS = [
-  { axiom: 'F', rules: { F: 'FF+[+F-F-F]-[-F+F+F]' } },
-  { axiom: 'X', rules: { X: 'F+[[X]-X]-F[-FX]+X', F: 'FF' } },
-  { axiom: 'F', rules: { F: 'F[+F]F[-F]F' } },
-];
+// Rewriting rules (from Prusinkiewicz and Lindenmayer, The Algorithmic Beauty of Plants).
+const SPECIES = {
+// \`extra\`: generations added to Depth, since some rules need more of them to fill out.
+  bush: { axiom: 'F', rules: { F: 'FF+[+F-F-F]-[-F+F+F]' }, extra: 0 },
+  fern: { axiom: 'X', rules: { X: 'F+[[X]-X]-F[-FX]+X', F: 'FF' }, extra: 2 },
+  weed: { axiom: 'F', rules: { F: 'F[+F]F[-F]F' }, extra: 1 },
+  seaweed: { axiom: 'X', rules: { X: 'F[+X]F[-X]+X', F: 'FF' }, extra: 2 },
+};
 const DEG = Math.PI / 180;
-let cache = { key: '', commands: '', fit: null };
+/** Beyond this many segments the plant is grown one generation shallower, so a frame stays quick. */
+const MAX_SEGMENTS = 20000;
+
+let cache = { key: '', commands: '', jitter: null, fit: null, maxDepth: 1 };
+
+/**
+ * Walks the commands like a turtle, returning segments with their branch depth. Each branch's
+ * seeded jitter is fixed by its index, so the wind moves the plant without reshaping it.
+ */
+function grow(commands, o) {
+  const segs = [];
+  const stack = [];
+  let x = o.x, y = o.y, h = -Math.PI / 2, d = 0, branch = 0;
+  for (const c of commands) {
+    if (c === 'F') {
+      const len = o.step * (1 + o.jitter[branch % o.jitter.length] * 0.25);
+      const nx = x + Math.cos(h) * len, ny = y + Math.sin(h) * len;
+      segs.push([x, y, nx, ny, d]);
+      x = nx;
+      y = ny;
+    } else if (c === '+' || c === '-') {
+      const j = o.jitter[(branch * 7 + 3) % o.jitter.length] * 0.3;
+      h += (c === '+' ? 1 : -1) * o.angle * (1 + j);
+    } else if (c === '[') {
+      stack.push([x, y, h, d]);
+      d++;
+      branch++;
+      h += o.sway(d); // once per branch, so the bend doesn't pile up along it
+    } else if (c === ']') [x, y, h, d] = stack.pop();
+  }
+  return segs;
+}
 
 export function draw({ ctx, t, width, height, params }) {
-  const plant = PLANTS[params.plant] ?? PLANTS[0];
-  const key = [params.plant, params.depth, params.angle, width, height].join();
+  const { palette: pal } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  const species = SPECIES[params.species] ?? SPECIES.bush;
+  const key = [params.species, params.depth, params.angle, params.margin, width, height, geo.seed].join();
   if (key !== cache.key) {
-    const commands = geo.lsystem(plant.axiom, plant.rules, params.depth);
-    // Grow it once, still, to find the scale that fits it on the canvas.
-    const [x0, y0, x1, y1] = geo.bounds(geo.turtle(commands, { angle: params.angle * DEG, step: 1 }));
-    const s = Math.min((width * 0.9) / Math.max(1e-6, x1 - x0), (height * 0.9) / Math.max(1e-6, y1 - y0));
-    cache = { key, commands, fit: { s, x: width / 2 - ((x0 + x1) / 2) * s, y: height * 0.95 - y1 * s } };
+    // One generation at a time, stopping before the plant gets too big to draw quickly.
+    let commands = species.axiom;
+    for (let n = 0; n < params.depth + species.extra; n++) {
+      const next = geo.lsystem(commands, species.rules, 1);
+      if ((next.match(/F/g) || []).length > MAX_SEGMENTS) break;
+      commands = next;
+    }
+    const jitter = geo.withSeed(geo.seed, () => Float32Array.from({ length: 997 }, () => geo.rand(-1, 1)));
+    // Grown once without wind to find the scale that fits the margin box, with room to sway.
+    const still = grow(commands, { x: 0, y: 0, step: 1, angle: params.angle * DEG, jitter, sway: () => 0 });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, maxDepth = 1;
+    for (const [ax, ay, bx, by, d] of still) {
+      x0 = Math.min(x0, ax, bx); x1 = Math.max(x1, ax, bx);
+      y0 = Math.min(y0, ay, by); y1 = Math.max(y1, ay, by);
+      maxDepth = Math.max(maxDepth, d);
+    }
+    const ground = height - m - 40 * k;
+    const s = Math.min(((width - m * 2) * 0.86) / Math.max(1e-6, x1 - x0), ((ground - m) * 0.92) / Math.max(1e-6, y1 - y0));
+    cache = { key, commands, jitter, maxDepth, fit: { s, x: width / 2 - ((x0 + x1) / 2) * s, y: ground - y1 * s, ground } };
   }
-  const wind = Math.sin(t * params.speed) * params.sway * DEG;
-  const paths = geo.turtle(cache.commands, { angle: params.angle * DEG + wind * 0.5, heading: -Math.PI / 2 + wind * 0.3, step: cache.fit.s, x: cache.fit.x, y: cache.fit.y });
 
-  ctx.fillStyle = '#070707';
+  // Wind: a wave up the plant, stronger toward the tips, one cycle every 6 s. Shifted so it is 0 at
+  // frame 0: the first frame is the still plant the fit was measured on.
+  const phase = ((t % loop) / loop) * geo.TAU;
+  const sway = d => (Math.sin(phase + d * 0.7) - Math.sin(d * 0.7)) * params.wind * DEG * (d / cache.maxDepth);
+  const segs = grow(cache.commands, { x: cache.fit.x, y: cache.fit.y, step: cache.fit.s, angle: params.angle * DEG, jitter: cache.jitter, sway });
+
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = params.weight;
   ctx.lineCap = 'round';
+  // The ground line, heavier.
+  ctx.strokeStyle = pal.ink;
+  ctx.lineWidth = 2.5 * k * 1.8;
   ctx.beginPath();
-  geo.trace(ctx, paths);
+  ctx.moveTo(m, cache.fit.ground);
+  ctx.lineTo(width - m, cache.fit.ground);
   ctx.stroke();
+  // Thick dark stems, thinning toward the tips, which take the palette's accents.
+  const colours = [pal.ink, ...pal.accents];
+  const levels = Math.max(1, cache.maxDepth);
+  for (let d = 0; d <= levels; d++) {
+    const u = d / levels;
+    ctx.strokeStyle = colours[Math.min(colours.length - 1, Math.floor(u * colours.length))];
+    ctx.lineWidth = Math.max(0.75, 2.5 * k * (2.2 - u * 1.7));
+    ctx.beginPath();
+    // Segments that continue one another join into one line: far fewer pieces to stroke.
+    let ex = NaN, ey = NaN;
+    for (const [ax, ay, bx, by, sd] of segs) {
+      if (sd !== d) continue;
+      if (ax !== ex || ay !== ey) ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ex = bx;
+      ey = by;
+    }
+    ctx.stroke();
+  }
 }
 `,
   },
