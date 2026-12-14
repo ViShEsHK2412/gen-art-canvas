@@ -14,12 +14,12 @@ export const GEO_PRESETS: readonly Preset[] = [
     description: 'Evenly spread dots (Poisson sampling) sized by drifting noise.',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
-  spacing: { value: 9, min: 4, max: 60, step: 0.5 },
+  palette: { palette: 'chromotome/iiso-zeitung' },
+  spacing: { value: 11, min: 4, max: 60, step: 0.5 },
   scale: { value: 0.004, min: 0.0005, max: 0.02, step: 0.0005, label: 'Noise scale' },
   speed: { value: 0.3, min: 0, max: 2, step: 0.05 },
-  dot: { value: 4, min: 0.5, max: 20, step: 0.5, label: 'Dot size' },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
-  color: '#f5f5f5',
+  dot: { value: 5, min: 0.5, max: 20, step: 0.5, label: 'Dot size' },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
 export const size = [1080, 1080];
@@ -27,22 +27,36 @@ export const size = [1080, 1080];
 let cache = { key: '', points: [] };
 
 export function draw({ ctx, t, width, height, params }) {
-  // Points depend only on these params, so they are made once and reused.
-  const key = [params.spacing, params.variation, width, height].join();
-  if (key !== cache.key) cache = { key, points: geo.withSeed(params.variation, () => geo.poisson(width, height, params.spacing)) };
+  const { palette: pal } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  // Points depend only on these params and the seed, so they are made once and reused.
+  const key = [params.spacing, params.margin, width, height, geo.seed].join();
+  if (key !== cache.key) cache = { key, points: geo.withSeed(geo.seed, () => geo.poisson(width - m * 2, height - m * 2, params.spacing * k)) };
 
-  ctx.fillStyle = '#070707';
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = params.color;
-  ctx.beginPath();
-  for (const [x, y] of cache.points) {
-    const n = geo.noise(x * params.scale, y * params.scale, t * params.speed) * 0.5 + 0.5;
-    const r = n * n * params.dot;
+  // The biggest dots take the ink, smaller ones the accents in turn.
+  const colours = [...pal.accents, pal.ink];
+  const dots = colours.map(() => []);
+  for (const [px, py] of cache.points) {
+    const x = px + m, y = py + m;
+    const n = geo.noise(x * params.scale / k, y * params.scale / k, t * params.speed) * 0.5 + 0.5;
+    const r = n * n * params.dot * k;
     if (r < 0.2) continue;
-    ctx.moveTo(x + r, y);
-    ctx.arc(x, y, r, 0, geo.TAU);
+    dots[Math.min(colours.length - 1, Math.floor(n * n * colours.length * 1.2))].push(x, y, r);
   }
-  ctx.fill();
+  // Real arcs, one path a colour, so an SVG export has every dot.
+  colours.forEach((c, i) => {
+    const d = dots[i];
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    for (let j = 0; j < d.length; j += 3) {
+      ctx.moveTo(d[j] + d[j + 2], d[j + 1]);
+      ctx.arc(d[j], d[j + 1], d[j + 2], 0, geo.TAU);
+    }
+    ctx.fill();
+  });
 }
 `,
   },
@@ -677,22 +691,25 @@ export function draw({ ctx, t, width, height, params }) {
     id: 'geo-boids',
     name: 'Boids',
     runtime: 'canvas',
-    description: 'A flock: each bird steers to keep apart, align and stay close to its neighbours.',
+    description: 'A flock: each bird steers to keep apart, align and stay close to its neighbours, coloured by heading.',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
+  palette: { palette: 'chromotome/retro' },
   count: { value: 500, min: 10, max: 4000, step: 10 },
-  speed: { value: 3, min: 0.5, max: 10, step: 0.1, more: true },
-  vision: { value: 40, min: 10, max: 150, more: true },
   separation: { value: 1.5, min: 0, max: 4, step: 0.1 },
   alignment: { value: 1, min: 0, max: 4, step: 0.1 },
   cohesion: { value: 1, min: 0, max: 4, step: 0.1 },
+  speed: { value: 3, min: 0.5, max: 10, step: 0.1, more: true },
+  vision: { value: 40, min: 10, max: 150, more: true },
   tail: { value: 10, min: 2, max: 40, label: 'Tail length', more: true },
-  weight: { value: 1.5, min: 0.25, max: 6, step: 0.25, label: 'Line weight', more: true },
-  color: '#f5f5f5',
+  weight: { value: 2.5, min: 0.5, max: 6, step: 0.25, label: 'Line weight', more: true },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
 export const size = [1080, 1080];
 
+/** Steps flown before frame 0, so the first frame already shows a flock rather than a scatter. */
+const WARM_UP = 240;
 const flock = [];
 // The flock is rebuilt from the layer's seed whenever a setting changes, then stepped to the frame
 // shown: the same settings, seed and frame always give the same picture, however it was reached.
@@ -744,28 +761,42 @@ function step(width, height, p) {
 }
 
 export function draw({ ctx, width, height, params, frame }) {
-  const key = [params.count, params.speed, params.vision, params.separation, params.alignment, params.cohesion, width, height, geo.seed].join();
-  if (key !== built || frame < stepped) {
-    reset(width, height, params);
+  const { palette: pal } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  // The flock flies in the margin box, wrapping at its edges; it steps in 1080-scale units.
+  const bw = (width - m * 2) / k, bh = (height - m * 2) / k;
+  const key = [params.count, params.speed, params.vision, params.separation, params.alignment, params.cohesion, params.margin, width, height, geo.seed].join();
+  const target = WARM_UP + frame;
+  if (key !== built || target < stepped) {
+    reset(bw, bh, params);
     built = key;
-    stepped = -1;
+    stepped = 0;
   }
-  while (stepped < frame) {
-    step(width, height, params);
+  while (stepped < target) {
+    step(bw, bh, params);
     stepped++;
   }
-  ctx.fillStyle = '#070707';
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = params.color;
-  ctx.lineWidth = params.weight;
+  ctx.lineWidth = params.weight * k;
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  const k = params.tail / params.speed;
+  // Coloured by heading: each accent (and the ink) takes a share of the compass.
+  const colours = [pal.ink, ...pal.accents];
+  const paths = colours.map(() => new Path2D());
+  const tail = params.tail / params.speed;
   for (const b of flock) {
-    ctx.moveTo(b.x, b.y);
-    ctx.lineTo(b.x - b.vx * k, b.y - b.vy * k);
+    const i = Math.floor(((Math.atan2(b.vy, b.vx) + Math.PI) / geo.TAU) * colours.length) % colours.length;
+    const x = m + b.x * k, y = m + b.y * k;
+    // A tail that would cross the wrapped edge is cut at the box.
+    const tx = Math.min(width - m, Math.max(m, x - b.vx * tail * k)), ty = Math.min(height - m, Math.max(m, y - b.vy * tail * k));
+    paths[i].moveTo(x, y);
+    paths[i].lineTo(tx, ty);
   }
-  ctx.stroke();
+  colours.forEach((c, i) => {
+    ctx.strokeStyle = c;
+    ctx.stroke(paths[i]);
+  });
 }
 `,
   },
