@@ -1015,4 +1015,83 @@ export function draw({ ctx, t, width, height, params }) {
 }
 `,
   },
+  {
+    id: 'geo-joy',
+    name: 'Joy-division lines',
+    runtime: 'canvas',
+    description: 'Stacked ridge lines with noise peaks in the middle, each hiding the ones behind it; or palette bands.',
+    code: `// geo is the geometry toolkit, a global in every sketch.
+export const params = {
+  palette: { palette: 'gac/ink-on-paper' },
+  lines: { value: 60, min: 10, max: 140, step: 1, label: 'Lines' },
+  peak: { value: 0.6, min: 0, max: 1.5, step: 0.01, label: 'Peak' },
+  chaos: { value: 0.35, min: 0, max: 1, step: 0.01, label: 'Calm ↔ Chaos' },
+  style: { value: 'lines', options: ['lines', 'bands'] },
+  margin: { value: 0.1, min: 0, max: 0.2, step: 0.01, more: true },
+};
+
+export const size = [1080, 1080];
+/** The noise travels round a circle, so the ridges move and come back every 8 s. */
+export const loop = 8;
+
+const STEPS = 100; // points across each line: the ridges are smooth, and fewer points draw faster
+
+export function draw({ ctx, t, width, height, params }) {
+  const { palette: pal } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  const n = Math.max(2, Math.round(params.lines));
+  // The highest a peak can lift (env, a² × 1.8 and the fine ripple all at most 1) sets the room
+  // above the first line, so no peak leaves the box; the lines share the rest.
+  const box = height - 2 * m;
+  const most = params.peak * box * 0.26;
+  const ripple = 0.35 * (1.3 + params.chaos);
+  const top = m + Math.min(box * 0.6, most + (ripple * box) / n), bottom = height - m;
+  const gap = (bottom - top) / (n - 1);
+  const rise = most / 1.8;
+  const x0 = m + (width - 2 * m) * 0.08, x1 = width - m - (width - 2 * m) * 0.08;
+  const [ox, oy] = geo.withSeed(geo.seed, () => [geo.rand(100), geo.rand(100)]);
+  // The phase is rounded so the frame at 8 s is frame 0 exactly.
+  const phase = ((Math.round((t / loop) * 1e6) % 1e6) / 1e6) * geo.TAU;
+  const ring = 0.6, freq = 2 + params.chaos * 9;
+
+  ctx.fillStyle = pal.background;
+  ctx.fillRect(0, 0, width, height);
+  ctx.lineCap = 'round';
+  // Bands: background and the palette's colours in turn; Lines: every line hides those behind it.
+  const inks = [...new Set([pal.ink, ...pal.accents])].filter(c => c !== pal.background);
+  const accentLine = Math.round((n - 1) * (2 / 3));
+  // Back to front: the top line is furthest away, so it is drawn first.
+  for (let i = 0; i < n; i++) {
+    const base = top + i * gap;
+    const pts = [];
+    for (let s = 0; s <= STEPS; s++) {
+      const u = s / STEPS;
+      // Peaks gather in the middle; the edges stay nearly flat.
+      const env = Math.exp(-(((u - 0.5) / 0.17) ** 2));
+      const a = geo.noise(ox + u * freq + Math.cos(phase) * ring, oy + i * 0.21 + Math.sin(phase) * ring, i * 0.37) * 0.5 + 0.5;
+      const fine = geo.noise(ox + u * freq * 4, oy + i * 0.5, 7 + Math.sin(phase) * ring) * 0.5 + 0.5;
+      const lift = rise * env * a ** 2 * 1.8 + gap * 0.35 * fine * (0.3 + params.chaos);
+      pts.push([x0 + u * (x1 - x0), base - lift]);
+    }
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (const [x, y] of pts) ctx.lineTo(x, y);
+    const line = new Path2D();
+    line.moveTo(pts[0][0], pts[0][1]);
+    for (const [x, y] of pts) line.lineTo(x, y);
+    // Filled down to just below its own base, covering everything behind it.
+    const below = params.style === 'bands' ? base + gap + 1 : base + 1;
+    ctx.lineTo(x1, below);
+    ctx.lineTo(x0, below);
+    ctx.closePath();
+    ctx.fillStyle = params.style === 'bands' ? (i % 2 ? inks[(i >> 1) % inks.length] : pal.background) : pal.background;
+    ctx.fill();
+    ctx.strokeStyle = params.style === 'bands' ? pal.background : pal.ink;
+    ctx.lineWidth = 2.5 * k * (i === accentLine ? 1.8 : 1);
+    ctx.stroke(line);
+  }
+}
+`,
+  },
 ];
