@@ -32,15 +32,16 @@ describe('rebuilt presets follow the preset rules', () => {
       expect(ms).toBeLessThan(300);
     });
 
-    it(`${id}: complete at frame 0, loops back to it, or seeks as it plays`, { timeout: 60_000 }, async () => {
+    it(`${id}: complete at frame 0, loops back to it, or seeks as it plays`, { timeout: 180_000 }, async () => {
       const loop = loopOf(preset.code);
       const l = layer();
-      if (EVOLVING.has(id)) {
+      const far = EVOLVING[id];
+      if (far) {
         // Played in steps of 5 frames, against two straight jumps from frame 0.
-        const played = await frameHashes(l, Array.from({ length: 101 }, (_, i) => i * 5));
-        const jumped = await frameHashes(l, [0, 100, 500]);
+        const played = await frameHashes(l, Array.from({ length: far / 5 + 1 }, (_, i) => i * 5));
+        const jumped = await frameHashes(l, [0, 100, far]);
         expect(played[20], 'it moves').not.toBe(played[0]);
-        expect(jumped, 'frames 0, 100 and 500 are the same jumped to as played').toEqual([played[0], played[20], played[100]]);
+        expect(jumped, `frames 0, 100 and ${far} are the same jumped to as played`).toEqual([played[0], played[20], played[far / 5]]);
       } else if (loop > 0) {
         const moving = { ...l, values: { ...l.values, ...LOOP_VALUES[id] } };
         const [a, b, end] = await frameHashes(moving, [0, Math.round((loop * FPS) / 2), loop * FPS]);

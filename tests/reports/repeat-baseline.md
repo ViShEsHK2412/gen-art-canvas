@@ -12,8 +12,8 @@ Written by `src/features/sketch-host/repeat.slow.browser.test.ts` (seed 4127, fr
 | Contour map | `geo-contours` | pass | pass | pass |
 | Falling bodies | `falling-bodies` | pass | pass | pass |
 | Flow lines | `geo-flow-lines` | pass | pass | pass |
-| Game of Life | `geo-life` | pass | pass | pass |
-| L-system plant | `geo-lsystem` | pass | pass | pass |
+| L-system plants | `geo-lsystem` | pass | pass | pass |
+| Life & friends | `geo-life` | pass | pass | pass |
 | Noise grid | `noise-grid` | pass | pass | pass |
 | Offset rings | `geo-offset-rings` | pass | pass | pass |
 | Pencil study | `pencil-study` | pass | pass | pass |

@@ -48,14 +48,14 @@ type Meta = Omit<CatalogueEntry, keyof Preset>;
 /** Catalogue data per preset id, in gallery order within each category. */
 const META: Record<string, Meta> = {
   'geo-flow-lines': { category: 'Flow', tags: ['streamlines', 'noise', 'lines', 'field', 'particles', 'jobard-lefer'], shows: 'Evenly spaced streamlines through a noise field, coloured by direction.', next: 'Slide toward Chaos for curls, then switch Style to particles and play.' },
-  'noise-grid': { category: 'Flow', tags: ['noise', 'grid', 'angles'], shows: 'A grid of strokes turned by a noise field.', next: 'Raise the noise scale to see the field break up.' },
+  'noise-grid': { category: 'Flow', tags: ['noise', 'grid', 'angles'], shows: 'A grid of shapes turned, sized and coloured by a noise field.', next: 'Raise Rotation, then try each Shape.' },
   'geo-subdivision': { category: 'Geometry', tags: ['grid', 'recursive', 'rectangles', 'mondrian', 'bauhaus'], shows: 'A square split again and again, filled from the palette with one rare accent.', next: 'Raise Split bias for uneven thirds, then switch Style to Bauhaus.' },
   'geo-voronoi-cells': { category: 'Geometry', tags: ['voronoi', 'cells', 'relax', 'lloyd', 'stained glass'], shows: 'Relaxed Voronoi cells as stained glass, with a few panes catching the light.', next: 'Raise Relax to even the panes out, then widen the lead.' },
   'geo-offset-rings': { category: 'Geometry', tags: ['offset', 'rings', 'blobs', 'contour', 'riso'], shows: 'Blobs gathered on the thirds, repeated inward as rings, every other one dashed.', next: 'Raise Rings and lower Spacing, then turn on March the dashes and play.' },
   'geo-stipple': { category: 'Geometry', tags: ['dots', 'poisson', 'stipple', 'points'], shows: 'Dots spread evenly with Poisson-disc sampling.', next: 'Lower the spacing until the dots form a texture.' },
   'geo-lsystem': { category: 'Growth', tags: ['plant', 'l-system', 'branches', 'tree', 'fern', 'wind'], shows: 'A named plant grown from a rewriting rule, swaying in the wind.', next: 'Try each Species, then raise Depth and Wind and play.' },
   'geo-life': { category: 'Cellular', tags: ['life', 'conway', 'cells', 'automaton', 'highlife', 'brain'], shows: 'Life and three of its relatives, cells coloured by how long they have lived.', next: "Switch Rule to Brian's Brain and play, then lower Density." },
-  'geo-boids': { category: 'Particles', tags: ['flocking', 'boids', 'birds', 'simulation'], shows: 'Birds flocking with three simple rules.', next: 'Raise Cohesion, then lower Separation.' },
+  'geo-boids': { category: 'Particles', tags: ['flocking', 'boids', 'birds', 'simulation'], shows: 'Birds flocking with three simple rules, coloured by heading.', next: 'Raise Cohesion, then lower Separation.' },
   'pencil-study': { category: 'Line', tags: ['pencil', 'hatching', 'sketch', 'drawing', 'still life', 'rough'], shows: 'A small still life drawn in pencil, shaded away from the light.', next: 'Change Objects and the pencil, then turn on Rough mode.' },
   'geo-contours': { category: 'Line', tags: ['contours', 'topographic', 'marching squares', 'bands', 'map'], shows: 'A topographic map: filled bands with a heavier line every fifth level.', next: 'Lower Levels for broad bands, then turn on Drift and play.' },
   'falling-bodies': { category: 'Particles', tags: ['physics', 'matter', 'gravity', 'pile'], shows: 'Matter.js physics: bodies dropping into a pile.', next: 'Raise Bounce, then lower Gravity.', shelf: 'library' },
@@ -432,10 +432,12 @@ function roughStudy(pal, scene, shapes, k) {
     runtime: 'p5',
     description: 'A grid of squares rotated by noise.',
     code: `export const params = {
+  palette: { palette: 'chromotome/tundra3' },
   cell: { value: 45, min: 10, max: 160, label: 'Cell size' },
   amount: { value: 1, min: 0, max: 3, step: 0.05, label: 'Rotation' },
   shape: { value: 'square', options: ['square', 'circle', 'line'] },
   outline: true,
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
 function setup() {
@@ -444,17 +446,26 @@ function setup() {
 }
 
 function draw() {
-  background(7);
-  const s = params.cell;
-  for (let y = s; y < height; y += s) {
-    for (let x = s; x < width; x += s) {
-      const n = noise(x * 0.004, y * 0.004, frameCount * 0.01);
+  const pal = params.palette;
+  const k = min(width, height) / 1080;
+  const m = params.margin * min(width, height);
+  background(pal.background);
+  // The noise picks each cell's colour too: calm cells the ink, busy ones the accents.
+  const colours = [pal.ink, ...pal.accents];
+  const s = params.cell * k;
+  const cols = max(1, floor((width - m * 2) / s)), rows = max(1, floor((height - m * 2) / s));
+  const ox = (width - cols * s) / 2 + s / 2, oy = (height - rows * s) / 2 + s / 2;
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const x = ox + i * s, y = oy + j * s;
+      const n = noise(x * 0.004 / k, y * 0.004 / k, frameCount * 0.01);
+      const c = colours[min(colours.length - 1, floor(n * n * colours.length * 1.6))];
       push();
       translate(x, y);
       rotate(n * TWO_PI * params.amount);
-      if (params.outline) { stroke(245); noFill(); } else { noStroke(); fill(245); }
-      strokeWeight(0.5 + n * 2);
-      const d = s * 0.6 * n;
+      if (params.outline) { stroke(c); noFill(); } else { noStroke(); fill(c); }
+      strokeWeight((1.5 + n * 1.5) * k);
+      const d = s * 0.8 * n;
       if (params.shape === 'circle') circle(0, 0, d);
       else if (params.shape === 'line') line(-d / 2, 0, d / 2, 0);
       else rect(0, 0, d, d);
