@@ -13,6 +13,7 @@ Written by `src/features/sketch-host/repeat.slow.browser.test.ts` (seed 4127, fr
 | Contour map | `geo-contours` | pass | pass | pass |
 | Falling bodies | `falling-bodies` | pass | pass | pass |
 | Flow lines | `geo-flow-lines` | pass | pass | pass |
+| Joy-division lines | `geo-joy` | pass | pass | pass |
 | L-system plants | `geo-lsystem` | pass | pass | pass |
 | Life & friends | `geo-life` | pass | pass | pass |
 | Noise grid | `noise-grid` | pass | pass | pass |
