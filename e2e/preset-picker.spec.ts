@@ -14,7 +14,7 @@ test('searching "flow" shows Flow lines, and Enter adds it at the seed its card 
   await page.getByRole('searchbox', { name: 'Search presets' }).fill('flow');
   const card = page.getByRole('option', { name: /^Flow lines\./ });
   await expect(card).toBeVisible();
-  await expect(page.getByRole('option', { name: /^Game of Life\./ })).toHaveCount(0);
+  await expect(page.getByRole('option', { name: /^Life & friends\./ })).toHaveCount(0);
   await card.click();
   await card.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Add layer' })).toBeHidden();

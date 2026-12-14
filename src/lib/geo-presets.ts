@@ -771,58 +771,73 @@ export function draw({ ctx, width, height, params, frame }) {
   },
   {
     id: 'geo-life',
-    name: 'Game of Life',
+    name: 'Life & friends',
     runtime: 'canvas',
-    description: 'Conway’s cellular automaton on a wrapping grid, a set number of generations a second.',
+    description: 'Cellular automata (Life, HighLife, Brian’s Brain, Day & Night) on a wrapping grid, coloured by cell age.',
     code: `// geo is the geometry toolkit, a global in every sketch.
 export const params = {
-  cell: { value: 10, min: 4, max: 60, step: 1, label: 'Cell size' },
+  palette: { palette: 'chromotome/revolucion' },
+  rule: { value: 'Life', options: ['Life', 'HighLife', "Brian's Brain", 'Day & Night'] },
   density: { value: 0.3, min: 0.02, max: 0.9, step: 0.01, label: 'Density' },
-  rate: { value: 10, min: 1, max: 30, step: 1 }, // generations a second
-  gap: { value: 1, min: 0, max: 10, step: 0.5 },
-  variation: { value: 1, min: 1, max: 99, step: 1 },
-  color: '#f5f5f5',
+  speed: { value: 8, min: 1, max: 30, step: 1, label: 'Speed' }, // generations a second
+  cell: { value: 9, min: 4, max: 60, step: 1, label: 'Cell' },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
 export const size = [1080, 1080];
 
-// The board at generation g depends only on the params and g, so seeking and exports match.
-let life = { key: '', gen: 0, cols: 0, rows: 0, cells: new Uint8Array(0) };
+const RULES = { Life: 'B3/S23', HighLife: 'B36/S23', "Brian's Brain": 'brain', 'Day & Night': 'B3678/S34678' };
+/** Generations run before frame 0, so the first frame is already alive rather than random noise. */
+const WARM_UP = 40;
+/** The most cells across: past this a generation is too slow to keep frame 0 quick. */
+const MOST = 270;
 
-function next({ cols, rows, cells }) {
-  const out = new Uint8Array(cells.length);
-  for (let y = 0; y < rows; y++) {
-    const up = ((y + rows - 1) % rows) * cols, mid = y * cols, down = ((y + 1) % rows) * cols;
-    for (let x = 0; x < cols; x++) {
-      const l = x === 0 ? cols - 1 : x - 1, r = x === cols - 1 ? 0 : x + 1;
-      const n = cells[up + l] + cells[up + x] + cells[up + r] + cells[mid + l] + cells[mid + r] + cells[down + l] + cells[down + x] + cells[down + r];
-      out[mid + x] = n === 3 || (n === 2 && cells[mid + x]) ? 1 : 0;
-    }
-  }
-  return out;
+// The board at frame f is computed by stepping from the seed, so seeking, playing and exporting match.
+let life = { key: '', gen: -1, cols: 0, rows: 0, cells: new Uint8Array(0), age: new Uint16Array(0) };
+
+function step(rule) {
+  const cells = geo.cellular(life.cells, life.cols, life.rows, rule);
+  const age = life.age;
+  for (let i = 0; i < cells.length; i++) age[i] = cells[i] === 1 ? Math.min(65535, age[i] + 1) : 0;
+  life.cells = cells;
+  life.gen++;
 }
 
 export function draw({ ctx, t, width, height, params }) {
-  const cols = Math.max(1, Math.floor(width / params.cell)), rows = Math.max(1, Math.floor(height / params.cell));
-  const key = [params.cell, params.density, params.variation, width, height].join();
-  const target = Math.floor(t * params.rate);
+  const { palette: pal } = params;
+  const k = Math.min(width, height) / 1080;
+  const m = params.margin * Math.min(width, height);
+  const w = width - m * 2, h = height - m * 2;
+  const s = Math.max(params.cell * k, Math.max(w, h) / MOST);
+  const cols = Math.max(1, Math.floor(w / s)), rows = Math.max(1, Math.floor(h / s));
+  const rule = RULES[params.rule] ?? RULES.Life;
+  const key = [params.rule, params.density, params.cell, params.margin, width, height, geo.seed].join();
+  const target = WARM_UP + Math.floor(t * params.speed);
   if (key !== life.key || target < life.gen) {
-    const cells = geo.withSeed(params.variation, () => Uint8Array.from({ length: cols * rows }, () => (geo.rand() < params.density ? 1 : 0)));
-    life = { key, gen: 0, cols, rows, cells };
+    const cells = geo.withSeed(geo.seed, () => Uint8Array.from({ length: cols * rows }, () => (geo.rand() < params.density ? 1 : 0)));
+    life = { key, gen: 0, cols, rows, cells, age: Uint16Array.from(cells) };
   }
-  while (life.gen < target) {
-    life.cells = next(life);
-    life.gen++;
-  }
+  while (life.gen < target) step(rule);
 
-  ctx.fillStyle = '#070707';
+  ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = params.color;
-  const s = params.cell, g = Math.min(params.gap, s - 1);
-  const ox = (width - cols * s) / 2, oy = (height - rows * s) / 2;
-  ctx.beginPath();
-  for (let i = 0; i < life.cells.length; i++) if (life.cells[i]) ctx.rect(ox + (i % cols) * s + g / 2, oy + Math.floor(i / cols) * s + g / 2, s - g, s - g);
-  ctx.fill();
+  // Colour by age: newborn cells take the first accent, older ones the next, the oldest the ink.
+  // In Brian's Brain the dying cells take the second accent.
+  const colours = [...pal.accents.slice(0, 3), pal.ink];
+  const paths = colours.map(() => new Path2D());
+  const gap = s >= 6 * k ? Math.max(1, s * 0.12) : 0;
+  const ox = m + (w - cols * s) / 2, oy = m + (h - rows * s) / 2;
+  for (let i = 0; i < life.cells.length; i++) {
+    const c = life.cells[i];
+    if (!c) continue;
+    const a = life.age[i];
+    const bucket = c === 2 ? 1 : a <= 1 ? 0 : a <= 4 ? 1 : a <= 16 ? 2 : 3;
+    paths[Math.min(bucket, colours.length - 1)].rect(ox + (i % cols) * s + gap / 2, oy + Math.floor(i / cols) * s + gap / 2, s - gap, s - gap);
+  }
+  colours.forEach((c, i) => {
+    ctx.fillStyle = c;
+    ctx.fill(paths[i]);
+  });
 }
 `,
   },

@@ -39,6 +39,33 @@ export function createGeo(seed = 1) {
     return items[items.length - 1];
   }
 
+  /**
+   * One generation of a cellular automaton on a grid that wraps at the edges. cells holds one state
+   * per cell (row by row). rule is Life-like notation such as 'B3/S23' (states 0 and 1), or 'brain'
+   * for Brian's Brain (0 off, 1 on, 2 dying: off turns on with exactly 2 on neighbours).
+   */
+  function cellular(cells, cols, rows, rule) {
+    const out = new Uint8Array(cells.length);
+    const brain = rule === 'brain';
+    const born = new Uint8Array(9), survive = new Uint8Array(9);
+    if (!brain) {
+      const m = /^B(\d*)\/S(\d*)$/i.exec(rule);
+      if (!m) throw new Error(`geo.cellular: unknown rule ${rule}. Use notation such as 'B3/S23', or 'brain'.`);
+      for (const c of m[1]) born[+c] = 1;
+      for (const c of m[2]) survive[+c] = 1;
+    }
+    for (let y = 0; y < rows; y++) {
+      const up = ((y + rows - 1) % rows) * cols, mid = y * cols, down = ((y + 1) % rows) * cols;
+      for (let x = 0; x < cols; x++) {
+        const l = x === 0 ? cols - 1 : x - 1, r = x === cols - 1 ? 0 : x + 1;
+        const n = (cells[up + l] === 1) + (cells[up + x] === 1) + (cells[up + r] === 1) + (cells[mid + l] === 1) + (cells[mid + r] === 1) + (cells[down + l] === 1) + (cells[down + x] === 1) + (cells[down + r] === 1);
+        const s = cells[mid + x];
+        out[mid + x] = brain ? (s === 1 ? 2 : s === 2 ? 0 : n === 2 ? 1 : 0) : s === 1 ? survive[n] : born[n];
+      }
+    }
+    return out;
+  }
+
   // ---- measure ---------------------------------------------------------------------------------
   const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   function length(path, closed = false) {
@@ -675,7 +702,7 @@ export function createGeo(seed = 1) {
   return {
     // The layer's seed: a simulation rebuilt with withSeed(seed, ...) is the same however the frame was reached.
     seed,
-    TAU, rand, withSeed, pick,
+    TAU, rand, withSeed, pick, cellular,
     dist, length, area, centroid, bounds,
     circle, polygon, rect, grid,
     map, translate, scale, rotate,

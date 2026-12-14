@@ -3,7 +3,7 @@ import { frameHashes, redrawMs } from '@/features/sketch-host/repeat-check';
 import { layerFromPreset } from '@/lib/document';
 import { PRESET_SEED, PRESETS } from '@/lib/presets';
 import { FPS } from '@/lib/sketch-types';
-import { LOOP_VALUES, REBUILT_PRESETS } from '../rebuilt-presets';
+import { EVOLVING, LOOP_VALUES, REBUILT_PRESETS } from '../rebuilt-presets';
 
 /** The preset rules (phase-0.md, steps 0.16–0.23), checked for every rebuilt preset. */
 const loopOf = (code: string) => Number(/export const loop\s*=\s*([\d.]+)/.exec(code)?.[1] ?? 0);
@@ -32,10 +32,16 @@ describe('rebuilt presets follow the preset rules', () => {
       expect(ms).toBeLessThan(300);
     });
 
-    it(`${id}: complete at frame 0, or loops back to it`, { timeout: 60_000 }, async () => {
+    it(`${id}: complete at frame 0, loops back to it, or seeks as it plays`, { timeout: 60_000 }, async () => {
       const loop = loopOf(preset.code);
       const l = layer();
-      if (loop > 0) {
+      if (EVOLVING.has(id)) {
+        // Played in steps of 5 frames, against two straight jumps from frame 0.
+        const played = await frameHashes(l, Array.from({ length: 101 }, (_, i) => i * 5));
+        const jumped = await frameHashes(l, [0, 100, 500]);
+        expect(played[20], 'it moves').not.toBe(played[0]);
+        expect(jumped, 'frames 0, 100 and 500 are the same jumped to as played').toEqual([played[0], played[20], played[100]]);
+      } else if (loop > 0) {
         const moving = { ...l, values: { ...l.values, ...LOOP_VALUES[id] } };
         const [a, b, end] = await frameHashes(moving, [0, Math.round((loop * FPS) / 2), loop * FPS]);
         expect(b, 'it moves').not.toBe(a);
