@@ -56,7 +56,7 @@ const META: Record<string, Meta> = {
   'geo-lsystem': { category: 'Growth', tags: ['plant', 'l-system', 'branches', 'tree', 'fern', 'wind'], shows: 'A named plant grown from a rewriting rule, swaying in the wind.', next: 'Try each Species, then raise Depth and Wind and play.' },
   'geo-life': { category: 'Cellular', tags: ['life', 'conway', 'cells', 'automaton', 'highlife', 'brain'], shows: 'Life and three of its relatives, cells coloured by how long they have lived.', next: "Switch Rule to Brian's Brain and play, then lower Density." },
   'geo-boids': { category: 'Particles', tags: ['flocking', 'boids', 'birds', 'simulation'], shows: 'Birds flocking with three simple rules.', next: 'Raise Cohesion, then lower Separation.' },
-  'pencil-study': { category: 'Line', tags: ['pencil', 'hatching', 'sketch', 'drawing'], shows: 'Shapes drawn with a wobbly pencil and hatching.', next: 'Raise the roughness, then the hatch density.' },
+  'pencil-study': { category: 'Line', tags: ['pencil', 'hatching', 'sketch', 'drawing', 'still life', 'rough'], shows: 'A small still life drawn in pencil, shaded away from the light.', next: 'Change Objects and the pencil, then turn on Rough mode.' },
   'geo-contours': { category: 'Line', tags: ['contours', 'topographic', 'marching squares', 'bands', 'map'], shows: 'A topographic map: filled bands with a heavier line every fifth level.', next: 'Lower Levels for broad bands, then turn on Drift and play.' },
   'falling-bodies': { category: 'Particles', tags: ['physics', 'matter', 'gravity', 'pile'], shows: 'Matter.js physics: bodies dropping into a pile.', next: 'Raise Bounce, then lower Gravity.', shelf: 'library' },
   'swinging-chains': { category: 'Particles', tags: ['physics', 'planck', 'box2d', 'chains'], shows: 'Planck.js (Box2D) physics: chains swinging from pins.', next: 'Change the start angle, then the gravity.', shelf: 'library' },
@@ -231,49 +231,198 @@ export function draw({ ctx, width, height, params: p, frame }) {
     name: 'Pencil study',
     runtime: 'p5',
     libraries: ['p5-brush'],
-    description: 'Hatched shapes in pencil, charcoal or ink on paper, with p5.brush.',
+    description: 'A pencil still life: a few objects on a table, outlined and hatched with p5.brush, or roughly in Rough mode.',
     code: `export const params = {
-  shapes: { value: 12, min: 1, max: 60 },
-  pencil: { value: '2B', options: ['2B', 'HB', '2H', 'cpencil', 'charcoal', 'pen', 'rotring', 'marker'] },
-  hatch: { value: 7, min: 2, max: 40, label: 'Hatch spacing' },
-  angle: { value: 45, min: 0, max: 180, label: 'Hatch angle', more: true },
-  wobble: { value: 1, min: 0, max: 6, step: 0.1 },
-  ink: '#262626',
-  paper: '#f2efe8',
+  palette: { palette: 'gac/ink-on-paper' },
+  objects: { value: 3, min: 1, max: 5, step: 1, label: 'Objects' },
+  pencil: { value: '2B', options: ['2B', 'HB', '2H', 'cpencil', 'charcoal', 'pen', 'rotring'] },
+  hatch: { value: 9, min: 4, max: 30, step: 1, label: 'Hatch' }, // spacing of the shading lines
+  roughness: { value: 1, min: 0, max: 6, step: 0.1, label: 'Roughness' },
+  rough: { value: false, label: 'Rough mode' },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
 };
 
-let base = 0;
+const W = 1080, H = 1080;
 let drawn = '';
 
+// Objects are profiles: the half-width at height u (0 at the base, 1 at the top), as a share of the
+// object's width. \`rim\`: an opening drawn as an ellipse at the top. aspect: height over width.
+const KINDS = {
+  bottle: { aspect: [2.6, 3.4], rim: false, profile: u => (u < 0.55 ? 0.5 : u < 0.72 ? 0.5 - (u - 0.55) / 0.17 * 0.34 : 0.16) },
+  jar: { aspect: [1.1, 1.5], rim: true, profile: u => (u < 0.82 ? 0.5 : u < 0.9 ? 0.5 - (u - 0.82) / 0.08 * 0.12 : 0.38) },
+  vase: { aspect: [1.6, 2.2], rim: true, profile: u => 0.22 + 0.28 * Math.sin(Math.PI * (0.15 + u * 0.8)) },
+  bowl: { aspect: [0.4, 0.5], rim: true, profile: u => 0.28 + 0.22 * Math.sqrt(u) },
+  fruit: { aspect: [0.92, 1], rim: false, profile: u => Math.sqrt(Math.max(0, u * (1 - u))) },
+  cup: { aspect: [0.8, 1], rim: true, profile: u => 0.4 + 0.1 * u },
+};
+
+/** The outline of an object standing at (x, base), w wide and h tall: up the right side, down the left. */
+function outline(kind, x, base, w, h) {
+  const right = [], n = 28;
+  for (let i = 0; i <= n; i++) right.push([x + KINDS[kind].profile(i / n) * w, base - (i / n) * h]);
+  return [...right, ...right.reverse().map(([px, py]) => [2 * x - px, py])];
+}
+
+/** The part of a polygon right of the vertical line at x0: the side away from the light. */
+function rightOf(poly, x0) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const ina = a[0] >= x0, inb = b[0] >= x0;
+    if (ina) out.push(a);
+    if (ina !== inb) out.push([x0, a[1] + ((x0 - a[0]) / (b[0] - a[0])) * (b[1] - a[1])]);
+  }
+  return out;
+}
+
+const ellipse = (cx, cy, rx, ry, n = 40) => Array.from({ length: n }, (_, i) => [cx + Math.cos((i / n) * geo.TAU) * rx, cy + Math.sin((i / n) * geo.TAU) * ry]);
+
+/**
+ * A seeded still life: the objects stand on a tabletop whose front sits on the lower third line, the
+ * tallest object on a vertical third line. The table's back edge runs behind them, its front edge below.
+ */
+function compose(n, m) {
+  const box = { x0: m, x1: W - m, y0: m, y1: H - m };
+  const bh = box.y1 - box.y0;
+  const table = box.y0 + bh * (2 / 3);
+  const back = box.y0 + bh * 0.56, front = box.y0 + bh * 0.9;
+  const room = table - box.y0;
+  const names = Object.keys(KINDS);
+  const kinds = [];
+  // The focal object is a tall one; the rest are picked without repeats.
+  kinds.push(geo.pick(['bottle', 'vase', 'jar']));
+  while (kinds.length < n) {
+    const k = geo.pick(names.filter(name => !kinds.includes(name)));
+    kinds.push(k);
+  }
+  const objs = kinds.map((kind, i) => {
+    const h = room * (i === 0 ? geo.rand(0.62, 0.78) : geo.rand(0.2, 0.42));
+    const a = KINDS[kind].aspect;
+    return { kind, h, w: h / geo.rand(a[0], a[1]), back: i % 2 === 1 };
+  });
+  // Laid out left to right with small gaps, the focal object near a third line.
+  const order = [...objs.slice(1)];
+  const left = order.splice(0, Math.floor(order.length / 2));
+  const row = [...left, objs[0], ...order];
+  const gap = (box.x1 - box.x0) * 0.03;
+  let total = row.reduce((s, o) => s + o.w, 0) + gap * (row.length - 1);
+  // Too wide: everything shrinks to fit.
+  const fit = Math.min(1, ((box.x1 - box.x0) * 0.9) / total);
+  for (const o of row) { o.w *= fit; o.h *= fit; }
+  total *= fit;
+  let x = 0;
+  for (const o of row) { o.x = x + o.w / 2; x += o.w + gap; }
+  const focalX = box.x0 + (box.x1 - box.x0) * (geo.rand() < 0.5 ? 1 / 3 : 2 / 3);
+  const shift = Math.min(box.x1 - total, Math.max(box.x0, focalX - objs[0].x));
+  for (const o of row) {
+    o.x += shift;
+    o.base = table + (o.back ? -bh * 0.03 : 0); // back objects stand a little further up the table
+  }
+  // The back edge, broken where the objects stand in front of it.
+  const spans = row.map(o => [o.x - o.w / 2 - gap * 0.3, o.x + o.w / 2 + gap * 0.3]).sort((a, b) => a[0] - b[0]);
+  const backEdge = [];
+  let from = box.x0;
+  for (const [a, b] of spans) {
+    if (a - from > gap * 2) backEdge.push([[from, back], [a, back]]); // no stubs in the gaps between objects
+    from = Math.max(from, b);
+  }
+  if (box.x1 - from > gap * 2) backEdge.push([[from, back], [box.x1, back]]);
+  return { box, backEdge, front: [[box.x0, front], [box.x1, front]], objs: row.sort((a, b) => Number(b.back) - Number(a.back)) };
+}
+
 function setup() {
-  createCanvas(1080, 1080, WEBGL);
+  createCanvas(W, H, WEBGL);
   angleMode(DEGREES);
   brush.scaleBrushes(2.5);
-  base = floor(random(1e9));
 }
 
 function draw() {
-  // Brush strokes are slow, so the drawing is redone only when a parameter changes.
+  // Brush strokes are slow, so the drawing is redone only when a parameter changes. It is a still.
   const key = JSON.stringify(params);
   if (key === drawn) return;
   drawn = key;
-  randomSeed(base);
-  noiseSeed(base);
-  background(params.paper);
-  if (params.wobble > 0) brush.wiggle(params.wobble);
-  else brush.noField();
-  brush.set(params.pencil, params.ink, 1.6);
-  brush.hatch(params.hatch, params.angle, { rand: 0.1 });
-  const w = width * 0.4;
-  for (let i = 0; i < params.shapes; i++) {
-    const x = random(-w, w);
-    const y = random(-w, w);
-    const s = random(60, 220);
-    if (random() < 0.5) brush.rect(x, y, s, s * random(0.5, 1.5), 'center');
-    else brush.circle(x, y, s / 2);
+  const pal = params.palette;
+  const m = params.margin * Math.min(W, H);
+  const seed = Math.floor(geo.seed);
+  randomSeed(seed);
+  noiseSeed(seed);
+  const scene = geo.withSeed(seed, () => compose(params.objects, m));
+  const shapes = [];
+  for (const o of scene.objs) {
+    const body = outline(o.kind, o.x, o.base, o.w, o.h);
+    const rimW = KINDS[o.kind].profile(1) * o.w;
+    shapes.push({
+      body,
+      rim: KINDS[o.kind].rim ? ellipse(o.x, o.base - o.h, rimW, rimW * 0.22) : null,
+      shade: rightOf(body, o.x + o.w * 0.08),
+      // The cast shadow: light from the upper left throws it right, along the table.
+      shadow: ellipse(o.x + o.w * 0.55, o.base, o.w * 0.75, Math.max(6, o.w * 0.1)).filter(([px]) => px > o.x).map(([px, py]) => [Math.min(px, scene.box.x1), py]),
+    });
   }
+  background(pal.background);
+  const k = Math.min(W, H) / 1080;
+  if (params.rough) roughStudy(pal, scene, shapes, k);
+  else brushStudy(pal, scene, shapes, k);
+}
+
+/** The pencil drawing, with p5.brush. */
+function brushStudy(pal, scene, shapes, k) {
+  push();
+  translate(-W / 2, -H / 2);
+  if (params.roughness > 0) brush.wiggle(params.roughness);
+  else brush.noField();
+  // Shadows first: dense crossed hatching, no outline.
+  brush.noStroke();
+  brush.hatch(params.hatch * 0.6, 30, { rand: 0.15 });
+  brush.hatchStyle(params.pencil, pal.ink, 1.5 * k);
+  for (const s of shapes) if (s.shadow.length > 2) brush.polygon(s.shadow);
+  // Shaded sides: hatching at the light's angle.
+  brush.hatch(params.hatch, 50, { rand: 0.1 });
+  for (const s of shapes) if (s.shade.length > 2) brush.polygon(s.shade);
   brush.noHatch();
-  brush.line(-w, w + 60, w, w + 60);
+  // Outlines, then the table: a heavier line across the margin box.
+  brush.set(params.pencil, pal.ink, 2.5 * k);
+  for (const s of shapes) {
+    brush.polygon(s.body);
+    if (s.rim) brush.polygon(s.rim);
+  }
+  for (const [[ax, ay], [bx, by]] of scene.backEdge) brush.line(ax, ay, bx, by);
+  brush.set(params.pencil, pal.ink, 2.5 * 1.8 * k);
+  brush.line(scene.front[0][0], scene.front[0][1], scene.front[1][0], scene.front[1][1]);
+  pop();
+}
+
+/** Rough mode: the Sketchy shapes look, lines that wobble like a quick marker drawing. */
+function roughStudy(pal, scene, shapes, k) {
+  const r = params.roughness * 2;
+  const lines = [];
+  for (const s of shapes) {
+    if (s.shadow.length > 2) for (const h of geo.hatch(s.shadow, params.hatch * 0.6, -0.5)) lines.push(...geo.rough(h, { roughness: r * 0.5, passes: 1 }));
+    if (s.shade.length > 2) for (const h of geo.hatch(s.shade, params.hatch, -0.9)) lines.push(...geo.rough(h, { roughness: r * 0.5, passes: 1 }));
+  }
+  const outlines = [];
+  for (const s of shapes) {
+    outlines.push(...geo.rough(s.body, { roughness: r, passes: 2, closed: true }));
+    if (s.rim) outlines.push(...geo.rough(s.rim, { roughness: r * 0.6, passes: 2, closed: true }));
+  }
+  for (const e of scene.backEdge) outlines.push(...geo.rough(e, { roughness: r, passes: 2 }));
+  const table = geo.rough(scene.front, { roughness: r, passes: 2 });
+  push();
+  translate(-W / 2, -H / 2);
+  noFill();
+  stroke(pal.ink);
+  const trace = (paths, weight) => {
+    strokeWeight(weight);
+    for (const p of paths) {
+      beginShape();
+      for (const [x, y] of p) vertex(x, y);
+      endShape();
+    }
+  };
+  trace(lines, 1.5 * k);
+  trace(outlines, 2.5 * k);
+  trace(table, 2.5 * 1.8 * k);
+  pop();
 }
 `,
   },
