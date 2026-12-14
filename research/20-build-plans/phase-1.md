@@ -10,13 +10,47 @@ Give the app its new core: one document that every view shares, evaluated in a w
 - art is sharp at any zoom;
 - commands can be searched with Ctrl+K and F3.
 
+## Updated after Phase 0 (2026-12-15)
+
+This plan was written before Phase 0 was built. Phase 0's gate and report ([phase-0.md](phase-0.md#phase-report)) changed these things, and the steps below are edited to match (each edit says "after Phase 0"):
+
+- **Where the old-project goldens live.** They are a vitest browser test, `tests/golden/old-projects.browser.test.ts` (run by `npm run test:golden`), at half size (540 px on the long side), frames 0 and 60, in `tests/fixtures/projects/golden/`. There is no `e2e/pixel/old-projects.spec.ts`. Step 1.0 extends the vitest spec. The 13 preset goldens (`tests/golden/presets.browser.test.ts`, `tests/fixtures/presets/`) and the repeat check join the "pixel-identical" gate, because the rebuilt presets use `geo` booleans, offsets and noise.
+- **New in the code since this plan:**
+  - a `palette` Param type;
+  - `more: true` on params;
+  - `geo.seed`, `geo.pick`, `geo.cellular` and `geo.withSeed`;
+  - the v1 actions `seeds` and `restoreSettings`, and `add` with a seed;
+  - the camera and View options saved per project in localStorage, outside the document (DN-4);
+  - the snapshot ring (0.14);
+  - Pixi loaded lazily by the viewport (0.26);
+  - the GIF single-palette path, which keeps frames as PNGs (0.24);
+  - the lazy panels with idle prefetch (`src/app/lazy-panels.tsx`, 0.25);
+  - the preset picker's thumbnail worker (0.20).
+
+  Steps 1.1, 1.4, 1.7, 1.15 and 1.19 carry them over.
+- **A Pixi lesson for the display (1.15).** Pixi 8's `render()` makes whatever it renders a render group, for good. Rendering the board alone, for a snapshot or a pixel read, turned it into one, and the camera was then applied twice (fixed at the Phase 0 gate with `ownPassDone()`). The three-layer display sets render groups on purpose, so every partial render must leave them as they were. `e2e/snapshots.spec.ts` checks it zoomed out.
+- **Phase 0's open items are scheduled here:**
+  - open a project in ≤ 1 s, measured 2.9–4.1 s (picture cache in 1.14, plus a **staggered sketch start**, new in 1.14);
+  - the PixiJS layers of doc L that hit the 10 s setup watchdog when 50 layers boot together (the same staggered start);
+  - pan/zoom display frames, measured only on SwiftShader (a real-GPU measurement, new in 1.15);
+  - the first-load size (302 KB against an approved 332 KB; see DECISION 1.J);
+  - the v1 reducer returning `undefined` for an unknown action (gone with `reduce` in 1.21).
+- **Test scope (your call during Phase 0):**
+  - each step runs its own tests, plus typecheck and lint, plus the fixture goldens when it touches rendering, saving or the document;
+  - the full suites (`npm run gate`: check, goldens, size check, Playwright and perf) run at the phase gate on a clean clone;
+  - each step is pushed to `origin main` when it is committed.
+- **Speed checks:**
+  - the regression floor is at least a tenth of a timing's budget;
+  - pan/zoom long frames are measured as a share of display frames;
+  - cold start varies about 2× on this machine (0.72–1.40 s for the same code), so a cold-start "regression" is rerun before it is believed.
+
 ## Entry conditions
 
-- Phase 0 is signed off. That means:
+- Phase 0 is signed off (2026-12-15). That means:
   - `npm run check` runs vitest;
   - Playwright, pixelmatch, fast-check and the perf harness (`src/lib/perf.ts` with the WebGL context counter, reference docs S/M/L in `tests/fixtures/reference-docs/`, the `perf/` LoAF specs, the HUD) is in (0.5, 0.12);
   - the d3-zoom camera, the View menu, Present, the lazy panels and the GIF palette fix exist in `src/features/canvas/`.
-- `tests/fixtures/projects/` holds v1 projects (0.3), and each has **baseline renders captured by the pre-Phase-1 code** in `tests/fixtures/projects/golden/`: 0.3 stores PNG at frames 0 and 60; step 1.0 adds frames 30 and 119, plus GIF, MP4 (decoded frames), SVG and HTML, and checks the set.
+- `tests/fixtures/projects/` holds v1 projects (0.3), and each has **baseline renders captured by the pre-Phase-1 code** in `tests/fixtures/projects/golden/`. 0.3 stores PNG at frames 0 and 60, at half size, in the vitest spec `tests/golden/old-projects.browser.test.ts`. Step 1.0 adds frames 30 and 119, plus GIF, MP4 (decoded frames), SVG and HTML, and checks the set (after Phase 0).
 - The user has said go.
 
 ## What exists today (the code this phase changes)
@@ -55,12 +89,22 @@ Give the app its new core: one document that every view shares, evaluated in a w
 - **`src/features/export/encode.ts`:** `runExport` composes on the main thread, quantises GIF frames there, and calls mediabunny's `CanvasSource.add` there.
 - **`sketch-viewport.tsx`:** Pixi sprites per layer, and **SVG transform handles**.
 - **`sketch.worker.ts:716`:** density is clamped to at least 1.
+- **Added by Phase 0** (after Phase 0):
+  - `params.ts` has a `palette` type (`{palette: 'chromotome/…'}`, resolved through `src/lib/palettes/`) and reads `more: true`;
+  - `geo` has `seed`, `pick`, `cellular` and `withSeed`;
+  - `document.ts` has the `seeds` and `restoreSettings` actions, and `add` takes a seed;
+  - the camera and View options (checkerboard, ground, outside, HUD) are saved per project in localStorage by `src/features/canvas/view-store.ts`, never in the document;
+  - `sketch-viewport.tsx` loads `pixi.js` with `import()`, keeps a snapshot ring (`snapshots.ts`) and blends the layers in their own pass (`AlphaFilter` on `board`);
+  - `encode.ts` writes GIFs in one pass, keeping frames as PNGs, with `paletteIndexer`;
+  - the code, nodes, timeline and export panels load through `src/app/lazy-panels.tsx`;
+  - thumbnails come from `renderFirstFrame` and `encode.worker.ts`, cached in idb-keyval;
+  - `scripts/check-bundle.mjs` checks the first-load JS against `perf/bundle-budget.json` (332 KB).
 
 ---
 
 ## Steps
 
-**The strangler rule.** The v2 document lands first, behind a legacy view (`toLegacy`) and a legacy action bridge. That way every existing panel keeps working while the new parts arrive one at a time. Step 1.21 removes the old paths. Every commit leaves `npm run check` green and the fixture pixel test passing.
+**The strangler rule.** The v2 document lands first, behind a legacy view (`toLegacy`) and a legacy action bridge. That way every existing panel keeps working while the new parts arrive one at a time. Step 1.21 removes the old paths. Every commit leaves the app working. It runs that step's tests, plus the fixture goldens when it touches rendering, saving or the document; the full suites run at the gate (after Phase 0).
 
 ### Step 1.0 — Baselines check
 - **Goal:** prove the old-project gate has something to compare against before anything changes.
@@ -76,10 +120,11 @@ Give the app its new core: one document that every view shares, evaluated in a w
     - add-on libraries;
     - a pre-groups/pre-libraries file with missing fields;
     - a folder save with a missing code file;
-  - extend `e2e/pixel/old-projects.spec.ts` (0.3; no second spec): it renders every fixture through the export path at frames 0, 30, 60 and 119 and in every format, and compares with pixelmatch (threshold 0, `includeAA: true`) against `tests/fixtures/projects/golden/`;
+  - extend `tests/golden/old-projects.browser.test.ts` (0.3; no second spec; after Phase 0 it is a vitest browser test, not a Playwright one): it renders every fixture through the export path at frames 0, 30, 60 and 119 and in every format, and compares with pixelmatch (threshold 0, `includeAA: true`) against `tests/fixtures/projects/golden/`. Goldens stay at half size;
+  - also covered (after Phase 0): a palette param, a `more` param, the 13 preset goldens, and the repeat check (`*.slow.browser.test.ts`); all four run in `npm run test:golden`;
   - the new goldens are written with `npm run fixtures:update` on the pre-Phase-1 code, with the reason in the commit.
 - **Tests:** the spec passes on the current `main`.
-- **Done when:** every fixture has stored baselines, and the spec is green in `npm run gate` (the Playwright `pixel` project, DN-5).
+- **Done when:** every fixture has stored baselines, and `npm run test:golden` is green.
 - **Commit:** `test: fixture baselines for the phase 1 gate`
 
 ### Step 1.1 — Document v2 types and schema
@@ -179,7 +224,7 @@ interface AssetRef { hash: string; name: string; mime: string; bytes: number }
 
 ```ts
 interface ParamMeta {
-  key: string; label: string; type: 'number' | 'boolean' | 'color' | 'select' | 'text' | 'point';
+  key: string; label: string; type: 'number' | 'boolean' | 'color' | 'select' | 'text' | 'point' | 'palette';  // palette: after Phase 0 (0.18), never keyed
   default: ParamValue;
   unit?: 'length' | 'angle' | 'count' | 'percent' | 'time';
   range?: [number, number];          // hard: typing clamps here
@@ -295,7 +340,7 @@ interface ParamMeta {
 ### Step 1.4 — The legacy action bridge, and switching the app to the v2 store
 - **Goal:** the app runs on the v2 store, with unchanged panels.
 - **Files:**
-  - new `src/features/document/legacy-actions.ts`: maps every v1 `Action` to v2 recipes and their mergeKey;
+  - new `src/features/document/legacy-actions.ts`: maps every v1 `Action` to v2 recipes and their mergeKey, including Phase 0's `seeds` (one undo step per roll), `restoreSettings` (one step for every layer) and `add` with a seed (after Phase 0);
   - `src/app/app.tsx`:
     - creates the v2 store and the session;
     - `useDocument` now returns `toLegacy(...)`;
@@ -377,7 +422,8 @@ interface ParamMeta {
 - **Tests:**
   - for every fixture and frames 0..duration step 7, `resolve` equals `paramsAt` and `transformAt`;
   - `{value: 5, softMin: 0, softMax: 10, min: -100, max: 100}` parses;
-  - `more: true` gives tier `more`.
+  - `more: true` gives tier `more`;
+  - (after Phase 0) a palette Param resolves to its palette object, is never keyed, and a saved palette from a lazy library survives (as `mergeValues` does today).
 - **Done when:** the host pool runs only on `resolve.ts`, and the fixture spec is green.
 - **Commit:** `feat: param metadata hints and one shared param resolver`
 
@@ -482,7 +528,8 @@ class SceneIndex { load(items); update(id, bbox); remove(id); search(rect): Id[]
     - ring count;
     - holes;
     - bounding box;
-  - the fixture pixel spec passes at threshold 0. Any residual pixel difference goes to the approved-differences list for your sign-off (see DECISION 1.B).
+  - the fixture pixel spec passes at threshold 0. Any residual pixel difference goes to the approved-differences list for your sign-off (see DECISION 1.B);
+  - (after Phase 0) the preset goldens and the repeat check pass too: Offset rings (`geo.offset`), Voronoi stained glass (`geo.inset`) and the boolean nodes use Clipper.
 - **Then (second commit):**
   - remove `clipper-lib` from `dependencies`;
   - remove the `ClipperLib` branch in `geo.js`;
@@ -507,7 +554,7 @@ class SceneIndex { load(items); update(id, bbox); remove(id); search(rect): Id[]
 - **Tests:**
   - noise v2 is deterministic per seed;
   - `loopNoise(t)` equals `loopNoise(t + period)` exactly;
-  - migrated Generators render pixel-identical (fixture spec);
+  - migrated Generators render pixel-identical (fixture spec), and the preset goldens are unchanged (Flow lines, Contour map, Joy-division lines and Noise grid call `geo.noise`; after Phase 0);
   - a new Generator uses v2.
 - **Done when:** the fixture spec is green.
 - **Commit:** `feat: fastnoise-lite and looping simplex noise in the engine`
@@ -630,9 +677,14 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
   - `close()` on eviction;
   - usage shows in the HUD's cache line (0.12 adds the line; this step feeds it the picture-cache bytes).
 - **Patch feed:** the store's `onPatches` events are batched per rAF into one `patch()` call.
+- **Staggered sketch start** (after Phase 0: open M took 2.9–4.1 s, and doc L's two PixiJS layers hit the 10 s setup watchdog when 50 layers booted at once):
+  - `host-pool.ts` boots sketch hosts at most 4 at a time, layers on screen first and top to bottom, then the rest;
+  - a host's setup watchdog counts from its own start, not from the queue;
+  - layers still queued show the booting state, as today;
+  - test: doc L boots with no watchdog stops, and the HUD shows no stopped layers.
 - **Tests:**
   - **mailbox unit test:** 100 requests in 50 ms give at most 2 evaluations, and only the latest answer is applied;
-  - **worker e2e:** S/M docs open in ≤ 1 s to the first picture;
+  - **worker e2e:** S/M docs open in ≤ 1 s to the first picture (`open-project.m.first-picture`, a recorded breach since 0.5, must pass here);
   - a Shape fixture renders identically through the worker and through the core in node (pixelmatch 0);
   - the cache evicts at its cap and never exceeds 256 MB in the L-doc scenario;
   - timings are present for every demanded object.
@@ -667,6 +719,13 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
 
     It redraws the move, scale and rotate handles and the anchor cross, with the same behaviour as the SVG version (Shift: 15° steps; arrows nudge 1, or 10 with Shift).
   - **The state page:** idle, hover, each handle being dragged, locked, a rotated layer, a layer 100,000 px away, DPR 1, 1.25, 1.5, 2 and 3, and zoom at 1%, 100% and 6400%. Run the break-ui pass and fix what breaks before wiring the overlay in.
+  - **Carried over from Phase 0** (after Phase 0):
+    - the checkerboard, Dim and Clip, sharp pixels from 400%, mipmaps and the layers' own blend pass;
+    - Present (zero UI pixels), the snapshot ring and split compare, and the HUD's RGBA read;
+    - all of these keep passing in their 0.10–0.14 tests;
+    - every render of a part of the scene on its own (snapshot, RGBA, thumbnails of runs) restores the render-group flags it found, because Pixi's `render()` turns its target into a render group for good (the 0.14 bug found at the Phase 0 gate);
+    - Pixi stays lazy-loaded (0.26), and the overlay waits for it like the scene does.
+  - **Pan/zoom on a real GPU:** Phase 0 measured display frames only on SwiftShader (300–733 ms p95, a recorded breach). This step adds a local run of `perf/pan-zoom.spec.ts` in headed Chrome on the GPU at DPR 1.25, as README §3 asks. Its numbers are the ones judged against 16.7 ms; the SwiftShader numbers stay recorded only.
 - **Tests:**
   - **V4:** read back the overlay at DPR 1, 1.25, 1.5 and 2; no edge pixel may sit between 35% and 65% grey;
   - **V5:** handle size 8 ± 0.5 px and 1-device-px lines at 5 zoom levels from 1% to 6400%;
@@ -737,7 +796,7 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
   - `src/features/input/command-search.tsx`;
   - state page `src/states/command-search/`.
 
-  Changed: `app.tsx`'s `onKey` handler moves into the registry, keeping Phase 0's Space tap/hold.
+  Changed: `app.tsx`'s `onKey` handler moves into the registry, keeping Phase 0's Space tap/hold. After Phase 0, the canvas keys live in `src/features/canvas/use-canvas-keys.ts` (zoom, Fit, Space, Z, F, Shift+F5 and holding F5, Alt+H, Ctrl+\\); they register as commands too, and keep their timing rules (a Space tap is timed by the key events' own timestamps; F5 never reloads).
 - **Uses:**
   - `tinykeys@^4.0.1`;
   - `cmdk@^1.1.1`: use only its `Command` primitive, inside the design-system `Dialog` (`src/design-system/components/dialog.tsx`, our own component today; Phase 0 wraps only Menu, Popover and Tooltip in Base UI), never `Command.Dialog`.
@@ -764,7 +823,7 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
 - **Files:**
   - new `src/features/export/export.worker.ts`;
   - new `export-client.ts`;
-  - `encode.ts`: split into `encode-core.ts` (worker side: compose, gifenc with Phase 0's single palette, mediabunny `CanvasSource` on an `OffscreenCanvas`, `StreamTarget` to the transferred `FileSystemWritableFileStream`, or `BufferTarget`) and a thin main-side `runExport`;
+  - `encode.ts`: split into `encode-core.ts` (worker side: compose, gifenc with Phase 0's single palette (0.24 keeps frames as PNGs, then quantises and maps them with `paletteIndexer`; that whole stage moves), mediabunny `CanvasSource` on an `OffscreenCanvas`, `StreamTarget` to the transferred `FileSystemWritableFileStream`, or `BufferTarget`) and a thin main-side `runExport`;
   - `src/lib/compose.ts`: runs in the worker unchanged.
 - **Details:**
   - the main thread still steps the sketch hosts (`render-frames.ts`) and **transfers** each layer `ImageBitmap` to the export worker;
@@ -773,7 +832,8 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
   - PNG `convertToBlob` also moves to the worker;
   - cancel aborts both sides and removes the partial file, as today.
 - **Tests:**
-  - every export format is byte- or pixel-identical to the Phase 0 baselines;
+  - every export format is byte- or pixel-identical to the Phase 0 baselines, including the 0.24 GIF tests (one global table, no flicker, frame order);
+  - the export panel still loads on demand (0.25), with the worker created on first export;
   - LoAF records 0 tasks over 50 ms during a 1080p60 export of doc M;
   - export speed ≥ 1× real time;
   - PNG 4K in ≤ 3 s.
@@ -822,7 +882,7 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
   - the leak test (open and close M 10 times: heap ≤ +10%, worker and texture counters back to baseline).
 - **Done when:**
   - no import of `@/lib/document` reducers remains;
-  - bundle first-load JS is still ≤ 250 KB gzip, with paper, clipper2 and fastnoise in worker chunks only.
+  - bundle first-load JS stays within `perf/bundle-budget.json` (`npm run check:bundle`), with paper, clipper2 and fastnoise in worker chunks only; see DECISION 1.J (after Phase 0: 250 KB became an approved 332 KB in Phase 0).
 - **Commit:** `refactor: remove the legacy document paths`
 
 ### Step 1.22 — WebGL context budget and cost display
@@ -845,7 +905,7 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
 From README §3:
 - [ ] All step tests pass, and `npm run check` is green (design system, typecheck, lint, vitest).
 - [ ] **Preview equals export:** the pixel test passes for PNG, video, GIF, SVG and the web page, on SwiftShader in CI, and fails if skipped.
-- [ ] **Old projects:** every fixture renders pixel-identical to its pre-Phase-1 baseline, or with an approved, listed difference (DECISIONS 1.A and 1.B).
+- [ ] **Old projects:** every fixture renders pixel-identical to its pre-Phase-1 baseline, or with an approved, listed difference (DECISIONS 1.A and 1.B). The preset goldens and the repeat check pass too (after Phase 0).
 - [ ] **Speed (19 §3.3), for what Phase 1 touched:**
   - ≤ 8 ms main thread per frame during drag, pan and zoom;
   - the dragged object follows in 1 frame;
@@ -862,6 +922,8 @@ From README §3:
   - picture cache ≤ 256 MB;
   - heap ≤ +10% after 10 cycles;
   - ≤ 4 WebGL contexts;
+  - first-load JS within the agreed budget (DECISION 1.J);
+  - pan/zoom display frames judged on the real-GPU run (1.15);
   - no regression over 20% against the stored baselines.
 - [ ] **Complexity:**
   - with nothing selected, at most 4 screen regions show;
@@ -873,7 +935,7 @@ From README §3:
   - a 320×200 panel;
   - huge counts, an empty document, long names.
 - [ ] A phase report is appended below: what was built, deviations, measured budgets and known issues.
-- [ ] The user's hands-on sign-off, then the final commit (pushed only if asked; no Co-Authored-By lines).
+- [ ] The user's hands-on sign-off, then the final commit (every step is pushed to `origin main` as it is committed; never `production`; no Co-Authored-By lines).
 
 From 19, Phase 1 "Done when":
 - [ ] Every saved project renders pixel-identical to before.
@@ -924,6 +986,15 @@ From 19, Phase 1 "Done when":
 - **DECISION NEEDED 1.I — Param resolution on the main thread for sketches.**
   - **Recommendation:** `resolve.ts` is one pure module. The evaluator worker runs it, and the host pool runs it on the main thread too, so sketch stepping gains no async hop. This stays deterministic, because controllers are pure functions of (Param, frame, copy, seed).
 
+- **DECISION NEEDED 1.J — The first-load budget in Phase 1** (after Phase 0). 19 §3.3 now says 332 KB for Phase 0 and "back toward 250 KB in Phase 1". Phase 1 adds startup code: immer, zod/mini, use-sync-external-store and the document store. cmdk and comlink can load on demand.
+  - **Recommendation:**
+    - the check keeps 332 KB through Phase 1, so Phase 1 must absorb its own additions;
+    - 1.21 tries to cut toward 250 KB:
+      - culori (~24 KB) loads with the palette Generate tab;
+      - the evaluator and the kernel stay in workers;
+      - acorn moves into the evaluator worker if `analyzeSketch` can run there without delaying the first picture;
+    - if the result is lower, the budget drops to it + 10%. It is never raised without asking you.
+
 ## Risks and fallbacks
 
 | Risk | Sign | Fallback |
@@ -939,6 +1010,8 @@ From 19, Phase 1 "Done when":
 | Moving the export to a worker changes colour (canvas colour space) | Pixel spec diff on video/GIF | Create the worker's OffscreenCanvas with the same `colorSpace: 'srgb'` and `willReadFrequently` settings as today, and compare against the Phase 0 baselines frame by frame |
 | cmdk drags in Radix primitives | Bundle or styling clash | Use only the `Command` primitive inside our Base UI dialog. It loads lazily, with the palette |
 | Too many steps for one sign-off | Long review | Each step is its own commit and keeps the app working. You can try any of them on its own |
+| A partial Pixi render leaves a render-group flag behind (after Phase 0) | The live picture draws at zoom² or offset after a snapshot, export preview or pixel read | Restore the flags after every partial render (`ownPassDone`), and keep the zoomed-out snapshot test |
+| A worker that fails to load answers nothing (after Phase 0) | Thumbnails, settled art or exports wait for good | Every worker client rejects its waiting requests on `error`, and the next request starts a fresh worker (as `thumbnails.ts` does since the gate) |
 
 ## Phase report
 

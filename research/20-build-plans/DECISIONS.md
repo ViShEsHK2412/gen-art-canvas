@@ -2,6 +2,12 @@
 
 This file collects every "DECISION NEEDED" the phase planners raise. Each has a recommendation; the user approves or changes them. Once decided, a decision moves to the "Decided" table, and the phase file is updated to match.
 
+## Open (raised after Phase 0, 2026-12-15)
+
+| # | Question | Recommendation |
+|---|---|---|
+| 1-J | The first-load budget during Phase 1 (Phase 0 ended at 302 KB against an approved 332 KB, and Phase 1 adds startup code) | Keep the check at 332 KB through Phase 1, so Phase 1 absorbs its own additions; in 1.21 try to cut toward 250 KB (culori loaded with the Generate tab, acorn into the evaluator worker if it doesn't delay the first picture), and lower the budget to the result + 10%; never raise it without asking |
+
 ## All approved
 
 **2026-12-12: the user approved every recommendation below as written.** Each phase file already follows these recommendations. If one turns out wrong while building, raise it with the user before changing it.

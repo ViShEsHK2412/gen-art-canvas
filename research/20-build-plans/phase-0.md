@@ -738,7 +738,7 @@ Every rebuilt preset meets these rules, and a shared test (`src/lib/presets.brow
   3. If it is still over, **stop and ask you**: present the numbers and propose a budget of measured + 10% as the Phase 0 figure, written into 19 §3.3 and `bundle-budget.json`, with a Phase 1 revisit (the viewport may move into a worker with the three-layer display). This is never silently raised.
 - **Tests:** the script itself; a unit test with a fixture manifest.
 - **Done when:**
-  - [ ] the check passes against 250 KB, or against a budget you approved, recorded in the phase report.
+  - [x] the check passes against 250 KB, or against a budget you approved, recorded in the phase report.
 - **Commit:** `perf: check the first-load size against its budget`
 
 ---
@@ -775,7 +775,7 @@ Run `npm run gate` on a clean clone, then the manual items.
   - 8 snapshots;
   - the picker with every thumbnail failed.
 - [x] 7. The phase report is appended below: what was built, deviations (DN-1 placement, any budget exception), the measured budgets table, and known issues.
-- [ ] 8. Your hands-on sign-off, then the final commit; push only if asked.
+- [x] 8. Your hands-on sign-off (given 2026-12-15, in the dev build: "its working"), then the final commit.
 
 **Canvas rules (X §4):**
 - [ ] V1 (main-thread work and no React commit pass; the frame rate is a recorded SwiftShader breach, Phase 1): 60 fps pan and zoom, 4 layers at 3840×2160, DPR 2, with no React commit (0.8);
@@ -904,7 +904,7 @@ Gate run 2026-12-14/15: `npm ci` and `npm run gate` on a clean clone of `d059c55
    - **Thumbnails loaded forever if the encoder worker failed to load.** The worker's error now fails every waiting thumbnail, which then shows "No preview", and the next request starts a fresh worker (`e2e/preset-picker.spec.ts`, which fails without the fix).
    - **A native select cut its value mid-letter** ("Match bottom laye"). It now ends in "…" (`.select`, `text-overflow: ellipsis`).
 7. **This report.**
-8. **Your hands-on sign-off** is still to come.
+8. **Your hands-on sign-off:** given 2026-12-15 after trying the app in the dev build. **Phase 0 is closed.**
 
 The canvas rules (V2, V6–V9, V12) and the preset items pass in their steps' tests, which all ran in this gate. V1 (60 fps pan and zoom) holds for main-thread work (1.3 ms, no React commit) but not for display frames on SwiftShader; see the table.
 
