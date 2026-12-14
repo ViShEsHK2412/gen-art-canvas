@@ -285,6 +285,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
     no-repeat right var(--space-4) center / var(--size-icon-sm);
   border: var(--border-width-hairline) solid var(--color-line-control);
   font-size: var(--font-size-ui);
+  /* A long option ends in "…" rather than being cut mid-letter by the chevron's room. */
+  text-overflow: ellipsis;
 }
 @media (hover: hover) {
   .select:hover:not(:disabled) { border-color: var(--color-line-strong); }

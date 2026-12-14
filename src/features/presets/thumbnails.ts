@@ -129,6 +129,14 @@ export function encodeThumbnail(bitmap: ImageBitmap, size: number): Promise<Blob
       if (e.data.blob) p?.resolve(e.data.blob);
       else p?.reject(new Error(e.data.error ?? 'The thumbnail could not be encoded.'));
     };
+    // A worker that fails to load (or crashes) answers nothing: without this its thumbnails would stay
+    // "loading" for good (found at the Phase 0 gate). Every waiting one fails, and the next starts afresh.
+    encoder.onerror = () => {
+      for (const p of pending.values()) p.reject(new Error('The thumbnail encoder stopped.'));
+      pending.clear();
+      encoder?.terminate();
+      encoder = null;
+    };
   }
   const id = nextId++;
   return new Promise((resolve, reject) => {

@@ -131,3 +131,22 @@ test('50 snapshots keep 8 textures, and Clear all gives them back', async ({ pag
   await expect.poll(stats).toMatchObject({ count: 0, alive: 0, leaked: 0 });
   console.log(`[snapshots] after Clear all: ${JSON.stringify(await stats())}`);
 });
+
+test('taking a snapshot leaves the live picture where it was on screen', async ({ page }) => {
+  // Pixi's render() made the board a render group for good, and the camera then applied twice: the
+  // live picture drew at zoom² and offset after the first snapshot (found at the Phase 0 gate).
+  const row = (page: Page) =>
+    page.evaluate(() => {
+      const out: number[] = [];
+      for (let x = 0; x < 700; x += 7) out.push(window.__gac.readScreenPixel(x, 300)[0]!);
+      return out;
+    });
+  // Zoomed out and offset: at 100% with no offset, applying the camera twice changes nothing.
+  await page.evaluate(() => window.__gac.camera.set({ x: 90, y: 40, k: 0.5 }));
+  await settle(page);
+  const before = await row(page);
+  await page.keyboard.press('Shift+F5');
+  await expect.poll(() => page.evaluate(() => window.__gac.snapshots.count())).toBe(1);
+  await page.waitForTimeout(500);
+  expect(await row(page)).toEqual(before);
+});

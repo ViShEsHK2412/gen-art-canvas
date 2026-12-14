@@ -64,8 +64,9 @@ export function record(name: string, value: number, unit: 'ms' | 'MB' | '%' | 'c
     baselines[name] = Number(value.toFixed(3));
     writeFileSync(BASELINES, `${JSON.stringify(Object.fromEntries(Object.entries(baselines).sort()), null, 2)}\n`);
   } else {
-    // A floor so tiny values (0.3 ms) do not fail on noise.
-    const floor = unit === 'ms' ? 5 : unit === 'MB' ? 0.5 : 0;
+    // A floor so tiny values do not fail on noise: 5 ms, or a tenth of the budget when that is more.
+    // A panel that opens in ~10 ms against 150 ms read 4–21 ms across runs (Phase 0 gate), all noise.
+    const floor = unit === 'ms' ? Math.max(5, (budget ?? 0) * 0.1) : unit === 'MB' ? 0.5 : 0;
     expect.soft(value, `${name} regressed: ${value.toFixed(2)} vs baseline ${baselines[name]}`).toBeLessThanOrEqual(Math.max(baselines[name] * REGRESSION, baselines[name] + floor));
   }
   if (budget === undefined || value <= budget * CI_SLACK) return;
