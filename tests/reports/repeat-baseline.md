@@ -8,6 +8,7 @@ Written by `src/features/sketch-host/repeat.slow.browser.test.ts` (seed 4127, fr
 
 | Preset | id | seek | fresh | changeBack |
 |---|---|---|---|---|
+| Attractor dust | `geo-attractor` | pass | pass | pass |
 | Boids | `geo-boids` | pass | pass | pass |
 | Contour map | `geo-contours` | pass | pass | pass |
 | Falling bodies | `falling-bodies` | pass | pass | pass |
