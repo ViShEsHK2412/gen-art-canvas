@@ -81,7 +81,7 @@ This plan was written before Phase 0 was built. Phase 0's gate and report ([phas
 - **Node layers** are Canvas 2D sketches:
   - their code is `nodeLayerCode(graph)` (`NODE_MARKER`);
   - their graph is the JSON string `values.graph`;
-  - `nodes.js` `runner()` keys its cache with `JSON.stringify(values)`.
+  - `nodes.js` `runner()` keys its cache with a per-node signature: type, bypass and `JSON.stringify(n.values)` (plus the runnable code and ports for Code nodes).
 - **`src/geo/geo.js`:**
   - `noise()` is our own seeded 3D simplex;
   - booleans and offsets call `globalThis.ClipperLib`, which is loaded through the `clipper` entry in `libraries.json`;
@@ -411,7 +411,8 @@ interface ParamMeta {
   - `src/lib/params.ts`: `specFor` also reads `softMin`, `softMax`, `unit`, `exp`, `group`, `description`, `more` (tier) and `varyPerCopy`, and maps `ParamSpec → ParamMeta`;
   - new `src/features/document/resolve.ts`: `resolveParam(param, meta, ctx)`, where `ctx` is the 1.12 copy context `{frame, t, seed, i, n, copyId}` plus `objectId` (consistency pass); the controller dispatch table accepts registered entries, so Phases 4 and 5 add kinds without editing it;
   - new `src/features/document/meta-registry.ts`: metadata for transform, opacity and style fields (tier core/more);
-  - `src/features/sketch-host/host-pool.ts` and `render-frames.ts`: use `resolveObjectParams` and `resolveTransform` instead of `paramsAt` and `transformAt`.
+  - `src/features/sketch-host/host-pool.ts` and `render-frames.ts`: use `resolveObjectParams` and `resolveTransform` instead of `paramsAt` and `transformAt`;
+  - (checked against the code after Phase 0) also `render-svg.ts`, `features/export/html-page.ts` (it precomputes every frame's values and transforms into the exported page) and the inspector's key display (`inspector.tsx`, `app.tsx`); `host.ts` keeps its `paramsAt` option name, fed by the resolver.
 - **Details:**
   - `keys` uses `valueAt` unchanged: same easing and step snapping, so pixels are identical;
   - main `fixed` returns `value`;
@@ -569,7 +570,7 @@ class SceneIndex { load(items); update(id, bbox); remove(id); search(rect): Id[]
   - **Stages per object:** geometry (source → modifiers), styled (style compile) and placed (transform). Each stage result holds `{version, value, bounds}`.
     - A stage reruns only when an input version changes, or when it is **timeful** (a Param in it has `main ≠ fixed`) and the frame changes.
     - A recomputed result equal to the old one (same packed bytes) **keeps its version**, so downstream stays cached.
-  - **runner().** It keeps its structure, but signatures use per-node `version` numbers instead of `JSON.stringify(values)`. Cache semantics are unchanged; the 07 node tests and the fixture pixels prove it.
+  - **runner().** It keeps its structure, but signatures use per-node `version` numbers instead of the `JSON.stringify(n.values)` signature (Code nodes keep their runnable code and ports in it). Cache semantics are unchanged; the 07 node tests and the fixture pixels prove it.
   - **Demand** (`demand(frame, view)`) is the union of:
     - drawn objects (eye on along the ancestors, opacity > 0) whose last bounds intersect the view expanded by 25%;
     - what they reference, transitively (`order.ts`);
