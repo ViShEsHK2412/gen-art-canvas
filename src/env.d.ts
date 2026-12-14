@@ -25,3 +25,6 @@ declare module 'gifenc' {
   /** The index of the palette colour nearest `pixel` ([r, g, b]), by squared RGB distance. */
   export function nearestColorIndex(colors: Palette, pixel: number[]): number;
 }
+
+/** pixi.js's advanced blend modes: a side-effect module with no types, imported for its effect. */
+declare module 'pixi.js/advanced-blend-modes';

@@ -1,5 +1,4 @@
-import 'pixi.js/advanced-blend-modes';
-import { AlphaFilter, Application, Container, Graphics, ImageSource, Matrix, Rectangle, Sprite, Texture, TilingSprite } from 'pixi.js';
+import type { Application, Container, Sprite, Texture } from 'pixi.js';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
@@ -156,6 +155,18 @@ export function formatZoom(zoom: number): string {
   return `${Math.max(0.1, Math.round(pct * 10) / 10)}%`;
 }
 
+type Pixi = typeof import('pixi.js');
+/** pixi.js once loaded; the helpers below run only after the scene is built, so it is set by then. */
+let pixi: Pixi | null = null;
+/** Loads pixi.js and its advanced blend modes (overlay, difference, lighten, darken), once. */
+const pixiLoad = { promise: null as Promise<Pixi> | null };
+function loadPixi(): Promise<Pixi> {
+  pixiLoad.promise ??= Promise.all([import('pixi.js'), import('pixi.js/advanced-blend-modes')]).then(([p]) => (pixi = p));
+  return pixiLoad.promise;
+}
+// Start the download as soon as this module runs, alongside React's first render.
+void loadPixi().catch(() => {});
+
 /** One 16 × 16 tile of the transparency checkerboard: 8 px squares in gray.2 and gray.3, drawn sharp. */
 function checkerTexture(): Texture {
   const c = document.createElement('canvas');
@@ -166,6 +177,7 @@ function checkerTexture(): Texture {
   g.fillStyle = cssVar('--gray-3');
   g.fillRect(0, 0, CHECK, CHECK);
   g.fillRect(CHECK, CHECK, CHECK, CHECK);
+  const { Texture, ImageSource } = pixi!;
   return new Texture({ source: new ImageSource({ resource: c, scaleMode: 'nearest' }) });
 }
 
@@ -233,412 +245,421 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
   useCameraInput(hostRef, camera, gesture);
 
   // The Pixi scene, created once per mount. Renders on demand: a new frame, a resize, a layer change.
+  // Pixi is not part of the first download (0.26): the shell and panels draw first, the booting
+  // state shows, and the scene is built once pixi.js has loaded.
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
     let disposed = false;
-    let ro: ResizeObserver | undefined;
-    let offCamera = () => {};
-    let offDpr = () => {};
-    // The camera moves `world`; layers sit in it in artboard units, clipped to the artboard.
-    const world = new Container();
-    const board = new Container();
-    // The layers blend among themselves in their own pass (as in an export, over transparency), and the
-    // result is drawn over the checkerboard: otherwise "difference" would blend with the checks.
-    board.filters = [new AlphaFilter({ alpha: 1, resolution: 'inherit' })];
-    const checker = new TilingSprite({ texture: checkerTexture(), width: 1, height: 1 });
-    /** With "Dim": the ground at 70% over everything outside the artboard. */
-    const scrim = new Graphics();
-    /** The live layers, so the split can mask them as a whole (board keeps its own artboard clip). */
-    const live = new Container();
-    live.addChild(board);
-    /** The snapshot being compared, above the live layers, fitted to the artboard. */
-    const compare = new Container();
-    const snapSprite = new Sprite(Texture.EMPTY);
-    compare.addChild(snapSprite);
-    compare.visible = false;
-    /** Split masks, in screen space: the snapshot left of the line, the live picture right of it. */
-    const splitSnap = new Graphics();
-    const splitLive = new Graphics();
-    splitSnap.visible = splitLive.visible = false;
-    const mask = new Graphics();
-    const outline = new Graphics();
-    const slots = new Map<string, Slot>();
-    let size = { w: el.clientWidth, h: el.clientHeight };
-
-    const fit = (slot: Slot) => {
-      if (!slot.sprite || !slot.w) return;
-      const { width: AW, height: AH } = art.current;
-      // Each layer is fitted inside the artboard (contain) and centred, then moved, scaled and rotated.
-      const m = placement(slot.w, slot.h, AW, AH, slot.transform);
-      slot.sprite.setFromMatrix(new Matrix(m[0], m[1], m[2], m[3], m[4], m[5]));
-      quality(slot);
-    };
-
-    /** Upload-plus-mipmap time per layer while playing; above the budget, playing layers drop mipmaps. */
-    let playMipsOk = true;
-    let slowUploads = 0;
-    /** Sharp pixels from 400%, mipmaps below 75% (while paused, or while they are cheap). */
-    const quality = (slot: Slot) => {
-      const sp = slot.sprite;
-      if (!sp) return;
-      const k = camera.get().k;
-      const playing = performance.now() - slot.lastFrameAt < PLAYING_MS;
-      const mips = flags.mipmaps && k < MIP_BELOW && (!playing || playMipsOk);
-      const mode = k >= NEAREST_FROM ? 'nearest' : 'linear';
-      if (mips !== slot.mips) {
-        // Mip levels are fixed when a texture is made, so switching remakes it from the same picture.
-        const old = sp.texture;
-        sp.texture = new Texture({ source: new ImageSource({ resource: old.source.resource as ImageBitmap, scaleMode: mode, autoGenerateMipmaps: mips }) });
-        old.destroy(true);
-        slot.mips = mips;
-      } else if (sp.texture.source.scaleMode !== mode) {
-        sp.texture.source.scaleMode = mode;
-        // The setter only changes the style object: update() tells the GPU sampler.
-        sp.texture.source.style.update();
-      }
-    };
-
-    /**
-     * The layers' own pass covers only what is on screen (in artboard units), and with Clip only the
-     * artboard's part of it. Zoomed in, the whole artboard can pass the GPU's texture limit (8640 px at
-     * 800%), and the pass would then be drawn smaller and blurred back up.
-     */
-    const passArea = (t: CameraState) => {
-      const { width: AW, height: AH } = art.current;
-      let x0 = Math.floor(-t.x / t.k), y0 = Math.floor(-t.y / t.k);
-      let x1 = Math.ceil((size.w - t.x) / t.k), y1 = Math.ceil((size.h - t.y) / t.k);
-      if (viewRef.current.outside === 'clip' || presentingRef.current) {
-        x0 = Math.max(0, x0);
-        y0 = Math.max(0, y0);
-        x1 = Math.min(AW, x1);
-        y1 = Math.min(AH, y1);
-      }
-      const area = board.filterArea ?? new Rectangle();
-      area.x = x0;
-      area.y = y0;
-      area.width = Math.max(1, x1 - x0);
-      area.height = Math.max(1, y1 - y0);
-      board.filterArea = area;
-    };
-
-    /** The snapshot is sampled like the layers: sharp pixels from 400%. */
-    const snapQuality = (t: CameraState) => {
-      const src = snapSprite.texture.source;
-      const mode = t.k >= NEAREST_FROM ? 'nearest' : 'linear';
-      if (snapSprite.texture === Texture.EMPTY || src.scaleMode === mode) return;
-      src.scaleMode = mode;
-      src.style.update();
-    };
-
-    const applyCompare = () => {
-      const c = compareRef.current;
-      const snap = c.mode === 'off' ? null : c.snap;
-      live.visible = true;
-      live.mask = null;
+    let teardown: (() => void) | null = null;
+    void loadPixi().then(({ AlphaFilter, Application, Container, Graphics, Matrix, Rectangle, Sprite, Texture, TilingSprite, ImageSource }) => {
+      if (disposed) return;
+      let ro: ResizeObserver | undefined;
+      let offCamera = () => {};
+      let offDpr = () => {};
+      // The camera moves `world`; layers sit in it in artboard units, clipped to the artboard.
+      const world = new Container();
+      const board = new Container();
+      // The layers blend among themselves in their own pass (as in an export, over transparency), and the
+      // result is drawn over the checkerboard: otherwise "difference" would blend with the checks.
+      board.filters = [new AlphaFilter({ alpha: 1, resolution: 'inherit' })];
+      const checker = new TilingSprite({ texture: checkerTexture(), width: 1, height: 1 });
+      /** With "Dim": the ground at 70% over everything outside the artboard. */
+      const scrim = new Graphics();
+      /** The live layers, so the split can mask them as a whole (board keeps its own artboard clip). */
+      const live = new Container();
+      live.addChild(board);
+      /** The snapshot being compared, above the live layers, fitted to the artboard. */
+      const compare = new Container();
+      const snapSprite = new Sprite(Texture.EMPTY);
+      compare.addChild(snapSprite);
       compare.visible = false;
-      compare.mask = null;
+      /** Split masks, in screen space: the snapshot left of the line, the live picture right of it. */
+      const splitSnap = new Graphics();
+      const splitLive = new Graphics();
       splitSnap.visible = splitLive.visible = false;
-      if (!snap || snap.texture.destroyed) return;
-      snapSprite.texture = snap.texture;
-      const f = snapshotFit(snap, art.current);
-      snapSprite.position.set(f.x, f.y);
-      snapSprite.setSize(f.w, f.h);
-      snapQuality(camera.get());
-      compare.visible = true;
-      if (c.mode === 'hold') {
-        live.visible = false;
-        return;
-      }
-      const x = Math.round(c.split * size.w);
-      if (x <= 0) compare.visible = false;
-      else if (x >= size.w) live.visible = false;
-      else {
-        splitSnap.clear().rect(0, 0, x, size.h).fill(0xffffff);
-        splitLive.clear().rect(x, 0, size.w - x, size.h).fill(0xffffff);
-        splitSnap.visible = splitLive.visible = true;
-        compare.mask = splitSnap;
-        live.mask = splitLive;
-      }
-    };
-    // A snapshot leaving the ring is destroyed at once: never draw it after that.
-    /** Sources of dropped snapshots, so the leak test can check the GPU let every one go. */
-    const dropped = new WeakSet<object>();
-    ring.setBeforeDrop(s => {
-      dropped.add(s.texture.source);
-      if (snapSprite.texture !== s.texture) return;
-      snapSprite.texture = Texture.EMPTY;
-      compareRef.current = { ...compareRef.current, snap: null };
-      applyCompare();
-    });
+      const mask = new Graphics();
+      const outline = new Graphics();
+      const slots = new Map<string, Slot>();
+      let size = { w: el.clientWidth, h: el.clientHeight };
 
-    /** Everything that follows the camera, set directly: no React render while panning or zooming. */
-    const applyCamera = (t: CameraState) => {
-      const sc = scene.current;
-      const { width: AW, height: AH } = art.current;
-      world.position.set(t.x, t.y);
-      world.scale.set(t.k);
-      // Squares stay 8 screen px at every zoom.
-      checker.tileScale.set(1 / t.k);
-      for (const slot of slots.values()) quality(slot);
-      passArea(t);
-      snapQuality(t);
-      mask.position.set(t.x, t.y);
-      mask.scale.set(t.k);
-      // The outline stays one screen pixel wide at every zoom, so it is drawn in screen space.
-      outline.clear().rect(Math.round(t.x) - 0.5, Math.round(t.y) - 0.5, Math.round(AW * t.k) + 1, Math.round(AH * t.k) + 1).stroke({ width: 1, color: cssVar('--color-line-subtle') });
-      const label = labelRef.current;
-      if (label) {
-        const w = AW * t.k;
-        label.style.setProperty('--x', `${t.x}px`);
-        label.style.setProperty('--y', `${t.y}px`);
-        // Half the artboard's width less 16 px: it never reaches the top-centre rotate handle.
-        label.style.setProperty('--w', `${Math.max(0, w / 2 - 16)}px`);
-        label.toggleAttribute('data-tiny', w < LABEL_MIN);
-      }
-      const h = handlesRef.current;
-      if (h) {
-        h.style.setProperty('--_cam', `translate(${t.x}px, ${t.y}px) scale(${t.k})`);
-        h.style.setProperty('--_inv-k', String(1 / t.k));
-      }
-      if (zoomRef.current) zoomRef.current.textContent = formatZoom(t.k);
-      // Camera changes arrive once per display frame already: draw now, in the same frame.
-      sc?.paint();
-    };
-
-    /** The View options, applied to the scene: read on every relayout and whenever they change. */
-    const applyView = () => {
-      const v = viewRef.current;
-      const { width: AW, height: AH } = art.current;
-      const ground = cssVar(GROUND_TOKEN[v.ground]);
-      if (scene.current) scene.current.app.renderer.background.color = ground;
-      checker.visible = v.checkerboard;
-      // Present shows the artwork alone: always clipped, no outline.
-      const clip = v.outside === 'clip' || !!presentingRef.current;
-      outline.visible = !presentingRef.current;
-      board.mask = clip ? mask : null;
-      mask.visible = clip;
-      passArea(camera.get());
-      scrim.visible = !clip;
-      const E = 1e6;
-      scrim
-        .clear()
-        .rect(-E, -E, AW + 2 * E, E)
-        .rect(-E, AH, AW + 2 * E, E)
-        .rect(-E, 0, E, AH)
-        .rect(AW, 0, E, AH)
-        .fill({ color: ground, alpha: 0.7 });
-    };
-
-    const relayout = () => {
-      const { width: AW, height: AH } = art.current;
-      mask.clear().rect(0, 0, AW, AH).fill(0xffffff);
-      checker.width = AW;
-      checker.height = AH;
-      applyView();
-      for (const slot of slots.values()) fit(slot);
-      applyCamera(camera.get());
-    };
-
-    void (async () => {
-      const app = new Application();
-      await app.init({
-        width: Math.max(1, el.clientWidth),
-        height: Math.max(1, el.clientHeight),
-        background: cssVar('--color-canvas-ground'),
-        resolution: window.devicePixelRatio || 1,
-        autoDensity: true,
-        autoStart: false,
-        antialias: false,
-        useBackBuffer: true, // the advanced blend modes (overlay, difference, lighten, darken) read the back buffer
-        preference: 'webgl',
-      });
-      if (disposed) {
-        // Not `true`: that also frees the batches every Pixi app shares, breaking the one still running.
-        app.destroy({ removeView: true });
-        return;
-      }
-      contexts.acquire('viewport');
-      app.canvas.setAttribute('aria-hidden', 'true');
-      app.canvas.classList.add('block', 'size-full');
-      el.prepend(app.canvas);
-      board.mask = mask;
-      world.addChild(checker, live, compare, scrim);
-      app.stage.addChild(world, mask, outline, splitSnap, splitLive);
-      let raf = 0;
-      let lastFrame = 0;
-      /** Pictures uploaded since the last frame, with whether they build mipmaps. */
-      let uploads = 0;
-      let mipUploads = 0;
-      const paint = () => {
-        const t0 = performance.now();
-        // A density change the media query did not report (headless emulation fires no event).
-        const dpr = window.devicePixelRatio || 1;
-        if (dpr !== app.renderer.resolution) app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight), dpr);
-        app.render();
-        const now = performance.now();
-        frameWork.push(now - t0);
-        // A frame whose uploads built mipmaps: judge the cost per layer; three slow frames in a row
-        // turn mipmaps off for playing layers (they come back when the layers pause).
-        if (mipUploads > 0) {
-          slowUploads = (now - t0) / uploads > MIP_BUDGET_MS ? slowUploads + 1 : 0;
-          if (slowUploads >= 3) playMipsOk = false;
-        }
-        uploads = 0;
-        mipUploads = 0;
-        // Frame timing for the HUD and speed tests: gaps over 250 ms are pauses, not slow frames.
-        if (lastFrame && t0 - lastFrame < 250) frameDeltas.push(t0 - lastFrame);
-        lastFrame = t0;
+      const fit = (slot: Slot) => {
+        if (!slot.sprite || !slot.w) return;
+        const { width: AW, height: AH } = art.current;
+        // Each layer is fitted inside the artboard (contain) and centred, then moved, scaled and rotated.
+        const m = placement(slot.w, slot.h, AW, AH, slot.transform);
+        slot.sprite.setFromMatrix(new Matrix(m[0], m[1], m[2], m[3], m[4], m[5]));
+        quality(slot);
       };
-      const requestRender = () => {
-        if (raf) return;
-        raf = requestAnimationFrame(() => {
-          raf = 0;
-          if (scene.current?.app !== app) return;
-          paint();
-        });
+
+      /** Upload-plus-mipmap time per layer while playing; above the budget, playing layers drop mipmaps. */
+      let playMipsOk = true;
+      let slowUploads = 0;
+      /** Sharp pixels from 400%, mipmaps below 75% (while paused, or while they are cheap). */
+      const quality = (slot: Slot) => {
+        const sp = slot.sprite;
+        if (!sp) return;
+        const k = camera.get().k;
+        const playing = performance.now() - slot.lastFrameAt < PLAYING_MS;
+        const mips = flags.mipmaps && k < MIP_BELOW && (!playing || playMipsOk);
+        const mode = k >= NEAREST_FROM ? 'nearest' : 'linear';
+        if (mips !== slot.mips) {
+          // Mip levels are fixed when a texture is made, so switching remakes it from the same picture.
+          const old = sp.texture;
+          sp.texture = new Texture({ source: new ImageSource({ resource: old.source.resource as ImageBitmap, scaleMode: mode, autoGenerateMipmaps: mips }) });
+          old.destroy(true);
+          slot.mips = mips;
+        } else if (sp.texture.source.scaleMode !== mode) {
+          sp.texture.source.scaleMode = mode;
+          // The setter only changes the style object: update() tells the GPU sampler.
+          sp.texture.source.style.update();
+        }
       };
-      scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
-        uploads++;
-        if (mips) mipUploads++;
-      }, quality, applyView, applyCompare, capture: () => {
+
+      /**
+       * The layers' own pass covers only what is on screen (in artboard units), and with Clip only the
+       * artboard's part of it. Zoomed in, the whole artboard can pass the GPU's texture limit (8640 px at
+       * 800%), and the pass would then be drawn smaller and blurred back up.
+       */
+      const passArea = (t: CameraState) => {
         const { width: AW, height: AH } = art.current;
-        const res = Math.min(1, SNAPSHOT_MAX / Math.max(AW, AH));
-        // The board alone at artboard size: no screen clip, its pass over the whole artboard.
-        const m = board.mask, area = board.filterArea;
-        board.mask = null;
-        board.filterArea = new Rectangle(0, 0, AW, AH);
-        try {
-          // With mipmaps, so zoomed out it averages like the live layers do instead of shimmering beside them.
-          const texture = app.renderer.generateTexture({ target: board, frame: new Rectangle(0, 0, AW, AH), resolution: res, textureSourceOptions: { autoGenerateMipmaps: true } });
-          return { texture, w: texture.source.pixelWidth, h: texture.source.pixelHeight, artboard: { width: AW, height: AH } };
-        } finally {
-          board.mask = m;
-          board.filterArea = area;
+        let x0 = Math.floor(-t.x / t.k), y0 = Math.floor(-t.y / t.k);
+        let x1 = Math.ceil((size.w - t.x) / t.k), y1 = Math.ceil((size.h - t.y) / t.k);
+        if (viewRef.current.outside === 'clip' || presentingRef.current) {
+          x0 = Math.max(0, x0);
+          y0 = Math.max(0, y0);
+          x1 = Math.min(AW, x1);
+          y1 = Math.min(AH, y1);
         }
-      }, pickRgba: (x: number, y: number) => {
-        const { width: AW, height: AH } = art.current;
-        const px = Math.floor(x), py = Math.floor(y);
-        if (px < 0 || py < 0 || px >= AW || py >= AH) return null;
-        // The board alone, without its screen-space clip (the frame already keeps to the artboard).
-        const m = board.mask;
-        board.mask = null;
-        try {
-          const { pixels } = app.renderer.extract.pixels({ target: board, frame: new Rectangle(px, py, 1, 1), resolution: 1 });
-          const a = pixels[3]!;
-          const un = (c: number) => (a ? Math.min(255, Math.round((c * 255) / a)) : 0);
-          return [un(pixels[0]!), un(pixels[1]!), un(pixels[2]!), a];
-        } finally {
-          board.mask = m;
+        const area = board.filterArea ?? new Rectangle();
+        area.x = x0;
+        area.y = y0;
+        area.width = Math.max(1, x1 - x0);
+        area.height = Math.max(1, y1 - y0);
+        board.filterArea = area;
+      };
+
+      /** The snapshot is sampled like the layers: sharp pixels from 400%. */
+      const snapQuality = (t: CameraState) => {
+        const src = snapSprite.texture.source;
+        const mode = t.k >= NEAREST_FROM ? 'nearest' : 'linear';
+        if (snapSprite.texture === Texture.EMPTY || src.scaleMode === mode) return;
+        src.scaleMode = mode;
+        src.style.update();
+      };
+
+      const applyCompare = () => {
+        const c = compareRef.current;
+        const snap = c.mode === 'off' ? null : c.snap;
+        live.visible = true;
+        live.mask = null;
+        compare.visible = false;
+        compare.mask = null;
+        splitSnap.visible = splitLive.visible = false;
+        if (!snap || snap.texture.destroyed) return;
+        snapSprite.texture = snap.texture;
+        const f = snapshotFit(snap, art.current);
+        snapSprite.position.set(f.x, f.y);
+        snapSprite.setSize(f.w, f.h);
+        snapQuality(camera.get());
+        compare.visible = true;
+        if (c.mode === 'hold') {
+          live.visible = false;
+          return;
         }
-      } };
-      // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.
-      exposeForTests('readComposite', () => {
-        const t = camera.get();
-        const { width: AW, height: AH } = art.current;
-        // Apply the camera now: its own update waits for the next display frame.
-        applyCamera(t);
-        app.render();
-        const r = app.renderer.resolution;
-        const x0 = Math.max(0, t.x), y0 = Math.max(0, t.y);
-        const x1 = Math.min(size.w, t.x + AW * t.k), y1 = Math.min(size.h, t.y + AH * t.k);
-        const out = document.createElement('canvas');
-        out.width = Math.max(1, Math.round((x1 - x0) * r));
-        out.height = Math.max(1, Math.round((y1 - y0) * r));
-        out.getContext('2d')!.drawImage(app.canvas, x0 * r, y0 * r, out.width, out.height, 0, 0, out.width, out.height);
-        return { png: out.toDataURL('image/png'), zoom: t.k, width: out.width, height: out.height, artboard: art.current, whole: x0 === t.x && y0 === t.y && x1 === t.x + AW * t.k && y1 === t.y + AH * t.k };
-      });
-      exposeForTests('camera', camera);
-      exposeForTests('viewFlags', flags);
-      exposeForTests('hudCost', hudCost);
-      exposeForTests('hudRenders', hudRenders);
-      exposeForTests('snapshots', {
-        count: () => ring.list().length,
-        alive: () => ring.alive(),
-        clear: () => ring.clear(),
-        // Pixi leaves a null in this list for every texture it has released: count the live ones.
-        gpuTextures: () => (app.renderer.texture as unknown as { managedTextures?: unknown[] }).managedTextures?.filter(Boolean).length ?? -1,
-        /** Dropped snapshots whose texture the GPU still holds: must stay 0. */
-        leakedGpu: () => ((app.renderer.texture as unknown as { managedTextures?: (object | null)[] }).managedTextures ?? []).filter(t => t && dropped.has(t)).length,
-      });
-      // Tests read one pixel of the canvas as shown (screen px from its top-left), outside the artboard too.
-      exposeForTests('readScreenPixel', (sx: number, sy: number) => {
-        applyCamera(camera.get());
-        app.render();
-        const r = app.renderer.resolution;
-        const c = document.createElement('canvas');
-        c.width = c.height = 1;
-        const g = c.getContext('2d')!;
-        g.drawImage(app.canvas, Math.floor(sx * r), Math.floor(sy * r), 1, 1, 0, 0, 1, 1);
-        return [...g.getImageData(0, 0, 1, 1).data];
-      });
-      offCamera = camera.subscribe(applyCamera);
-      // First view: the saved camera for this project, or the artboard fitted.
-      if (!camera.placed) {
-        const saved = viewKey ? readView(viewKey).camera : undefined;
-        camera.set(saved ?? fitCamera({ x: 0, y: 0, width: art.current.width, height: art.current.height }, { width: size.w, height: size.h }, PAD));
-      }
-      relayout();
-      ro = new ResizeObserver(() => {
-        const w = el.clientWidth, h = el.clientHeight;
-        const dpr = window.devicePixelRatio || 1;
-        app.renderer.resize(Math.max(1, w), Math.max(1, h), dpr);
-        const t = camera.get();
-        const back = restoring.current;
-        if (presentingRef.current) {
-          // Presenting: the artboard always fills the screen.
-          const { width: AW, height: AH } = art.current;
-          camera.set(fitCamera({ x: 0, y: 0, width: AW, height: AH }, { width: w, height: h }, 0));
-        } else if (back && performance.now() < back.until) {
-          // Leaving Present: the camera from before, exactly, whatever the resize does.
-          camera.set(back.camera);
-        } else {
-          // A panel resize keeps the point at the centre of the canvas where it was.
-          camera.set({ k: t.k, x: t.x + (w - size.w) / 2, y: t.y + (h - size.h) / 2 });
+        const x = Math.round(c.split * size.w);
+        if (x <= 0) compare.visible = false;
+        else if (x >= size.w) live.visible = false;
+        else {
+          splitSnap.clear().rect(0, 0, x, size.h).fill(0xffffff);
+          splitLive.clear().rect(x, 0, size.w - x, size.h).fill(0xffffff);
+          splitSnap.visible = splitLive.visible = true;
+          compare.mask = splitSnap;
+          live.mask = splitLive;
         }
-        size = { w, h };
+      };
+      // A snapshot leaving the ring is destroyed at once: never draw it after that.
+      /** Sources of dropped snapshots, so the leak test can check the GPU let every one go. */
+      const dropped = new WeakSet<object>();
+      ring.setBeforeDrop(s => {
+        dropped.add(s.texture.source);
+        if (snapSprite.texture !== s.texture) return;
+        snapSprite.texture = Texture.EMPTY;
+        compareRef.current = { ...compareRef.current, snap: null };
         applyCompare();
-        applyCamera(camera.get());
-        app.render();
       });
-      ro.observe(el);
-      // Screen density: follow it when the window moves to another screen or the page is zoomed.
-      const followDpr = () => {
-        const dpr = window.devicePixelRatio || 1;
-        const mq = matchMedia(`(resolution: ${dpr}dppx)`);
-        const onChange = () => {
-          mq.removeEventListener('change', onChange);
-          if (disposed) return;
-          app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight), window.devicePixelRatio || 1);
+
+      /** Everything that follows the camera, set directly: no React render while panning or zooming. */
+      const applyCamera = (t: CameraState) => {
+        const sc = scene.current;
+        const { width: AW, height: AH } = art.current;
+        world.position.set(t.x, t.y);
+        world.scale.set(t.k);
+        // Squares stay 8 screen px at every zoom.
+        checker.tileScale.set(1 / t.k);
+        for (const slot of slots.values()) quality(slot);
+        passArea(t);
+        snapQuality(t);
+        mask.position.set(t.x, t.y);
+        mask.scale.set(t.k);
+        // The outline stays one screen pixel wide at every zoom, so it is drawn in screen space.
+        outline.clear().rect(Math.round(t.x) - 0.5, Math.round(t.y) - 0.5, Math.round(AW * t.k) + 1, Math.round(AH * t.k) + 1).stroke({ width: 1, color: cssVar('--color-line-subtle') });
+        const label = labelRef.current;
+        if (label) {
+          const w = AW * t.k;
+          label.style.setProperty('--x', `${t.x}px`);
+          label.style.setProperty('--y', `${t.y}px`);
+          // Half the artboard's width less 16 px: it never reaches the top-centre rotate handle.
+          label.style.setProperty('--w', `${Math.max(0, w / 2 - 16)}px`);
+          label.toggleAttribute('data-tiny', w < LABEL_MIN);
+        }
+        const h = handlesRef.current;
+        if (h) {
+          h.style.setProperty('--_cam', `translate(${t.x}px, ${t.y}px) scale(${t.k})`);
+          h.style.setProperty('--_inv-k', String(1 / t.k));
+        }
+        if (zoomRef.current) zoomRef.current.textContent = formatZoom(t.k);
+        // Camera changes arrive once per display frame already: draw now, in the same frame.
+        sc?.paint();
+      };
+
+      /** The View options, applied to the scene: read on every relayout and whenever they change. */
+      const applyView = () => {
+        const v = viewRef.current;
+        const { width: AW, height: AH } = art.current;
+        const ground = cssVar(GROUND_TOKEN[v.ground]);
+        if (scene.current) scene.current.app.renderer.background.color = ground;
+        checker.visible = v.checkerboard;
+        // Present shows the artwork alone: always clipped, no outline.
+        const clip = v.outside === 'clip' || !!presentingRef.current;
+        outline.visible = !presentingRef.current;
+        board.mask = clip ? mask : null;
+        mask.visible = clip;
+        passArea(camera.get());
+        scrim.visible = !clip;
+        const E = 1e6;
+        scrim
+          .clear()
+          .rect(-E, -E, AW + 2 * E, E)
+          .rect(-E, AH, AW + 2 * E, E)
+          .rect(-E, 0, E, AH)
+          .rect(AW, 0, E, AH)
+          .fill({ color: ground, alpha: 0.7 });
+      };
+
+      const relayout = () => {
+        const { width: AW, height: AH } = art.current;
+        mask.clear().rect(0, 0, AW, AH).fill(0xffffff);
+        checker.width = AW;
+        checker.height = AH;
+        applyView();
+        for (const slot of slots.values()) fit(slot);
+        applyCamera(camera.get());
+      };
+
+      void (async () => {
+        const app = new Application();
+        await app.init({
+          width: Math.max(1, el.clientWidth),
+          height: Math.max(1, el.clientHeight),
+          background: cssVar('--color-canvas-ground'),
+          resolution: window.devicePixelRatio || 1,
+          autoDensity: true,
+          autoStart: false,
+          antialias: false,
+          useBackBuffer: true, // the advanced blend modes (overlay, difference, lighten, darken) read the back buffer
+          preference: 'webgl',
+        });
+        if (disposed) {
+          // Not `true`: that also frees the batches every Pixi app shares, breaking the one still running.
+          app.destroy({ removeView: true });
+          return;
+        }
+        contexts.acquire('viewport');
+        app.canvas.setAttribute('aria-hidden', 'true');
+        app.canvas.classList.add('block', 'size-full');
+        el.prepend(app.canvas);
+        board.mask = mask;
+        world.addChild(checker, live, compare, scrim);
+        app.stage.addChild(world, mask, outline, splitSnap, splitLive);
+        let raf = 0;
+        let lastFrame = 0;
+        /** Pictures uploaded since the last frame, with whether they build mipmaps. */
+        let uploads = 0;
+        let mipUploads = 0;
+        const paint = () => {
+          const t0 = performance.now();
+          // A density change the media query did not report (headless emulation fires no event).
+          const dpr = window.devicePixelRatio || 1;
+          if (dpr !== app.renderer.resolution) app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight), dpr);
+          app.render();
+          const now = performance.now();
+          frameWork.push(now - t0);
+          // A frame whose uploads built mipmaps: judge the cost per layer; three slow frames in a row
+          // turn mipmaps off for playing layers (they come back when the layers pause).
+          if (mipUploads > 0) {
+            slowUploads = (now - t0) / uploads > MIP_BUDGET_MS ? slowUploads + 1 : 0;
+            if (slowUploads >= 3) playMipsOk = false;
+          }
+          uploads = 0;
+          mipUploads = 0;
+          // Frame timing for the HUD and speed tests: gaps over 250 ms are pauses, not slow frames.
+          if (lastFrame && t0 - lastFrame < 250) frameDeltas.push(t0 - lastFrame);
+          lastFrame = t0;
+        };
+        const requestRender = () => {
+          if (raf) return;
+          raf = requestAnimationFrame(() => {
+            raf = 0;
+            if (scene.current?.app !== app) return;
+            paint();
+          });
+        };
+        scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
+          uploads++;
+          if (mips) mipUploads++;
+        }, quality, applyView, applyCompare, capture: () => {
+          const { width: AW, height: AH } = art.current;
+          const res = Math.min(1, SNAPSHOT_MAX / Math.max(AW, AH));
+          // The board alone at artboard size: no screen clip, its pass over the whole artboard.
+          const m = board.mask, area = board.filterArea;
+          board.mask = null;
+          board.filterArea = new Rectangle(0, 0, AW, AH);
+          try {
+            // With mipmaps, so zoomed out it averages like the live layers do instead of shimmering beside them.
+            const texture = app.renderer.generateTexture({ target: board, frame: new Rectangle(0, 0, AW, AH), resolution: res, textureSourceOptions: { autoGenerateMipmaps: true } });
+            return { texture, w: texture.source.pixelWidth, h: texture.source.pixelHeight, artboard: { width: AW, height: AH } };
+          } finally {
+            board.mask = m;
+            board.filterArea = area;
+          }
+        }, pickRgba: (x: number, y: number) => {
+          const { width: AW, height: AH } = art.current;
+          const px = Math.floor(x), py = Math.floor(y);
+          if (px < 0 || py < 0 || px >= AW || py >= AH) return null;
+          // The board alone, without its screen-space clip (the frame already keeps to the artboard).
+          const m = board.mask;
+          board.mask = null;
+          try {
+            const { pixels } = app.renderer.extract.pixels({ target: board, frame: new Rectangle(px, py, 1, 1), resolution: 1 });
+            const a = pixels[3]!;
+            const un = (c: number) => (a ? Math.min(255, Math.round((c * 255) / a)) : 0);
+            return [un(pixels[0]!), un(pixels[1]!), un(pixels[2]!), a];
+          } finally {
+            board.mask = m;
+          }
+        } };
+        // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.
+        exposeForTests('readComposite', () => {
+          const t = camera.get();
+          const { width: AW, height: AH } = art.current;
+          // Apply the camera now: its own update waits for the next display frame.
+          applyCamera(t);
+          app.render();
+          const r = app.renderer.resolution;
+          const x0 = Math.max(0, t.x), y0 = Math.max(0, t.y);
+          const x1 = Math.min(size.w, t.x + AW * t.k), y1 = Math.min(size.h, t.y + AH * t.k);
+          const out = document.createElement('canvas');
+          out.width = Math.max(1, Math.round((x1 - x0) * r));
+          out.height = Math.max(1, Math.round((y1 - y0) * r));
+          out.getContext('2d')!.drawImage(app.canvas, x0 * r, y0 * r, out.width, out.height, 0, 0, out.width, out.height);
+          return { png: out.toDataURL('image/png'), zoom: t.k, width: out.width, height: out.height, artboard: art.current, whole: x0 === t.x && y0 === t.y && x1 === t.x + AW * t.k && y1 === t.y + AH * t.k };
+        });
+        exposeForTests('camera', camera);
+        exposeForTests('viewFlags', flags);
+        exposeForTests('hudCost', hudCost);
+        exposeForTests('hudRenders', hudRenders);
+        exposeForTests('snapshots', {
+          count: () => ring.list().length,
+          alive: () => ring.alive(),
+          clear: () => ring.clear(),
+          // Pixi leaves a null in this list for every texture it has released: count the live ones.
+          gpuTextures: () => (app.renderer.texture as unknown as { managedTextures?: unknown[] }).managedTextures?.filter(Boolean).length ?? -1,
+          /** Dropped snapshots whose texture the GPU still holds: must stay 0. */
+          leakedGpu: () => ((app.renderer.texture as unknown as { managedTextures?: (object | null)[] }).managedTextures ?? []).filter(t => t && dropped.has(t)).length,
+        });
+        // Tests read one pixel of the canvas as shown (screen px from its top-left), outside the artboard too.
+        exposeForTests('readScreenPixel', (sx: number, sy: number) => {
           applyCamera(camera.get());
           app.render();
-          followDpr();
+          const r = app.renderer.resolution;
+          const c = document.createElement('canvas');
+          c.width = c.height = 1;
+          const g = c.getContext('2d')!;
+          g.drawImage(app.canvas, Math.floor(sx * r), Math.floor(sy * r), 1, 1, 0, 0, 1, 1);
+          return [...g.getImageData(0, 0, 1, 1).data];
+        });
+        offCamera = camera.subscribe(applyCamera);
+        // First view: the saved camera for this project, or the artboard fitted.
+        if (!camera.placed) {
+          const saved = viewKey ? readView(viewKey).camera : undefined;
+          camera.set(saved ?? fitCamera({ x: 0, y: 0, width: art.current.width, height: art.current.height }, { width: size.w, height: size.h }, PAD));
+        }
+        relayout();
+        ro = new ResizeObserver(() => {
+          const w = el.clientWidth, h = el.clientHeight;
+          const dpr = window.devicePixelRatio || 1;
+          app.renderer.resize(Math.max(1, w), Math.max(1, h), dpr);
+          const t = camera.get();
+          const back = restoring.current;
+          if (presentingRef.current) {
+            // Presenting: the artboard always fills the screen.
+            const { width: AW, height: AH } = art.current;
+            camera.set(fitCamera({ x: 0, y: 0, width: AW, height: AH }, { width: w, height: h }, 0));
+          } else if (back && performance.now() < back.until) {
+            // Leaving Present: the camera from before, exactly, whatever the resize does.
+            camera.set(back.camera);
+          } else {
+            // A panel resize keeps the point at the centre of the canvas where it was.
+            camera.set({ k: t.k, x: t.x + (w - size.w) / 2, y: t.y + (h - size.h) / 2 });
+          }
+          size = { w, h };
+          applyCompare();
+          applyCamera(camera.get());
+          app.render();
+        });
+        ro.observe(el);
+        // Screen density: follow it when the window moves to another screen or the page is zoomed.
+        const followDpr = () => {
+          const dpr = window.devicePixelRatio || 1;
+          const mq = matchMedia(`(resolution: ${dpr}dppx)`);
+          const onChange = () => {
+            mq.removeEventListener('change', onChange);
+            if (disposed) return;
+            app.renderer.resize(Math.max(1, el.clientWidth), Math.max(1, el.clientHeight), window.devicePixelRatio || 1);
+            applyCamera(camera.get());
+            app.render();
+            followDpr();
+          };
+          mq.addEventListener('change', onChange);
+          offDpr = () => mq.removeEventListener('change', onChange);
         };
-        mq.addEventListener('change', onChange);
-        offDpr = () => mq.removeEventListener('change', onChange);
-      };
-      followDpr();
-      setReady(true);
-    })();
+        followDpr();
+        setReady(true);
+      })();
 
+      teardown = () => {
+        ro?.disconnect();
+        offCamera();
+        offDpr();
+        for (const slot of slots.values()) {
+          slot.off();
+          closeSprite(slot);
+        }
+        slots.clear();
+        snapSprite.texture = Texture.EMPTY;
+        ring.setBeforeDrop(undefined);
+        ring.clear();
+        if (scene.current) {
+          scene.current.app.destroy({ removeView: true }, { children: true, texture: true });
+          contexts.release('viewport');
+        }
+        scene.current = null;
+      };
+    });
     return () => {
       disposed = true;
-      ro?.disconnect();
-      offCamera();
-      offDpr();
-      for (const slot of slots.values()) {
-        slot.off();
-        closeSprite(slot);
-      }
-      slots.clear();
-      snapSprite.texture = Texture.EMPTY;
-      ring.setBeforeDrop(undefined);
-      ring.clear();
-      if (scene.current) {
-        scene.current.app.destroy({ removeView: true }, { children: true, texture: true });
-        contexts.release('viewport');
-      }
-      scene.current = null;
+      teardown?.();
       setReady(false);
     };
     // The scene is built once; the camera and view key are read through the current values.
@@ -784,6 +805,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           closeSprite(slot);
           owned.add(info.width, info.height);
           slot.mips = false;
+          const { Sprite, Texture, ImageSource } = pixi!;
           slot.sprite = new Sprite(new Texture({ source: new ImageSource({ resource: bitmap, scaleMode: 'linear' }) }));
           slot.w = info.width;
           slot.h = info.height;

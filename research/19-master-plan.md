@@ -201,7 +201,7 @@ Measured in Chromium on your machine. The interface rows are also tested at 4× 
 | Layer tree with 10,000 rows | 60 fps scrolling, ≤ 60 rows in the page |
 | Node graph | 1,500 nodes open in ≤ 300 ms; panning 1,000 nodes ≥ 50 fps |
 | Opening a panel (after first load) | ≤ 150 ms |
-| Cold start to first edit | ≤ 1.5 s; first-load JS ≤ 250 KB gzip |
+| Cold start to first edit | ≤ 1.5 s; first-load JS ≤ 332 KB gzip in Phase 0 (agreed 2026-12-14: 302 KB measured after a lazy Pixi, + 10%), back toward 250 KB in Phase 1 (`perf/bundle-budget.json`) |
 | Open a project | ≤ 1 s to the first picture |
 | Autosave | ≤ 5 ms of main-thread time |
 | PNG export 4K | ≤ 3 s |
