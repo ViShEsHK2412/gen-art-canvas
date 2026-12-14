@@ -6,9 +6,9 @@ import { NumberField } from '@/design-system/components/number-field';
 import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
-import { defOf, EXPOSABLE, exposedLabel, exposeKey, forkNode, isCodeNode, isGroup, isUnknown, membersOf, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
+import { defOf, EXPOSABLE, exposedLabel, exposeKey, forkNode, inputLabel, isCodeNode, isGroup, isUnknown, membersOf, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
 import type { GraphDef, InputDef, NodeInfo } from '@/nodes/nodes';
-import { formatValue, inputLabel, setFlag } from './node-editor';
+import { formatValue, setFlag } from './node-format';
 import type { ReactNode } from 'react';
 
 export interface NodePropertiesProps {

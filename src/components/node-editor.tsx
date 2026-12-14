@@ -23,6 +23,7 @@ import type { IconName } from '@/design-system/icon-names';
 import { labelFromKey } from '@/lib/params';
 import { defOf, groupNodes, inputLabel, isGroup, isUnknown, makeNode, membersOf, newEdgeId, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
 import type { GraphDef, GraphNode, NodeInfo, NodeType, PortType } from '@/nodes/nodes';
+import { formatValue, setFlag } from './node-format';
 
 /** Icons by node category. */
 export const CATEGORY_ICON: Record<string, IconName> = {
@@ -43,13 +44,7 @@ const WIRED: ReadonlySet<PortType> = new Set(['shapes', 'points', 'number']);
 const PORT_SHAPE: Partial<Record<PortType, string>> = { shapes: 'geometry', points: 'field', number: 'value' };
 
 export { inputLabel };
-
-/** A number as a node shows it: up to four significant decimals, no trailing zeros. */
-export function formatValue(v: unknown): string {
-  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(4)));
-  if (typeof v === 'boolean') return v ? 'on' : 'off';
-  return String(v);
-}
+export { formatValue, setFlag };
 
 /** What a node's header says it produced. */
 function statusText(def: NodeType, info: NodeInfo[string] | undefined): string {
@@ -161,13 +156,6 @@ const FrameView = memo(function FrameView({ data, selected }: GraphNodeProps<Fra
 });
 
 const NODE_TYPES = { gen: GenNodeView, frame: FrameView };
-
-/** A node with a flag on or off; off removes the key, so saved graphs stay small. */
-export function setFlag(n: GraphNode, flag: 'bypass' | 'preview', on: boolean): GraphNode {
-  if (on) return { ...n, [flag]: true };
-  const { [flag]: _, ...rest } = n;
-  return rest;
-}
 
 /** A node's size before xyflow has measured it. */
 const NODE_W = 184;

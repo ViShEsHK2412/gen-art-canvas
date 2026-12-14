@@ -51,6 +51,11 @@ export function Spinner({ label, className }: { label: string; className?: strin
   return <span className={cn('spinner', className)} role="status" aria-label={label} />;
 }
 
+/** A flat block standing in for content still loading, at the content's size (DESIGN §6.20). */
+export function Skeleton({ className }: { className?: string }) {
+  return <div className={cn('skeleton', className)} aria-hidden="true" />;
+}
+
 export type MessageTone = 'info' | 'error';
 
 export interface MessageProps {

@@ -5,7 +5,7 @@ import { visualizer } from 'rollup-plugin-visualizer';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { readFileSync } from 'node:fs';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 const versionOf = (dir: string) => (JSON.parse(readFileSync(`node_modules/${dir}/package.json`, 'utf8')) as { version: string }).version;
 const p5Version = versionOf('p5');
@@ -16,6 +16,24 @@ const q5Version = versionOf('q5');
 const libraries = (JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')) as { libraries: { package: string }[] }).libraries;
 const libraryVersions = Object.fromEntries(libraries.map(l => [l.package, versionOf(l.package)]));
 
+/**
+ * Preloads the upright Inter (the UI font) from index.html, so text never waits on CSS to ask for
+ * it. Only the upright one: the italic is fetched on first use (code strings), so it stays off the
+ * first download.
+ */
+const preloadFont = (): Plugin => ({
+  name: 'gac:preload-font',
+  apply: 'build',
+  transformIndexHtml(_html, ctx) {
+    const font = Object.values(ctx.bundle ?? {}).find(f => /(^|\/)InterVariable-(?!Italic)[^/]*\.woff2$/.test(f.fileName));
+    if (!font) return [];
+    return [{ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: `/${font.fileName}` }, injectTo: 'head-prepend' }];
+  },
+});
+
+/** A package folder under node_modules, as a chunk test. */
+const pkg = (names: string) => new RegExp(`[\\/]node_modules[\\/](${names})[\\/]`);
+
 // SwiftShader gives WebGL without a GPU, so pixel results are the same on every machine.
 const inBrowser = {
   enabled: true,
@@ -25,7 +43,24 @@ const inBrowser = {
 };
 
 export default defineConfig({
-  plugins: [...(process.env.ANALYZE ? [visualizer({ filename: 'dist/stats.html', gzipSize: true, template: 'treemap' })] : []), react(), tailwindcss()],
+  plugins: [...(process.env.ANALYZE ? [visualizer({ filename: 'dist/stats.html', gzipSize: true, template: 'treemap' })] : []), react(), tailwindcss(), preloadFont()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // React and Base UI change rarely, so they cache apart from our code. CodeMirror and mediabunny
+        // get named chunks; they load only with their panels (src/app/lazy-panels.tsx). xyflow has no
+        // group: a group takes its modules' dependencies too, and xyflow's d3-zoom is also the canvas
+        // camera's, needed at startup. Left alone it goes with the node editor's chunk.
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-react', test: pkg('react|react-dom|scheduler|@base-ui|@base-ui-components|@floating-ui') },
+            { name: 'vendor-codemirror', test: pkg('@codemirror|@lezer|codemirror|crelt|style-mod|w3c-keyname|@marijn') },
+            { name: 'vendor-mediabunny', test: pkg('mediabunny') },
+          ],
+        },
+      },
+    },
+  },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The sketch worker is a classic worker: p5 and user sketches load with importScripts in
   // sloppy global scope, which module workers cannot do.

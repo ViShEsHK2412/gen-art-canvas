@@ -39,10 +39,13 @@ test('no leaks from panels, dialogs and layers', async ({ page }) => {
     }
   };
 
-  // One warm-up round: first opens load code and fill caches once, which is not a leak.
-  await exportDialog(1);
-  await tabs(1);
-  await layers(1);
+  // Warm-up rounds: first opens load code and fill caches once, and V8 compiles hot code over the
+  // first rounds, which is not a leak. A heap-snapshot diff (0.25) showed tab switching after one
+  // round growing by compiled code (InstructionStream etc., ~1 MB over 40 rounds) and the browser's
+  // performance entries, with no app objects; five rounds let that settle before the baseline.
+  await exportDialog(5);
+  await tabs(5);
+  await layers(5);
   await page.waitForTimeout(1500);
   const ctx0 = await page.evaluate(() => window.__gac.perf.contexts.live());
   const workers0 = await workerCount(page);
