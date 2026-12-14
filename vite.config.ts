@@ -45,6 +45,7 @@ const inBrowser = {
 export default defineConfig({
   plugins: [...(process.env.ANALYZE ? [visualizer({ filename: 'dist/stats.html', gzipSize: true, template: 'treemap' })] : []), react(), tailwindcss(), preloadFont()],
   build: {
+    manifest: true, // dist/.vite/manifest.json, read by the first-load size check (scripts/check-bundle.mjs)
     rolldownOptions: {
       output: {
         // React and Base UI change rarely, so they cache apart from our code. CodeMirror and mediabunny

@@ -23,7 +23,8 @@
     "test:watch": "vitest",
     "e2e": "playwright test --project=e2e",
     "perf": "node scripts/perf.mjs",
-    "gate": "npm run check && npm run test:golden && npm run build && playwright test && npm run perf",
+    "check:bundle": "vite build && node scripts/check-bundle.mjs",
+    "gate": "npm run check && npm run test:golden && npm run check:bundle && playwright test && npm run perf",
     "fixtures:update": "node scripts/make-project-fixtures.mjs",
     "test:golden": "vitest run --project golden",
     "refdocs:update": "node scripts/make-reference-docs.mjs"
