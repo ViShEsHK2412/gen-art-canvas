@@ -10,6 +10,50 @@ import { checkSupport, runExport, type ExportFormat, type ExportSettings } from 
 // The starter document: the first preset at the starter seed, exported at 256 × 256.
 const SIZE = 256;
 const starter = (): RenderDocument => ({ layers: [layerFromPreset(PRESETS[0]!, [], 4127)], tracks: [] });
+/** Offset rings with its dashes marching: a loop where most of the picture stays still. */
+const marching = (): RenderDocument => {
+  const l = layerFromPreset(PRESETS.find(p => p.id === 'geo-offset-rings')!, [], 4127);
+  return { layers: [{ ...l, values: { ...l.values, march: true } }], tracks: [] };
+};
+
+/** Whether a GIF has a global colour table, and for each image whether it has a local one. */
+function gifTables(bytes: Uint8Array): { global: boolean; local: boolean[] } {
+  const global = (bytes[10]! & 0x80) !== 0;
+  let at = 13 + (global ? 3 * 2 ** ((bytes[10]! & 7) + 1) : 0);
+  const skipBlocks = () => {
+    while (bytes[at]! !== 0) at += bytes[at]! + 1;
+    at++;
+  };
+  const local: boolean[] = [];
+  while (at < bytes.length && bytes[at] !== 0x3b) {
+    if (bytes[at] === 0x21) {
+      at += 2; // extension introducer and label
+      skipBlocks();
+    } else if (bytes[at] === 0x2c) {
+      const packed = bytes[at + 9]!;
+      local.push((packed & 0x80) !== 0);
+      at += 10 + ((packed & 0x80) !== 0 ? 3 * 2 ** ((packed & 7) + 1) : 0);
+      at++; // LZW minimum code size
+      skipBlocks();
+    } else throw new Error(`unexpected GIF block 0x${bytes[at]!.toString(16)} at ${at}`);
+  }
+  return { global, local };
+}
+
+async function decodedFrames(file: File): Promise<Uint8ClampedArray[]> {
+  const decoder = new ImageDecoder({ data: file.stream(), type: 'image/gif' });
+  await decoder.tracks.ready;
+  await decoder.completed;
+  const out: Uint8ClampedArray[] = [];
+  for (let i = 0; i < decoder.tracks.selectedTrack!.frameCount; i++) {
+    const { image } = await decoder.decode({ frameIndex: i });
+    const ctx = new OffscreenCanvas(image.displayWidth, image.displayHeight).getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(image, 0, 0);
+    image.close();
+    out.push(ctx.getImageData(0, 0, SIZE, SIZE).data);
+  }
+  return out;
+}
 
 const settings = (format: ExportFormat, to = 0): ExportSettings => ({
   format,
@@ -35,10 +79,10 @@ async function pixelsOf(blob: Blob): Promise<Uint8ClampedArray> {
   return ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
 }
 
-async function directFrame(frame: number): Promise<Uint8ClampedArray> {
+async function directFrame(frame: number, doc = starter()): Promise<Uint8ClampedArray> {
   let data: Uint8ClampedArray | null = null;
   await renderFrames({
-    doc: starter(),
+    doc,
     width: SIZE,
     height: SIZE,
     density: 1,
@@ -52,7 +96,7 @@ async function directFrame(frame: number): Promise<Uint8ClampedArray> {
   return data!;
 }
 
-const run = (format: ExportFormat, dest: Parameters<typeof runExport>[3], to = 0) => runExport(renderFrames, starter(), settings(format, to), dest, new AbortController().signal, () => {});
+const run = (format: ExportFormat, dest: Parameters<typeof runExport>[3], to = 0, doc = starter()) => runExport(renderFrames, doc, settings(format, to), dest, new AbortController().signal, () => {});
 
 describe('exports (real workers, real encoders)', { timeout: 60_000 }, () => {
   it('PNG: a valid 256 × 256 picture, the same pixels as the renderer', async () => {
@@ -90,6 +134,54 @@ describe('exports (real workers, real encoders)', { timeout: 60_000 }, () => {
     expect(first.image.duration).toBe(50_000); // 50 ms in microseconds
     expect([first.image.displayWidth, first.image.displayHeight]).toEqual([SIZE, SIZE]);
   });
+
+  it('GIF: one palette for every frame, a global colour table and no local ones', async () => {
+    const handle = await opfsFile('palette.gif');
+    await run('gif', { kind: 'file', handle }, 30, marching());
+    const tables = gifTables(new Uint8Array(await (await handle.getFile()).arrayBuffer()));
+    expect(tables.global).toBe(true);
+    expect(tables.local).toEqual(Array(11).fill(false));
+  });
+
+  it('GIF: no flicker, where two source frames match the GIF frames match too', async () => {
+    const handle = await opfsFile('flicker.gif');
+    await run('gif', { kind: 'file', handle }, 30, marching());
+    const gif = await decodedFrames(await handle.getFile());
+    // GIF frames 0, 5 and 10 are document frames 0, 15 and 30.
+    const [a, b, c] = await Promise.all([0, 15, 30].map(f => directFrame(f, marching())));
+    let same = 0;
+    for (const [i, j, x, y] of [[0, 5, a!, b!], [5, 10, b!, c!]] as const) {
+      expect(x, 'the fixture moves').not.toEqual(y);
+      for (let p = 0; p < x.length; p += 4) {
+        if (x[p] !== y[p] || x[p + 1] !== y[p + 1] || x[p + 2] !== y[p + 2]) continue;
+        same++;
+        expect([gif[i]![p], gif[i]![p + 1], gif[i]![p + 2]], `pixel ${p / 4}`).toEqual([gif[j]![p], gif[j]![p + 1], gif[j]![p + 2]]);
+      }
+    }
+    expect(same, 'most of the fixture stays still').toBeGreaterThan(SIZE * SIZE);
+  });
+
+  it('GIF: past 16 frames, every frame is written in order', async () => {
+    const handle = await opfsFile('long.gif');
+    const result = await run('gif', { kind: 'file', handle }, 60, marching());
+    const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    expect(result.frames).toBe(21);
+    expect(gifTables(bytes).local).toEqual(Array(21).fill(false));
+    const gif = await decodedFrames(await handle.getFile());
+    const source: Uint8ClampedArray[] = [];
+    await renderFrames({ doc: marching(), width: SIZE, height: SIZE, density: 1, background: 'black', frames: Array.from({ length: 21 }, (_, i) => i * 3), signal: new AbortController().signal, onFrame: c => void source.push(c.getContext('2d')!.getImageData(0, 0, SIZE, SIZE).data) });
+    const distance = (x: Uint8ClampedArray, y: Uint8ClampedArray) => {
+      let d = 0;
+      for (let p = 0; p < x.length; p += 4) d += Math.abs(x[p]! - y[p]!) + Math.abs(x[p + 1]! - y[p + 1]!) + Math.abs(x[p + 2]! - y[p + 2]!);
+      return d;
+    };
+    // Each GIF frame is nearest its own source frame.
+    for (let i = 0; i < 21; i++) {
+      const ds = source.map(x => distance(gif[i]!, x));
+      expect(ds.indexOf(Math.min(...ds)), `GIF frame ${i}`).toBe(i);
+    }
+  });
+
 
   for (const format of ['mp4', 'webm'] as const) {
     it(`${format}: decodes with the right size and frame count`, async ({ skip }) => {

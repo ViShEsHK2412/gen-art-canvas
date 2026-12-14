@@ -22,4 +22,6 @@ declare module 'gifenc' {
   export function GIFEncoder(): Encoder;
   export function quantize(rgba: Uint8ClampedArray | Uint8Array, maxColors: number, opts?: { format?: 'rgb565' | 'rgb444' | 'rgba4444' }): Palette;
   export function applyPalette(rgba: Uint8ClampedArray | Uint8Array, palette: Palette, format?: 'rgb565' | 'rgb444' | 'rgba4444'): Uint8Array;
+  /** The index of the palette colour nearest `pixel` ([r, g, b]), by squared RGB distance. */
+  export function nearestColorIndex(colors: Palette, pixel: number[]): number;
 }

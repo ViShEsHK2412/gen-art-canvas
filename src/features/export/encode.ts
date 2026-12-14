@@ -1,6 +1,6 @@
 import type { Quality } from 'mediabunny';
 import type { Background } from '@/lib/compose';
-import { RenderError, type RenderDocument, type RenderFrames } from '@/lib/render-types';
+import { RenderCancelled, RenderError, type RenderDocument, type RenderFrames } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 
 export type ExportFormat = 'mp4' | 'webm' | 'gif' | 'png' | 'png-sequence' | 'svg' | 'html';
@@ -71,6 +71,32 @@ export interface ExportSettings {
 export interface ExportProgress {
   done: number;
   total: number;
+  /** 'colours': a GIF's second stage, writing the rendered frames in its one palette. */
+  stage?: 'colours';
+}
+
+/** How many frames' worth of pixels a GIF samples to choose its palette. */
+export const GIF_SAMPLES = 16;
+
+/**
+ * Maps pixels to their nearest palette entry, the same entry for the same colour in every frame.
+ * gifenc's applyPalette caches by bins of nearby colours, keyed by whichever colour in a bin a frame
+ * meets first, so one colour can map differently in two frames, which flickers. Here each bin (6 bits
+ * a channel) maps by its centre colour, once, for every frame: the same answer whatever comes first.
+ */
+export function paletteIndexer(palette: readonly (readonly number[])[], nearest: (colors: number[][], pixel: number[]) => number): (rgba: Uint8ClampedArray) => Uint8Array {
+  const colors = palette.map(c => [...c]);
+  const bins = new Int16Array(1 << 18).fill(-1);
+  return rgba => {
+    const out = new Uint8Array(rgba.length / 4);
+    for (let i = 0, p = 0; p < rgba.length; i++, p += 4) {
+      const key = ((rgba[p]! >> 2) << 12) | ((rgba[p + 1]! >> 2) << 6) | (rgba[p + 2]! >> 2);
+      let idx = bins[key]!;
+      if (idx < 0) bins[key] = idx = nearest(colors, [(rgba[p]! & 0xfc) | 2, (rgba[p + 1]! & 0xfc) | 2, (rgba[p + 2]! & 0xfc) | 2]);
+      out[i] = idx;
+    }
+    return out;
+  };
 }
 
 export interface ExportResult {
@@ -148,14 +174,43 @@ export async function runExport(renderFrames: RenderFrames, doc: RenderDocument,
   }
 
   if (s.format === 'gif') {
-    const { GIFEncoder, applyPalette, quantize } = await import('gifenc');
+    const { GIFEncoder, nearestColorIndex, quantize } = await import('gifenc');
     const gif = GIFEncoder();
     const delay = Math.round(1000 / s.fps);
-    await render(c => {
+    // One palette for every frame, so colours don't flicker from frame to frame. A palette needs to
+    // see the frames before any is written, and a second render pass costs nearly a whole export
+    // (sketches that build up over time simulate from frame 0 each pass), so frames are rendered once
+    // and kept as lossless PNGs, which are small, while every frame lends a sample of its pixels to
+    // the palette. Then each PNG is decoded, mapped to the palette and written, in order.
+    const stride = 4 * Math.max(1, Math.ceil(total / GIF_SAMPLES)); // about 16 frames' worth of every 4th pixel
+    const pngs: Blob[] = [];
+    const parts: Uint8ClampedArray[] = [];
+    await render(async c => {
       const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-      const palette = quantize(data, 256);
-      gif.writeFrame(applyPalette(data, palette), c.width, c.height, { palette, delay, repeat: 0 });
+      const part = new Uint8ClampedArray(Math.ceil(data.length / (stride * 4)) * 4);
+      for (let p = 0, j = 0; p < data.length; p += stride * 4, j += 4) part.set(data.subarray(p, p + 4), j);
+      parts.push(part);
+      pngs.push(await c.convertToBlob({ type: 'image/png' }));
     });
+    const sample = new Uint8ClampedArray(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (sample.set(p, at), at + p.length), 0);
+    const palette = quantize(sample, 256);
+    const toIndices = paletteIndexer(palette, nearestColorIndex);
+    // The palette goes with the first frame only: it becomes the global colour table, and later
+    // frames, written without one, have no local table.
+    onProgress({ done: 0, total, stage: 'colours' });
+    for (let i = 0; i < pngs.length; i++) {
+      if (signal.aborted) throw new RenderCancelled();
+      const bitmap = await createImageBitmap(pngs[i]!, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      gif.writeFrame(toIndices(data), canvas.width, canvas.height, i === 0 ? { palette, delay, repeat: 0 } : { delay });
+      pngs[i] = new Blob(); // let the PNG go
+      onProgress({ done: i + 1, total, stage: 'colours' });
+    }
     gif.finish();
     const blob = new Blob([gif.bytes() as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
     const name = await save(dest, blob);
