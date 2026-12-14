@@ -19,6 +19,8 @@ export interface Geo {
   withSeed<T>(n: number, fn: () => T): T;
   /** One of items, chosen with rand; weights (default all 1) make some rarer, such as a palette's accent. */
   pick<T>(items: readonly T[], weights?: readonly number[]): T;
+  /** One generation on a wrapping grid: rule 'B3/S23'-style (states 0/1) or 'brain' (0 off, 1 on, 2 dying). */
+  cellular(cells: Uint8Array, cols: number, rows: number, rule: string): Uint8Array;
   dist(a: Point, b: Point): number;
   length(path: Path, closed?: boolean): number;
   area(poly: Path): number;
