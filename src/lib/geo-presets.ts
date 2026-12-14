@@ -872,4 +872,147 @@ export function draw({ ctx, t, width, height, params }) {
 }
 `,
   },
+  {
+    id: 'geo-attractor',
+    name: 'Attractor dust',
+    runtime: 'canvas',
+    description: 'A strange attractor (Clifford or De Jong): a million jumps of one point, glowing where it lands most.',
+    code: `// geo is the geometry toolkit, a global in every sketch.
+export const params = {
+  palette: { palette: 'chromotome/cako2' },
+  attractor: { value: 'Clifford', options: ['Clifford', 'De Jong'] },
+  a: { value: -1.4, min: -3, max: 3, step: 0.01 },
+  b: { value: 1.6, min: -3, max: 3, step: 0.01 },
+  points: { value: 1000000, min: 50000, max: 3000000, step: 50000, label: 'Points' },
+  glow: { value: 1, min: 0.2, max: 3, step: 0.05, label: 'Glow' },
+  drift: { value: false, label: 'Drift', more: true },
+  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },
+};
+
+export const size = [1080, 1080];
+/** With Drift on, a and b circle slowly and come back after 10 s; off, it is a still. */
+export const loop = 10;
+
+// Strange attractors (Clifford Pickover; Peter de Jong): one point jumps around for ever,
+// and where it lands most often glows brightest.
+const MAPS = {
+  Clifford: (x, y, a, b, c, d) => [Math.sin(a * y) + c * Math.cos(a * x), Math.sin(b * x) + d * Math.cos(b * y)],
+  'De Jong': (x, y, a, b, c, d) => [Math.sin(a * y) - Math.cos(b * x), Math.sin(c * x) - Math.cos(d * y)],
+};
+let cache = { key: '', cd: [0, 0], box: [0, 0, 1, 1] };
+
+/**
+ * The attractor's extent, measured from 20,000 jumps at the slider values and padded a little for
+ * Drift. Measured once per setting, so drifting never jumps the framing.
+ */
+function extent(map, a, b, c, d) {
+  let x = 0.1, y = 0.1, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < 20000; i++) {
+    [x, y] = map(x, y, a, b, c, d);
+    if (i < 100) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  const px = (x1 - x0) * 0.04 + 1e-3, py = (y1 - y0) * 0.04 + 1e-3;
+  return [x0 - px, y0 - py, x1 + px, y1 + py];
+}
+let still = { key: '', image: null };
+
+/**
+ * The seed picks c and d. Some choices collapse to a few dots, so candidates are tried in a seeded
+ * order until one spreads over enough of a coarse grid.
+ */
+function pickCD(map, a, b) {
+  return geo.withSeed(geo.seed, () => {
+    let best = [1, 0.7], most = -1;
+    for (let tries = 0; tries < 24; tries++) {
+      const c = geo.rand(-2, 2), d = geo.rand(-2, 2);
+      const seen = new Set();
+      let x = 0.1, y = 0.1;
+      for (let i = 0; i < 4000; i++) {
+        [x, y] = map(x, y, a, b, c, d);
+        if (i > 100) seen.add(Math.floor((x + 3) * 8) * 64 + Math.floor((y + 3) * 8));
+      }
+      if (seen.size > most) { most = seen.size; best = [c, d]; }
+      if (seen.size > 400) break;
+    }
+    return best;
+  });
+}
+
+/** Colours from the background to the colour furthest from it, through the rest by contrast. */
+function gradient(pal) {
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const lum = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const bg = rgb(pal.background);
+  const rest = [...new Set([pal.ink, ...pal.accents])].map(rgb).filter(c => Math.abs(lum(c) - lum(bg)) > 30);
+  rest.sort((p, q) => Math.abs(lum(p) - lum(bg)) - Math.abs(lum(q) - lum(bg)));
+  const stops = [bg, ...rest];
+  const lut = new Uint8ClampedArray(256 * 3);
+  for (let i = 0; i < 256; i++) {
+    const u = (i / 255) * (stops.length - 1), j = Math.min(stops.length - 2, Math.floor(u)), f = u - j;
+    for (let ch = 0; ch < 3; ch++) lut[i * 3 + ch] = stops[j][ch] + (stops[j + 1][ch] - stops[j][ch]) * f;
+  }
+  return lut;
+}
+
+export function draw({ ctx, t, width, height, params }) {
+  const { palette: pal } = params;
+  const map = MAPS[params.attractor] ?? MAPS.Clifford;
+  const cdKey = [params.attractor, params.a, params.b, geo.seed].join();
+  if (cdKey !== cache.key) {
+    const cd = pickCD(map, params.a, params.b);
+    cache = { key: cdKey, cd, box: extent(map, params.a, params.b, cd[0], cd[1]) };
+  }
+  const [c, d] = cache.cd;
+  // Drift: a and b move round a small circle, starting and ending at the slider values.
+  // The phase is rounded: chaos turns a rounding error in t into a different picture, and the frame at
+  // 10 s must be frame 0 exactly.
+  const phase = params.drift ? ((Math.round((t / loop) * 1e6) % 1e6) / 1e6) * geo.TAU : 0;
+  const a = params.a + (Math.cos(phase) - 1) * 0.06, b = params.b + Math.sin(phase) * 0.06;
+
+  // Pixels of the real canvas, so a 4K export is as sharp as the preview.
+  const pw = ctx.canvas.width, ph = ctx.canvas.height;
+  const key = [cdKey, params.points, params.glow, params.margin, pw, ph, phase, pal.background, pal.ink, ...pal.accents].join();
+  if (key === still.key && still.image) {
+    ctx.putImageData(still.image, 0, 0);
+    return;
+  }
+  const m = params.margin * Math.min(pw, ph);
+  const [x0, y0, x1, y1] = cache.box;
+  const s = Math.min((pw - 2 * m) / (x1 - x0), (ph - 2 * m) / (y1 - y0));
+  const cx = pw / 2 - ((x0 + x1) / 2) * s, cy = ph / 2 - ((y0 + y1) / 2) * s;
+  const density = new Float32Array(pw * ph);
+  // More pixels need more points to look as dense: scaled by area from 1080².
+  const n = Math.round(params.points * Math.max(1, (pw * ph) / (1080 * 1080)));
+  let x = 0.1, y = 0.1, most = 0;
+  const sa = Math.sin, co = Math.cos, de = params.attractor === 'De Jong';
+  for (let i = 0; i < n; i++) {
+    const nx = de ? sa(a * y) - co(b * x) : sa(a * y) + c * co(a * x);
+    const ny = de ? sa(c * x) - co(d * y) : sa(b * x) + d * co(b * y);
+    x = nx;
+    y = ny;
+    const px = (cx + x * s) | 0, py = (cy + y * s) | 0;
+    if (px >= 0 && py >= 0 && px < pw && py < ph) {
+      const v = ++density[py * pw + px];
+      if (v > most) most = v;
+    }
+  }
+  // Log density, so faint trails and dense cores both show; Glow lifts the faint end.
+  const lut = gradient(pal);
+  const image = ctx.createImageData(pw, ph);
+  const out = image.data, norm = 1 / Math.log1p(most || 1), gamma = 1 / params.glow;
+  for (let i = 0; i < density.length; i++) {
+    const v = density[i] ? Math.pow(Math.log1p(density[i]) * norm, gamma) : 0;
+    const j = ((v * 255) | 0) * 3, o = i * 4;
+    out[o] = lut[j];
+    out[o + 1] = lut[j + 1];
+    out[o + 2] = lut[j + 2];
+    out[o + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  still = { key, image };
+}
+`,
+  },
 ];
