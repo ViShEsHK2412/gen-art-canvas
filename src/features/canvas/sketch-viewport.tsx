@@ -515,6 +515,14 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
             paint();
           });
         };
+        /**
+         * After rendering the board alone (a snapshot, a pixel read): Pixi's render() makes whatever it
+         * renders a render group, for good, and a render group inside the camera's `world` then took the
+         * camera twice, so the live picture drew at k² and offset until reload (found at the Phase 0 gate).
+         */
+        const ownPassDone = () => {
+          if (board.isRenderGroup) board.disableRenderGroup();
+        };
         scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
           uploads++;
           if (mips) mipUploads++;
@@ -532,6 +540,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           } finally {
             board.mask = m;
             board.filterArea = area;
+            ownPassDone();
           }
         }, pickRgba: (x: number, y: number) => {
           const { width: AW, height: AH } = art.current;
@@ -547,6 +556,7 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
             return [un(pixels[0]!), un(pixels[1]!), un(pixels[2]!), a];
           } finally {
             board.mask = m;
+            ownPassDone();
           }
         } };
         // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.

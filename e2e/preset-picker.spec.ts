@@ -66,3 +66,12 @@ test('the dice add a preset with a random seed, and searching for nothing says s
   expect(layers).toHaveLength(2);
   expect(layers[1]!.seed).not.toBe(4127);
 });
+
+test('when the thumbnail encoder cannot load, the cards say "No preview" instead of loading for good', async ({ page }) => {
+  // A worker that fails to load answers nothing; its waiting thumbnails must fail (found at the Phase 0 gate).
+  await page.route(/encode\.worker/, route => route.abort());
+  await openStarter(page);
+  await page.getByRole('button', { name: 'Add layer' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Add layer' });
+  await expect(dialog.getByText('No preview').first()).toBeVisible({ timeout: 15_000 });
+});

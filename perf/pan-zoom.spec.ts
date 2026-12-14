@@ -76,5 +76,7 @@ test('pan and zoom: frame time, main-thread work, long frames and React commits'
   expect(out.moves, 'the gesture moved the camera').toBeGreaterThanOrEqual(5);
   record('panzoom.p95', out.p95, 'ms', 16.7, 'Phase 1');
   record('panzoom.work.p95', out.work, 'ms', 8, 'Phase 1');
-  record('panzoom.loaf', out.loaf, 'count', 0, 'Phase 1');
+  // Long frames as a share of the display frames: a raw count rises with how many frames a run paints
+  // (18 of 36 at the Phase 0 gate, 28 of 64 on its rerun, the better run), so it flagged noise.
+  record('panzoom.loaf-share', out.frames ? (out.loaf / out.frames) * 100 : 0, '%', 0, 'Phase 1');
 });
