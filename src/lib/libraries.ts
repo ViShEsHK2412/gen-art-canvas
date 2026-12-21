@@ -17,6 +17,8 @@ export interface Library {
   /** Regular expression source that finds the library's use in a sketch. */
   detect: string;
   runtimes: Runtime[];
+  /** Built from the package's ES module entry into a classic script (scripts/vendor.mjs), not copied. */
+  build?: { entry: string; global: string };
   /** p5 majors it works with; all when absent. */
   p5?: P5Major[];
 }
