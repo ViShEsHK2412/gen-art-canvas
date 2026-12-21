@@ -1,0 +1,140 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "composite-keyframes-xy",
+  "savedAt": "2026-12-21T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxxj2n1w-2",
+      "name": "Recursive grid",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  palette: { palette: 'gac/bauhaus' },\n  depth: { value: 6, min: 1, max: 10, step: 1 },\n  bias: { value: 0.5, min: 0, max: 1, step: 0.05, label: 'Split bias' },\n  gutter: { value: 12, min: 0, max: 40, step: 0.5 },\n  style: { value: 'mondrian', options: ['mondrian', 'bauhaus'] },\n  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { look: '' };\n\n/** Splits a cell again and again: even halves at bias 0, thirds and quarters more often as it rises. */\nfunction split(x, y, w, h, d, o, out) {\n  const ratios = [0.5, 1 / 3, 2 / 3, 0.25, 0.75];\n  const weights = [1, o.bias * 1.5, o.bias * 1.5, o.bias, o.bias];\n  if (d >= o.depth || (w < o.min * 2 && h < o.min * 2) || (d > 1 && geo.rand() < d / (o.depth * 2.5))) {\n    out.push({ x, y, w, h, d });\n    return;\n  }\n  const r = geo.pick(ratios, weights);\n  // Mostly across the longer side, so cells stay readable.\n  const across = w > h ? geo.rand() < 0.8 : geo.rand() < 0.2;\n  if (across && w >= o.min * 2) {\n    const a = Math.max(o.min, Math.min(w - o.min, w * r));\n    split(x, y, a, h, d + 1, o, out);\n    split(x + a, y, w - a, h, d + 1, o, out);\n  } else if (h >= o.min * 2) {\n    const a = Math.max(o.min, Math.min(h - o.min, h * r));\n    split(x, y, w, a, d + 1, o, out);\n    split(x, y + a, w, h - a, d + 1, o, out);\n  } else out.push({ x, y, w, h, d });\n}\n\nexport function draw({ ctx, width, height, params }) {\n  const { palette: pal, style } = params;\n  const look = [params.depth, params.bias, params.gutter, style, params.margin, width, height, geo.seed, pal.id, pal.background, pal.ink, pal.accents.join()].join();\n  // A still picture is not drawn again while playing: the canvas keeps it.\n  if (look === cache.look) return;\n  cache.look = look;\n\n  const k = Math.min(width, height) / 1080;\n  const m = params.margin * Math.min(width, height);\n  const g = params.gutter * k;\n  // One accent is always rare: the last one gets a third of its weight.\n  const last = pal.accents.length - 1;\n  const accentWeights = pal.weights.map((w, i) => (i === last && last > 0 ? w * 0.35 : w));\n\n  const { cells, fills, motifs } = geo.withSeed(geo.seed, () => {\n    const cells = [];\n    split(m, m, width - m * 2, height - m * 2, 0, { depth: params.depth, bias: params.bias, min: 36 * k }, cells);\n    const fills = cells.map(() =>\n      style === 'mondrian'\n        ? geo.rand() < 0.28 ? geo.pick(pal.accents, accentWeights) : pal.background\n        : geo.pick([pal.background, ...pal.accents, pal.ink], [1.2, ...accentWeights, 0.5]),\n    );\n    const motifs = cells.map(() => (style === 'bauhaus' ? geo.pick(['none', 'circle', 'half', 'quarter'], [2, 1, 1, 1]) : 'none'));\n    return { cells, fills, motifs: motifs.map(kind => ({ kind, turn: Math.floor(geo.rand(4)) })) };\n  });\n\n  ctx.fillStyle = pal.background;\n  ctx.fillRect(0, 0, width, height);\n  if (style === 'mondrian') {\n    // The gutters are the black lines: ink under the whole grid, cells inset by half a gutter.\n    ctx.fillStyle = pal.ink;\n    ctx.fillRect(m, m, width - m * 2, height - m * 2);\n  }\n  const contrast = c => {\n    const options = [pal.background, ...pal.accents, pal.ink].filter(x => x !== c);\n    return options[options.length > 1 ? 1 : 0];\n  };\n  cells.forEach((c, i) => {\n    const x = c.x + g / 2, y = c.y + g / 2, w = c.w - g, h = c.h - g;\n    if (w <= 0 || h <= 0) return;\n    ctx.fillStyle = fills[i];\n    ctx.fillRect(x, y, w, h);\n    const { kind, turn } = motifs[i];\n    if (kind === 'none') return;\n    // Bauhaus motifs: a circle, a half circle on one edge, or a quarter circle in one corner.\n    const r = Math.min(w, h) / 2;\n    ctx.fillStyle = contrast(fills[i]);\n    ctx.beginPath();\n    if (kind === 'circle') ctx.arc(x + w / 2, y + h / 2, r * 0.8, 0, geo.TAU);\n    else if (kind === 'half') {\n      const a = (turn * Math.PI) / 2;\n      const cx = x + w / 2 + Math.cos(a) * (w / 2), cy = y + h / 2 + Math.sin(a) * (h / 2);\n      ctx.moveTo(cx, cy);\n      ctx.arc(cx, cy, r, a + Math.PI / 2, a + Math.PI * 1.5);\n    } else {\n      const cx = turn & 1 ? x + w : x, cy = turn & 2 ? y + h : y;\n      const start = [0, Math.PI / 2, -Math.PI / 2, Math.PI][turn];\n      ctx.moveTo(cx, cy);\n      ctx.arc(cx, cy, Math.min(w, h), start, start + Math.PI / 2);\n    }\n    ctx.closePath();\n    ctx.fill();\n  });\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "palette": {
+          "id": "gac/bauhaus",
+          "name": "Bauhaus primaries",
+          "background": "#f2ede4",
+          "ink": "#151515",
+          "accents": [
+            "#d62828",
+            "#f2b705",
+            "#1d4e9e"
+          ],
+          "weights": [
+            1,
+            1,
+            1
+          ],
+          "source": "gac",
+          "licence": "MIT"
+        },
+        "depth": 6,
+        "bias": 0.5,
+        "gutter": 12,
+        "style": "mondrian",
+        "margin": 0.08
+      }
+    }
+  ],
+  "tracks": [
+    {
+      "layerId": "layer-mxxj2n1w-2",
+      "param": "@x",
+      "keys": [
+        {
+          "id": "x0",
+          "frame": 0,
+          "value": -200,
+          "ease": "smooth"
+        },
+        {
+          "id": "x1",
+          "frame": 119,
+          "value": 200,
+          "ease": "smooth"
+        }
+      ]
+    },
+    {
+      "layerId": "layer-mxxj2n1w-2",
+      "param": "@y",
+      "keys": [
+        {
+          "id": "y0",
+          "frame": 0,
+          "value": 120,
+          "ease": "linear"
+        },
+        {
+          "id": "y1",
+          "frame": 60,
+          "value": -120,
+          "ease": "hold"
+        }
+      ]
+    },
+    {
+      "layerId": "layer-mxxj2n1w-2",
+      "param": "@scale",
+      "keys": [
+        {
+          "id": "s0",
+          "frame": 0,
+          "value": 0.5,
+          "ease": "linear"
+        },
+        {
+          "id": "s1",
+          "frame": 119,
+          "value": 0.9,
+          "ease": "linear"
+        }
+      ]
+    },
+    {
+      "layerId": "layer-mxxj2n1w-2",
+      "param": "@rotation",
+      "keys": [
+        {
+          "id": "r0",
+          "frame": 30,
+          "value": 0,
+          "ease": "smooth"
+        },
+        {
+          "id": "r1",
+          "frame": 90,
+          "value": 30,
+          "ease": "smooth"
+        }
+      ]
+    },
+    {
+      "layerId": "layer-mxxj2n1w-2",
+      "param": "gutter",
+      "keys": [
+        {
+          "id": "g0",
+          "frame": 0,
+          "value": 0,
+          "ease": "linear"
+        },
+        {
+          "id": "g1",
+          "frame": 119,
+          "value": 24,
+          "ease": "linear"
+        }
+      ]
+    }
+  ]
+}

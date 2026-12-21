@@ -1,5 +1,6 @@
-// Rewrites tests/fixtures/projects (the saved projects and their golden renders) by running the
-// old-projects test in update mode. Only run this on purpose, and give the reason in the commit.
+// Adds what is missing in tests/fixtures/projects (a new fixture, a golden frame, an export hash) by
+// running the old-projects test in update mode. It never rewrites one that exists. Give the reason in
+// the commit.
 import { spawnSync } from 'node:child_process';
 
 const r = spawnSync('npx', ['vitest', 'run', '--project', 'golden'], {

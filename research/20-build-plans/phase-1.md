@@ -1014,6 +1014,18 @@ From 19, Phase 1 "Done when":
 | A partial Pixi render leaves a render-group flag behind (after Phase 0) | The live picture draws at zoom² or offset after a snapshot, export preview or pixel read | Restore the flags after every partial render (`ownPassDone`), and keep the zoomed-out snapshot test |
 | A worker that fails to load answers nothing (after Phase 0) | Thumbnails, settled art or exports wait for good | Every worker client rejects its waiting requests on `error`, and the next request starts a fresh worker (as `thumbnails.ts` does since the gate) |
 
+## Build log (filled in while building; the phase report is written from it)
+
+- **1.0** done. 36 fixtures (31 from 0.3, 5 new), each with stored baselines from the pre-Phase-1 code; `tests/fixtures/projects/README.md` lists what each covers. Differences from the plan:
+  - **New fixtures:** `composite-node-clipper` (boolean and offset nodes), `composite-keyframes-xy` (`@x`, `@y`, `@scale`, `@rotation` and a param, with all three eases), `composite-palette-more` (a Wada palette, a More param, screen blend), `legacy-missing-fields` (no groups, libraries, transform, mask, blend, opacity, p5, visible, locked, artboard, loop; one layer without a seed and one naming a group that is not saved) and `folder-missing-code` (a folder save whose second code file is missing). The spec expects exactly that one problem for it, and none for the rest. `geo.union`/`geo.offset`, `geo.noise`, groups, masks, blend modes and libraries were covered already.
+  - **Update mode only adds.** `npm run fixtures:update` writes a fixture, golden frame or export hash only when it is missing, so the frozen 0.3 fixtures and goldens are never rewritten (regenerating them from presets was impossible anyway: several presets left the catalogue in 0.19).
+  - **Frames 0, 30, 60, 119** as PNG, compared at threshold 0 with `includeAA: true`.
+  - **Other formats are stored as hashes** (`golden/exports.json`), from short exports at the golden size (frames 0–15; GIF at 10 fps, video at 30 fps): the GIF's bytes, the SVG's text (or its refusal, for PixiJS), and for MP4 and WebM the decoded frames. A video file's bytes change on every run (its container records a creation time) while its packets and frames do not; this was checked twice per format before choosing.
+  - **The web page export is a Playwright pixel spec**, `e2e/pixel/old-projects-html.spec.ts`: it opens each fixture, exports the page, opens it `#paused` and compares a `#stage` screenshot with `golden/<name>.html.png` (threshold 0). Its bytes are not compared, because 1.11 changes the scripts it inlines on purpose. `GAC_UPDATE_GOLDENS=1` adds a missing golden only. It runs in `playwright test` (in the gate).
+  - Goldens folder: 16 MB (180 PNGs plus the hashes). The old-projects spec now takes about 12½ minutes on SwiftShader, so `test:golden` takes about 16 (it was about 7).
+  - **Runs:** the old-projects spec passed twice in normal mode (37/37 each), and the web page spec passed in normal mode (37/37). In the full `test:golden`, the repeat check's `geo-boids` hit the 10 s "stopped responding" watchdog in 2 of 4 runs, and passed alone and in the other runs. No app code changed in this step, so this is the existing watchdog-under-load problem (about 3 GB of memory was free). 1.14's staggered start and per-host watchdog must clear it, and the gate run must show the repeat check green.
+  - `tests/fixtures/**` is ignored by oxlint (the folder save's sketch files are fixtures, not app code).
+
 ## Phase report
 
 *(Appended at the gate: what was built, deviations, measured budgets, known issues.)*

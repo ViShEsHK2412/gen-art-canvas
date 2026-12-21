@@ -1,0 +1,80 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "composite-palette-more",
+  "savedAt": "2026-12-21T00:00:00.000Z",
+  "artboard": "auto",
+  "duration": 600,
+  "loop": true,
+  "layers": [
+    {
+      "id": "layer-mxxj2n2h-3",
+      "name": "Flow lines",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  palette: { palette: 'chromotome/rag-taj' },\n  chaos: { value: 0.3, min: 0, max: 1, step: 0.01, label: 'Calm ↔ Chaos' },\n  spacing: { value: 14, min: 5, max: 60, step: 0.5, label: 'Spacing' },\n  length: { value: 500, min: 20, max: 1500, label: 'Length' },\n  weight: { value: 2.5, min: 0.5, max: 8, step: 0.25, label: 'Line weight' },\n  style: { value: 'lines', options: ['lines', 'particles'] },\n  margin: { value: 0.08, min: 0, max: 0.2, step: 0.01, more: true },\n  drawOn: { value: 0, min: 0, max: 20, step: 0.5, label: 'Draw on (s)', more: true },\n};\n\nexport const size = [1080, 1080];\n\nlet cache = { key: '', lines: [], longest: 1, drawn: '' };\n\n/** The palette colour for a direction: the accents share the half-turn by weight, so a rare one is a narrow band. */\nfunction colourFor(path, pal) {\n  const a = path[0], b = path[path.length - 1];\n  const u = ((Math.atan2(b[1] - a[1], b[0] - a[0]) / Math.PI) % 1 + 1) % 1;\n  const total = pal.weights.reduce((s, w) => s + w, 0);\n  let edge = 0;\n  for (let i = 0; i < pal.accents.length; i++) {\n    edge += pal.weights[i] / total;\n    if (u < edge) return pal.accents[i];\n  }\n  return pal.accents[pal.accents.length - 1];\n}\n\nexport function draw({ ctx, t, width, height, params }) {\n  const { palette: pal, chaos, style } = params;\n  const k = Math.min(width, height) / 1080; // sizes are set at 1080 and follow the canvas\n  const m = params.margin * Math.min(width, height);\n  const box = [m, m, width - m, height - m];\n  const spacing = params.spacing * k;\n  const key = [chaos, params.spacing, params.length, style, params.margin, width, height, geo.seed].join();\n  if (key !== cache.key) {\n    // Calm: broad, gentle turns. Chaos: tighter noise that turns further.\n    const scale = (0.0012 + chaos * 0.006) / k;\n    const turn = (0.4 + chaos * 3) * Math.PI;\n    const field = (x, y) => geo.noise(x * scale, y * scale) * turn;\n    const lines = geo.withSeed(geo.seed, () => {\n      if (style === 'particles') {\n        // Particles: seeded starts, each integrated once; frames show a moving slice of each path.\n        const starts = geo.poisson(width - m * 2, height - m * 2, spacing * 2.5).map(([x, y]) => [x + m, y + m]);\n        return geo.flowLines(field, starts, { step: 2 * k, steps: (params.length * k) / 2, gap: 0, box, both: false });\n      }\n      const all = geo.flowLines(field, geo.poisson(width, height, spacing), { step: 2 * k, steps: (params.length * k) / 2, gap: spacing, box });\n      // Stubs squeezed between longer lines read as noise: keep lines at least three spacings long.\n      return all.filter(l => l.length * 2 * k >= spacing * 3);\n    });\n    const longest = Math.max(1, ...lines.map(l => l.length));\n    cache = { key, lines, longest, drawn: '' };\n  }\n\n  const weight = params.weight * k;\n  ctx.lineCap = 'round';\n  ctx.lineJoin = 'round';\n  if (style === 'particles') {\n    ctx.fillStyle = pal.background;\n    ctx.fillRect(0, 0, width, height);\n    cache.drawn = '';\n    // A quarter of each path, sliding along it and wrapping: stateless, so any frame can be drawn alone.\n    cache.lines.forEach((line, i) => {\n      const n = line.length;\n      if (n < 4) return;\n      const tail = Math.max(2, Math.floor(n / 4));\n      const head = Math.floor((t * 30 + i * 7.3) % n);\n      const part = head >= tail ? line.slice(head - tail, head + 1) : line.slice(0, head + 1);\n      if (part.length < 2) return;\n      ctx.strokeStyle = colourFor(line, pal);\n      ctx.lineWidth = weight;\n      ctx.beginPath();\n      geo.trace(ctx, part);\n      ctx.stroke();\n    });\n    return;\n  }\n\n  const shown = params.drawOn > 0 ? Math.min(1, t / params.drawOn) : 1;\n  // The canvas keeps its picture between frames: an unchanged picture is not stroked again (about a\n  // thousand long lines, every frame, while playing).\n  const look = [cache.key, shown, params.weight, pal.id, pal.background, pal.accents.join()].join();\n  if (cache.drawn === look) return;\n  cache.drawn = look;\n  ctx.fillStyle = pal.background;\n  ctx.fillRect(0, 0, width, height);\n  // Grouped by colour and weight, so there are a few strokes rather than one per line.\n  const groups = new Map();\n  for (const line of cache.lines) {\n    const heavy = line.length > cache.longest * 0.7; // the longest lines carry the accent weight\n    const id = colourFor(line, pal) + (heavy ? '|h' : '|n');\n    if (!groups.has(id)) groups.set(id, []);\n    groups.get(id).push(line);\n  }\n  for (const [id, lines] of groups) {\n    const [colour, w] = id.split('|');\n    ctx.strokeStyle = colour;\n    ctx.lineWidth = w === 'h' ? weight * 1.8 : weight;\n    ctx.beginPath();\n    for (const line of lines) geo.trace(ctx, line.slice(0, Math.max(2, Math.round(line.length * shown))));\n    ctx.stroke();\n  }\n}\n",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "palette": {
+          "id": "wada/101",
+          "name": "101 · Cameo Pink, Deep Lyons Blue",
+          "background": "#e0b3b6",
+          "ink": "#1c4286",
+          "accents": [
+            "#1c4286"
+          ],
+          "weights": [
+            1
+          ],
+          "source": "wada",
+          "licence": "MIT"
+        },
+        "chaos": 0.3,
+        "spacing": 14,
+        "length": 500,
+        "weight": 2.5,
+        "style": "lines",
+        "margin": 0.14,
+        "drawOn": 0
+      }
+    },
+    {
+      "id": "layer-mxxj2n2j-4",
+      "name": "Joy-division lines",
+      "runtime": "canvas",
+      "p5": "2",
+      "code": "// geo is the geometry toolkit, a global in every sketch.\nexport const params = {\n  palette: { palette: 'gac/ink-on-paper' },\n  lines: { value: 60, min: 10, max: 140, step: 1, label: 'Lines' },\n  peak: { value: 0.6, min: 0, max: 1.5, step: 0.01, label: 'Peak' },\n  chaos: { value: 0.35, min: 0, max: 1, step: 0.01, label: 'Calm ↔ Chaos' },\n  style: { value: 'lines', options: ['lines', 'bands'] },\n  margin: { value: 0.1, min: 0, max: 0.2, step: 0.01, more: true },\n};\n\nexport const size = [1080, 1080];\n/** The noise travels round a circle, so the ridges move and come back every 8 s. */\nexport const loop = 8;\n\nconst STEPS = 100; // points across each line: the ridges are smooth, and fewer points draw faster\n\nexport function draw({ ctx, t, width, height, params }) {\n  const { palette: pal } = params;\n  const k = Math.min(width, height) / 1080;\n  const m = params.margin * Math.min(width, height);\n  const n = Math.max(2, Math.round(params.lines));\n  // The highest a peak can lift (env, a² × 1.8 and the fine ripple all at most 1) sets the room\n  // above the first line, so no peak leaves the box; the lines share the rest.\n  const box = height - 2 * m;\n  const most = params.peak * box * 0.26;\n  const ripple = 0.35 * (1.3 + params.chaos);\n  const top = m + Math.min(box * 0.6, most + (ripple * box) / n), bottom = height - m;\n  const gap = (bottom - top) / (n - 1);\n  const rise = most / 1.8;\n  const x0 = m + (width - 2 * m) * 0.08, x1 = width - m - (width - 2 * m) * 0.08;\n  const [ox, oy] = geo.withSeed(geo.seed, () => [geo.rand(100), geo.rand(100)]);\n  // The phase is rounded so the frame at 8 s is frame 0 exactly.\n  const phase = ((Math.round((t / loop) * 1e6) % 1e6) / 1e6) * geo.TAU;\n  const ring = 0.6, freq = 2 + params.chaos * 9;\n\n  ctx.fillStyle = pal.background;\n  ctx.fillRect(0, 0, width, height);\n  ctx.lineCap = 'round';\n  // Bands: background and the palette's colours in turn; Lines: every line hides those behind it.\n  const inks = [...new Set([pal.ink, ...pal.accents])].filter(c => c !== pal.background);\n  const accentLine = Math.round((n - 1) * (2 / 3));\n  // Back to front: the top line is furthest away, so it is drawn first.\n  for (let i = 0; i < n; i++) {\n    const base = top + i * gap;\n    const pts = [];\n    for (let s = 0; s <= STEPS; s++) {\n      const u = s / STEPS;\n      // Peaks gather in the middle; the edges stay nearly flat.\n      const env = Math.exp(-(((u - 0.5) / 0.17) ** 2));\n      const a = geo.noise(ox + u * freq + Math.cos(phase) * ring, oy + i * 0.21 + Math.sin(phase) * ring, i * 0.37) * 0.5 + 0.5;\n      const fine = geo.noise(ox + u * freq * 4, oy + i * 0.5, 7 + Math.sin(phase) * ring) * 0.5 + 0.5;\n      const lift = rise * env * a ** 2 * 1.8 + gap * 0.35 * fine * (0.3 + params.chaos);\n      pts.push([x0 + u * (x1 - x0), base - lift]);\n    }\n    ctx.beginPath();\n    ctx.moveTo(pts[0][0], pts[0][1]);\n    for (const [x, y] of pts) ctx.lineTo(x, y);\n    const line = new Path2D();\n    line.moveTo(pts[0][0], pts[0][1]);\n    for (const [x, y] of pts) line.lineTo(x, y);\n    // Filled down to just below its own base, covering everything behind it.\n    const below = params.style === 'bands' ? base + gap + 1 : base + 1;\n    ctx.lineTo(x1, below);\n    ctx.lineTo(x0, below);\n    ctx.closePath();\n    ctx.fillStyle = params.style === 'bands' ? (i % 2 ? inks[(i >> 1) % inks.length] : pal.background) : pal.background;\n    ctx.fill();\n    ctx.strokeStyle = params.style === 'bands' ? pal.background : pal.ink;\n    ctx.lineWidth = 2.5 * k * (i === accentLine ? 1.8 : 1);\n    ctx.stroke(line);\n  }\n}\n",
+      "seed": 4128,
+      "visible": true,
+      "locked": false,
+      "opacity": 0.85,
+      "blend": "screen",
+      "values": {
+        "palette": {
+          "id": "gac/ink-on-paper",
+          "name": "Ink on paper",
+          "background": "#f4efe6",
+          "ink": "#1a1a1a",
+          "accents": [
+            "#1a1a1a"
+          ],
+          "weights": [
+            1
+          ],
+          "source": "gac",
+          "licence": "MIT"
+        },
+        "lines": 60,
+        "peak": 0.6,
+        "chaos": 0.35,
+        "style": "lines",
+        "margin": 0.18
+      }
+    }
+  ],
+  "tracks": []
+}

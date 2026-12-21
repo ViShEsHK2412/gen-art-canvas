@@ -1,0 +1,56 @@
+{
+  "format": "gen-art-canvas",
+  "version": 1,
+  "name": "folder-missing-code",
+  "savedAt": "2026-12-21T00:00:00.000Z",
+  "duration": 600,
+  "loop": true,
+  "artboard": "auto",
+  "layers": [
+    {
+      "id": "layer-mxjh4k5o-t",
+      "name": "Noise grid",
+      "runtime": "p5",
+      "p5": "2",
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "cell": 45,
+        "amount": 1,
+        "shape": "square",
+        "outline": true
+      },
+      "file": "sketches/grid.js"
+    },
+    {
+      "id": "layer-mxjh4k5u-z",
+      "name": "Rings",
+      "runtime": "canvas",
+      "p5": "2",
+      "libraries": [
+        "clipper"
+      ],
+      "seed": 4127,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "blend": "normal",
+      "values": {
+        "blobs": 14,
+        "size": 140,
+        "rings": 10,
+        "spacing": 10,
+        "dash": 12,
+        "speed": 30,
+        "weight": 1.5,
+        "variation": 1,
+        "color": "#f5f5f5"
+      },
+      "file": "sketches/rings-missing.js"
+    }
+  ],
+  "tracks": []
+}
