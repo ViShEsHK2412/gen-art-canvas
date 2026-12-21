@@ -70,10 +70,13 @@ export async function fromProject(raw: unknown, readCode: (path: string) => Prom
   // Code files first: the schema wants each sketch's code as text.
   const problems: string[] = [];
   let input: unknown = raw;
-  // An oversized file goes straight to the schema, which refuses it before reading any entry.
-  if (p.objects && typeof p.objects === 'object' && !Array.isArray(p.objects) && Object.keys(p.objects).length <= MAX_OBJECTS) {
+  if (p.objects && typeof p.objects === 'object' && !Array.isArray(p.objects)) {
+    const ids = Object.keys(p.objects);
+    // Refused here, before any code file is read; counting the keys is the costly part, so it is done once.
+    if (ids.length > MAX_OBJECTS) throw new ProjectError(`This project file is damaged and cannot be opened. A document holds at most ${MAX_OBJECTS.toLocaleString('en')} objects.`);
     const objects: Record<string, unknown> = {};
-    for (const [id, o] of Object.entries(p.objects as Record<string, unknown>)) {
+    for (const id of ids) {
+      const o = (p.objects as Record<string, unknown>)[id];
       const s = o as { kind?: unknown; code?: unknown; file?: unknown; name?: unknown } | null;
       if (!s || s.kind !== 'sketch' || typeof s.code === 'string' || typeof s.file !== 'string') {
         objects[id] = o;

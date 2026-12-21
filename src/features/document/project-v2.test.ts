@@ -83,7 +83,8 @@ describe('version 2 files', () => {
   it('a 300,000-object file is refused in 200 ms', async () => {
     const objects: Record<string, unknown> = {};
     for (let i = 0; i < 300_000; i++) objects[`o${i}`] = { id: `o${i}`, kind: 'group' };
-    const raw = { format: 'gen-art-canvas', version: 2, name: 'Huge', artboard: 'auto', duration: 60, loop: true, root: [], objects, assets: {}, markers: [] };
+    // Parsed from text, as a file arrives.
+    const raw: unknown = JSON.parse(JSON.stringify({ format: 'gen-art-canvas', version: 2, name: 'Huge', artboard: 'auto', duration: 60, loop: true, root: [], objects, assets: {}, markers: [] }));
     const t0 = performance.now();
     await expect(fromProject(raw, noFiles)).rejects.toThrow('at most 200,000 objects');
     expect(performance.now() - t0).toBeLessThan(200);
