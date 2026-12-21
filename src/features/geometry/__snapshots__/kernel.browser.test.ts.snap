@@ -1,0 +1,10 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Paper 1.0.0-rc.1 against 0.12.18 > boolean areas agree within 1e-3 on the awkward shapes; any disagreement is recorded for review 1`] = `
+[
+  "a self-crossing star and a square (evenodd) · unite: rc.1 10940.2, 0.12.18 11225.7",
+  "a self-crossing star and a square (evenodd) · subtract: rc.1 7340.18, 0.12.18 7625.70",
+  "a self-crossing star and a square (evenodd) · intersect: rc.1 416.585, 0.12.18 3600.00",
+  "a self-crossing star and a square (evenodd) · exclude: rc.1 10523.6, 0.12.18 7625.70",
+]
+`;
