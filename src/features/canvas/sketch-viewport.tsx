@@ -847,8 +847,10 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       const slot = sc.slots.get(layer.id);
       if (!slot) {
         const fresh: Slot = { sprite: null, w: 0, h: 0, mips: false, lastFrameAt: 0, settle: undefined, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY };
-        fresh.off = subscribe(fresh, layer.frames);
+        // Registered first: a source with a picture ready delivers it during subscribe, and that
+        // first picture is where the layer's size (and so its transform handles) comes from.
         sc.slots.set(layer.id, fresh);
+        fresh.off = subscribe(fresh, layer.frames);
       } else if (slot.frames !== layer.frames) {
         // A restarted layer keeps showing its last picture until the new run sends one.
         slot.off();
