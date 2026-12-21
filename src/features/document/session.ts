@@ -1,0 +1,47 @@
+// What the app knows about a document that is not saved in it: the selection, and per object the
+// code panel's draft, the code as the worker runs it, the declared params (specs), the last code
+// problem and the restart counter. Rebuilt from the document on load.
+import { analyzeSketch, type CodeProblem, type ParamSpec } from '@/lib/params';
+import { nodeLayerCode } from '@/nodes/node-layer';
+import type { DocObject, DocumentV2, Id } from './types';
+
+export interface ObjectSession {
+  /** What the code panel holds; differs from the code until Run. */
+  draft: string;
+  /** The code with `export` removed, ready for the worker; '' when the code does not parse. */
+  runnable: string;
+  /** The params the code declares. Their metadata is never saved (D5). */
+  specs: ParamSpec[];
+  problem: CodeProblem | null;
+  /** Bumped by Restart so the same code gets a fresh run. */
+  run: number;
+}
+
+export interface Session {
+  selectedId: Id | null;
+  /** Sketches and generators only: groups and shapes have no code. */
+  objects: Record<Id, ObjectSession>;
+}
+
+/** The code an object runs: a sketch's own, or a generator's fixed template around its graph. */
+export function codeOf(object: DocObject): string | null {
+  if (object.kind === 'sketch') return object.code;
+  if (object.kind === 'generator') return nodeLayerCode(object.graph);
+  return null;
+}
+
+/** A fresh session entry for code: draft = code, analysed once. */
+export function objectSession(code: string): ObjectSession {
+  const a = analyzeSketch(code);
+  return { draft: code, runnable: a.ok ? a.runnable : '', specs: a.ok ? a.params : [], problem: a.ok ? null : a.problem, run: 0 };
+}
+
+/** A session for a document just opened: every object with code analysed, nothing selected. */
+export function sessionFor(doc: Pick<DocumentV2, 'objects'>, selectedId: Id | null = null): Session {
+  const objects: Record<Id, ObjectSession> = {};
+  for (const o of Object.values(doc.objects)) {
+    const code = codeOf(o);
+    if (code !== null) objects[o.id] = objectSession(code);
+  }
+  return { selectedId, objects };
+}

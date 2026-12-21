@@ -63,13 +63,15 @@ function param<V extends z.ZodMiniType>(value: V) {
   return z.object({
     value,
     main: controller,
-    keys: z.optional(list(z.object({ id, frame: z.number().check(z.int(), z.nonnegative()), value, ease }))),
+    // Key ids are never part of a Param path, and v1 never checked them: any text.
+    keys: z.optional(list(z.object({ id: text, frame: z.number().check(z.int(), z.nonnegative()), value, ease }))),
     extras: list(extra, MAX_EXTRAS),
   });
 }
 const anyParam = param(paramValue);
 const numParam = param(num);
-const params = z.record(name, anyParam);
+/** Param keys are part of Param paths (`o1/params/<key>`), so they follow the id rule. */
+const params = z.record(id, anyParam);
 
 // ---- Objects --------------------------------------------------------------------------------------
 
