@@ -20,6 +20,12 @@
       "shipped": "bundle"
     },
     {
+      "package": "browser-fs-access",
+      "name": "browser-fs-access",
+      "url": "https://github.com/GoogleChromeLabs/browser-fs-access",
+      "shipped": "bundle"
+    },
+    {
       "package": "immer",
       "name": "Immer",
       "url": "https://immerjs.github.io/immer/",

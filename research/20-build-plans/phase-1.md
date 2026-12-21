@@ -1075,6 +1075,15 @@ From 19, Phase 1 "Done when":
   - Checked: unit 198/198, lint, typecheck, e2e 50/50, the pixel project 42/42 (the old-project web page spec among them), `perf/slices.spec.ts` 2/2.
   - Fixed on the way: 1.3's random-sequence store test could pick an id that already existed (its randoms cycle) and fail on the refusal; it now skips taken ids (1,500 runs pass).
 
+- **1.6** done. The app saves version 2 and opens version 1 or 2. `project-v2.ts` (`toProjectV2`, `fromProject`), `assets.ts` (`putAsset`, `getAsset`, `copyAssets`, `hashOf`; the editing copy lives in the browser's private storage, OPFS) and `storage.ts` rewritten on them; browser-fs-access 0.39.0 pinned, with a licence entry (it ships no NOTICE file). Ctrl+S, autosave and the test hook all write v2: a folder save puts `project.json` (code by `file` path), `sketches/<slug>-<id6>.js` and `assets/<sha256>.<ext>`; a single-file save and the autosave keep code inline. Differences from the plan:
+  - **A single-file save with assets is refused with a message that says to save to a folder** (there are no assets before Phase 6 imports them, so this path is not reachable yet); the zip comes in Phase 6 as planned.
+  - **Two clashing sketch names get `-2`, `-3`** after the id part, so every code file is unique.
+  - **A missing code file opens the layer empty and reports it**, as v1 does; a missing asset is reported the same way. Problems in the code itself are not reported on open, also as in v1 (the code panel shows them).
+  - **An oversized file is refused before any code file is read**: `fromProject` passes it straight to the schema, which checks the object count first (300,000 objects refused in well under 200 ms).
+  - **`project-file.ts` keeps its v1 writer for now**: the golden spec, the fixture generator and some tests still write v1 files; nothing in the app does. It is removed in 1.21 with the rest of the v1 code.
+  - The store's `load` now takes a v2 document and session (`LegacyStore.loadDocument`); the app's start state is v2 too.
+  - Checked: unit (every fixture opens, saves as a folder and as a single file and reopens deep-equal; 100 random v2 documents round-trip both ways; a v3 file, a non-project and a damaged file are refused with their messages; the 300,000-object file; sketch files unique; a missing code file; the asset hash is the SHA-256 of the bytes and the same blob is stored once), lint, typecheck, e2e (new `project-v2.spec.ts`: autosave writes v2 and a reload opens it), the old-project web page pixel spec 37/37 (old projects opened through `fromProject`).
+
 ## Phase report
 
 *(Appended at the gate: what was built, deviations, measured budgets, known issues.)*
