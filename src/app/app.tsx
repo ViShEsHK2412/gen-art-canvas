@@ -12,7 +12,8 @@ import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dial
 import { LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
-import { createDocumentStore, emptyDocument, layerFromPreset, editable, randomSeed, stackOf, useDocument, useHistory, type DocumentState, type DocumentStore, type LayerGroup } from '@/lib/document';
+import { createLegacyStore } from '@/features/document/legacy-actions';
+import { emptyDocument, layerFromPreset, editable, randomSeed, stackOf, useDocument, useHistory, type DocumentState, type DocumentStore, type LayerGroup } from '@/lib/document';
 import { isTransformKey, transformAt, type LayerTransform } from '@/lib/transform';
 import { PRESET_SEED, PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
@@ -100,7 +101,8 @@ function Counted({ id, children }: { id: string; children: ReactNode }) {
 const SLOW_FPS = 55;
 
 function Editor({ initial, initialName }: { initial: DocumentState; initialName: string }) {
-  const [store] = useState<DocumentStore>(() => createDocumentStore(initial));
+  // The v2 store, behind v1's actions and v1's view of the document until the panels move over (1.21).
+  const [store] = useState<DocumentStore>(() => createLegacyStore(initial, initialName));
   // The canvas camera: outside the document (never in undo) and outside React state.
   const [camera] = useState(() => createCamera());
   const doc = useDocument(store);

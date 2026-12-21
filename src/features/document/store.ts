@@ -94,11 +94,15 @@ export function createDocumentStore(initial: StoreState, clock: { now(): number 
   };
 
   const exists = (s: StoreState, id: Id | null) => id !== null && Object.hasOwn(s.doc.objects, id);
-  /** Undo restores content, not the selection made since, unless that object is gone (v1's rule). */
-  const withSelection = (s: StoreState, fallback: Id | null): StoreState => {
+  /**
+   * After an undo or redo: the objects' runtime state from `to`, and the selection made since kept,
+   * unless that object is gone (v1's rule).
+   */
+  const restore = (doc: DocumentV2, to: Session): StoreState => {
+    const s = { doc, session: to };
     const current = state.session.selectedId;
-    const selectedId = exists(s, current) ? current : exists(s, fallback) ? fallback : null;
-    return selectedId === s.session.selectedId ? s : { ...s, session: { ...s.session, selectedId } };
+    const selectedId = exists(s, current) ? current : exists(s, to.selectedId) ? to.selectedId : null;
+    return { doc, session: selectedId === to.selectedId ? to : { ...to, selectedId } };
   };
 
   /** Records a change from `before` to `after` as an undo step, merging when asked. */
@@ -112,9 +116,38 @@ export function createDocumentStore(initial: StoreState, clock: { now(): number 
     const top = history.entries[history.index - 1];
     const merging = o.mergeKey !== undefined && lastMerge?.key === o.mergeKey && now - lastMerge.at < (o.mergeWindowMs ?? MERGE_WINDOW_MS) && top;
     history = merging
-      ? mergeTop(history, f, i, now, state.session.selectedId)
-      : push(history, { forward: f, inverse: i, label: o.label ?? '', at: now, selectedBefore: before.session.selectedId, selectedAfter: state.session.selectedId, bytes: sizeOf(f, i) });
+      ? mergeTop(history, f, i, now, state.session)
+      : push(history, { forward: f, inverse: i, label: o.label ?? '', at: now, sessionBefore: before.session, sessionAfter: state.session, bytes: sizeOf(f, i) });
     lastMerge = o.mergeKey !== undefined ? { key: o.mergeKey, at: now } : null;
+  };
+
+  /**
+   * One undo: the entry's inverse, with v1's selection rule. The selection at this moment is what a
+   * redo falls back to (v1 kept the whole state it left for redo), so the entry remembers it.
+   */
+  const stepBack = (): Patch[] => {
+    const i = history.index - 1;
+    const e = history.entries[i]!;
+    const entries = [...history.entries];
+    entries[i] = { ...e, sessionAfter: state.session };
+    state = restore(applyPatches(state, e.inverse).doc, e.sessionBefore);
+    history = { ...history, entries, index: i };
+    return e.inverse;
+  };
+  /** One redo; the selection at this moment is what a later undo falls back to. */
+  const stepForward = (): Patch[] => {
+    const i = history.index;
+    const e = history.entries[i]!;
+    const entries = [...history.entries];
+    entries[i] = { ...e, sessionBefore: state.session };
+    state = restore(applyPatches(state, e.forward).doc, e.sessionAfter);
+    history = { ...history, entries, index: i + 1 };
+    return e.forward;
+  };
+  const finishSteps = (patches: Patch[]) => {
+    lastMerge = null;
+    revision++;
+    emit(patches);
   };
 
   const settle = () => {
@@ -184,38 +217,21 @@ export function createDocumentStore(initial: StoreState, clock: { now(): number 
         active.cancel();
         return;
       }
-      const e = history.entries[history.index - 1];
-      if (!e) return;
-      state = withSelection(applyPatches(state, e.inverse), e.selectedBefore);
-      history = { ...history, index: history.index - 1 };
-      lastMerge = null;
-      revision++;
-      emit(e.inverse);
+      if (history.index > 0) finishSteps(stepBack());
     },
 
     redo() {
       settle();
-      const e = history.entries[history.index];
-      if (!e) return;
-      state = withSelection(applyPatches(state, e.forward), e.selectedAfter);
-      history = { ...history, index: history.index + 1 };
-      lastMerge = null;
-      revision++;
-      emit(e.forward);
+      if (history.index < history.entries.length) finishSteps(stepForward());
     },
 
     jumpTo(index) {
       settle();
       const to = Math.max(0, Math.min(history.entries.length, Math.round(index)));
-      if (to === history.index) return;
-      const steps = to < history.index ? history.entries.slice(to, history.index).reverse() : history.entries.slice(history.index, to);
-      const patches = to < history.index ? steps.flatMap(e => e.inverse) : steps.flatMap(e => e.forward);
-      const fallback = to < history.index ? steps.at(-1)!.selectedBefore : steps.at(-1)!.selectedAfter;
-      state = withSelection(applyPatches(state, patches), fallback);
-      history = { ...history, index: to };
-      lastMerge = null;
-      revision++;
-      emit(patches);
+      const patches: Patch[] = [];
+      while (history.index > to) patches.push(...stepBack());
+      while (history.index < to) patches.push(...stepForward());
+      if (patches.length) finishSteps(patches);
     },
 
     load(next) {

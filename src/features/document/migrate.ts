@@ -6,11 +6,11 @@ import type { Key as V1Key } from '@/lib/animation';
 import type { DocumentState, Layer, LayerGroup } from '@/lib/document';
 import { fromProjectFile } from '@/lib/project-file';
 import { isTransformKey, TRANSFORM_KEYS } from '@/lib/transform';
-import { EMPTY_GRAPH, isNodeLayer, nodeLayerCode } from '@/nodes/node-layer';
+import { EMPTY_GRAPH, isNodeLayer } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { freshId } from './ids';
 import { MAX_NAME } from './schema';
-import { objectSession, type ObjectSession, type Session } from './session';
+import type { ObjectSession, Session } from './session';
 import type { DocObject, DocumentV2, GroupObject, Id, Key, ObjectBase, Param, ParamValue, Transform } from './types';
 
 export interface Migrated {
@@ -59,10 +59,8 @@ const plainBase = (id: Id, name: string): Omit<ObjectBase, 'kind'> => ({
 });
 
 /**
- * A v1 document as a v2 document and session. Exact except where v2 has no place for v1's choice:
- * - a node layer's code is its template around the current graph (v1 rewrote it only when the
- *   exposed inputs changed, so it could hold an older graph that nothing drew);
- * - tracks and groups come back in document order (v1 kept the order they were made in).
+ * A v1 document as a v2 document and session. Exact, except that tracks and groups come back in
+ * document order (v2 keeps keys on Params; v1 kept the order they were made in).
  */
 export function fromLegacy(state: DocumentState, name: string): Migrated {
   const problems: string[] = [];
@@ -108,7 +106,8 @@ export function fromLegacy(state: DocumentState, name: string): Migrated {
       }
       const params = Object.fromEntries(Object.entries(l.values).filter(([k]) => k !== 'graph').map(([k, v]) => [k, fixed(v)]));
       objects[id] = { ...base, kind: 'generator', graph, noise: 1, libraries: l.libraries, params };
-      sessions[id] = { ...objectSession(nodeLayerCode(graph)), run: l.run };
+      // The code it runs stays exactly v1's (rewritten only when the exposed inputs change).
+      sessions[id] = { code: l.code, draft: l.draft, runnable: l.runnable, specs: l.params, problem: l.problem, run: l.run };
     } else {
       const params = Object.fromEntries(Object.entries(l.values).map(([k, v]) => [k, fixed(v)]));
       objects[id] = { ...base, kind: 'sketch', runtime: l.runtime, p5: l.p5, libraries: l.libraries, code: l.code, params };

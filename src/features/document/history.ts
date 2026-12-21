@@ -1,7 +1,7 @@
 // The undo history: a list of entries, each the Immer patches that go forward and back, and how many
 // are applied. Pure data; store.ts drives it. Caps: 500 entries or 64 MB of estimated patch size.
 import type { Patch } from 'immer';
-import type { Id } from './types';
+import type { Session } from './session';
 
 export const MAX_ENTRIES = 500;
 export const MAX_BYTES = 64 * 1024 * 1024;
@@ -12,9 +12,14 @@ export interface HistoryEntry {
   label: string;
   /** When it was made (ms, the store's clock). */
   at: number;
-  /** What was selected before and after: undo restores it only when the current one is gone (as v1). */
-  selectedBefore: Id | null;
-  selectedAfter: Id | null;
+  /**
+   * The session before and after (references, never copies). Undo puts back the objects' runtime
+   * state from before (the code a worker runs, drafts, restarts), as v1's whole-state undo did; the
+   * selection is put back only when the current one is gone. Each undo and redo updates the other side
+   * to the moment it happened, again as v1 kept the state it left.
+   */
+  sessionBefore: Session;
+  sessionAfter: Session;
   /** Estimated size: JSON length × 2 (UTF-16). */
   bytes: number;
 }
@@ -42,11 +47,11 @@ export function push(h: History, entry: HistoryEntry): History {
 }
 
 /** Replaces the top entry by one change merged into it: the first inverse, the latest forward. */
-export function mergeTop(h: History, forward: Patch[], inverse: Patch[], at: number, selectedAfter: Id | null): History {
+export function mergeTop(h: History, forward: Patch[], inverse: Patch[], at: number, sessionAfter: Session): History {
   const top = h.entries[h.index - 1]!;
   const f = compact([...top.forward, ...forward]);
   const i = compact([...inverse, ...top.inverse]);
-  const merged: HistoryEntry = { ...top, forward: f, inverse: i, at, selectedAfter, bytes: sizeOf(f, i) };
+  const merged: HistoryEntry = { ...top, forward: f, inverse: i, at, sessionAfter, bytes: sizeOf(f, i) };
   const entries = [...h.entries.slice(0, h.index - 1), merged];
   return { entries, index: entries.length, bytes: entries.reduce((n, e) => n + e.bytes, 0) };
 }
