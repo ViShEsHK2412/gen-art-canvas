@@ -1026,6 +1026,15 @@ From 19, Phase 1 "Done when":
   - **Runs:** the old-projects spec passed twice in normal mode (37/37 each), and the web page spec passed in normal mode (37/37). In the full `test:golden`, the repeat check's `geo-boids` hit the 10 s "stopped responding" watchdog in 2 of 4 runs, and passed alone and in the other runs. No app code changed in this step, so this is the existing watchdog-under-load problem (about 3 GB of memory was free). 1.14's staggered start and per-host watchdog must clear it, and the gate run must show the repeat check green.
   - `tests/fixtures/**` is ignored by oxlint (the folder save's sketch files are fixtures, not app code).
 
+- **1.1** done. `src/features/document/` holds `types.ts`, `meta.ts`, `schema.ts`, `ids.ts` and `paths.ts`; `src/test/document-arbitrary.ts` makes random valid documents (all four kinds, nested groups, keys, links, palettes) for this step's properties and 1.2's. zod 4.6.7 is now a direct dependency (pinned, with a licence entry). Nothing in the app imports these files yet, so the first load is unchanged. Differences from the plan:
+  - **`ParamValue` includes `Palette`**, as v1's does: a palette Param holds the whole palette object, so a palette from a lazy library survives a save.
+  - **Types the plan names without defining:** `PathData`/`PathPoint` are defined here, from 1.9's interface (1.9 imports them, not the other way round). `GradientStop` is `{offset, color}` (research 06). `Marker` is `never` until 5.16, so `markers` must be empty. The Link controller has `from`, `map` and `fallback`; `curve` waits for the Curve type (4.4/Phase 5).
+  - **`document` is a shared feature** in the lint config (`no-cross-surface-imports`, `shared: ["document"]`): every feature will read the document. Other features still cannot import each other; this was checked with a test import.
+  - **`meta.ts`** also holds `BUILT_IN_META`, the metadata of every object's own Params (opacity and transform), with v1's ranges so migrated values never clamp, and `canKey` (a palette is never keyed).
+  - **`paths.ts`:** `getParam(doc, path)`, `paramsOf(object)` and `selectTracks(doc)` (decision 1-D: timeline rows derived from Params with keys, `on: false` for kept keys).
+  - **The schema checks more than the plan lists.** Ids cannot contain `/` (it separates parts of a Param path). Every object is filed under its own id and reached exactly once from `root` (no dangling, doubled, orphaned or cyclic children). Style items, modifiers and a shape's paths need unique ids in their list: the path property found two style items sharing an id, which made the second unreachable. 1.2's migration must produce ids that pass these checks.
+  - Two compile-time checks keep the zod schema and the types identical in both directions. The object-count cap is checked before the entries are parsed, so a 200,001-object document is refused in well under a second.
+
 ## Phase report
 
 *(Appended at the gate: what was built, deviations, measured budgets, known issues.)*
