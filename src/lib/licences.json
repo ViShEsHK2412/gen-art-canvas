@@ -181,6 +181,37 @@
       "shipped": "data",
       "licenseFrom": "src/lib/palettes/LICENSES/riso-colors.txt",
       "credit": "Risograph ink colours by Matt DesLauriers."
+    },
+    {
+      "package": "paper",
+      "name": "Paper.js",
+      "url": "http://paperjs.org",
+      "shipped": "bundle"
+    },
+    {
+      "package": "clipper2-ts",
+      "name": "Clipper2 (TypeScript port)",
+      "url": "https://github.com/countertype/clipper2-ts",
+      "shipped": "bundle"
+    },
+    {
+      "package": "bezier-js",
+      "name": "Bezier.js",
+      "url": "https://pomax.github.io/bezierjs/",
+      "shipped": "bundle",
+      "licenseFile": "src/bezier.js"
+    },
+    {
+      "package": "rbush",
+      "name": "RBush",
+      "url": "https://github.com/mourner/rbush",
+      "shipped": "bundle"
+    },
+    {
+      "package": "earcut",
+      "name": "Earcut",
+      "url": "https://github.com/mapbox/earcut",
+      "shipped": "bundle"
     }
   ]
 }
