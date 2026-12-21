@@ -7,12 +7,15 @@ import { Select } from '@/design-system/components/select';
 import { TimelineKey } from '@/design-system/components/timeline-key';
 import { EASES, type Ease, type Track } from '@/lib/animation';
 import type { Layer } from '@/lib/document';
+
+/** What the timeline shows of a layer: its name and declared params. */
+export type TimelineLayer = Pick<Layer, 'id' | 'name' | 'params'>;
 import type { ParamValue } from '@/lib/params';
 import { isTransformKey, transformSpec } from '@/lib/transform';
 import type { TickSource } from '@/lib/sketch-types';
 
 export interface TimelineProps {
-  layers: readonly Layer[];
+  layers: readonly TimelineLayer[];
   tracks: readonly Track[];
   frame: number;
   duration: number;
@@ -94,7 +97,7 @@ export function Timeline(props: TimelineProps) {
   }, [ticks, frame, duration]);
 
   const rows = useMemo(() => {
-    const out: { layer: Layer; tracks: Track[] }[] = [];
+    const out: { layer: TimelineLayer; tracks: Track[] }[] = [];
     for (const layer of [...layers].reverse()) {
       const ts = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && (isTransformKey(t.param) || layer.params.some(p => p.key === t.param)));
       if (ts.length) out.push({ layer, tracks: ts });
@@ -236,7 +239,7 @@ export function Timeline(props: TimelineProps) {
 }
 
 function LayerRows(props: {
-  layer: Layer;
+  layer: TimelineLayer;
   tracks: Track[];
   duration: number;
   fps: number;

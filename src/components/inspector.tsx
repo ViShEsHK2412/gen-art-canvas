@@ -1,4 +1,4 @@
-import { useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
 import { keyAt, paramsAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
@@ -82,48 +82,10 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
   // A node layer's graph is edited in the Nodes tab; its other parameters are the inputs it exposes.
   const params = nodes ? layer.params.filter(p => p.key !== 'graph') : layer.params;
   const changed = params.some(p => layer.values[p.key] !== p.value) || tracks.some(t => t.keys.length > 0 && !isTransformKey(t.param));
-  const driver = (key: string, label: string) => {
-    const track = tracks.find(t => t.param === key && t.keys.length > 0);
-    const state: DriverState = !track ? 'none' : keyAt(track, frame) ? 'key' : 'animated';
-    const text = state === 'none' ? `${label} is not animated. Add a key at ${at}` : state === 'key' ? `${label} has a key at ${at}. Remove it` : `${label} is animated. Add a key at ${at}`;
-    return <DriverMark state={state} label={text} disabled={locked} onToggle={() => onToggleKey(key)} />;
-  };
   return (
     <>
       {locked && <p className="border-b border-line-subtle px-3 py-2 text-caption text-fg-tertiary">{groupLocked && !layer.locked ? `${layer.name} is in a locked group. Unlock the group to change it.` : `${layer.name} is locked. Unlock it to change its settings.`}</p>}
-      <Section title="Layer">
-        <PropertyRow label="Visible">
-          <Switch label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
-        </PropertyRow>
-        <PropertyRow label="Locked">
-          <Switch label="Locked" hideLabel checked={layer.locked} onChange={v => onSet({ locked: v })} />
-        </PropertyRow>
-        <PropertyRow label="Opacity" htmlFor={`${id}-opacity`}>
-          <ParamSlider id={`${id}-opacity`} label="Opacity" value={Math.round(layer.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={locked} onChange={v => onSet({ opacity: v / 100 })} />
-        </PropertyRow>
-        <PropertyRow label="Blend">
-          <Select label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
-        </PropertyRow>
-        {layer.runtime === 'p5' && (
-          <PropertyRow label="Version">
-            <Select
-              label="p5 version"
-              hideLabel
-              options={[
-                { value: '2', label: P5_LABELS['2'] },
-                { value: '1', label: P5_LABELS['1'] },
-                { value: 'q5', label: P5_LABELS.q5 },
-              ]}
-              value={layer.p5}
-              disabled={locked}
-              onChange={(v: P5Major) => onSet({ p5: v })}
-            />
-          </PropertyRow>
-        )}
-        <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
-          <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
-        </PropertyRow>
-      </Section>
+      <LayerSection layer={layer} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
       {group && (
         <Section title={`Group: ${group.name}`}>
           <PropertyRow label="Opacity" htmlFor={`${id}-group-opacity`}>
@@ -137,7 +99,7 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </div>
         </Section>
       )}
-      <TransformSettings layer={layer} tracks={tracks} frame={frame} locked={locked} canMask={!!canMask} driver={driver} onParam={onParam} onTransform={onTransform} onResetTransform={onResetTransform} onSet={onSet} />
+      <TransformSettings layer={layer} tracks={tracks} frame={frame} at={at} locked={locked} canMask={!!canMask} onToggleKey={onToggleKey} onParam={onParam} onTransform={onTransform} onResetTransform={onResetTransform} onSet={onSet} />
       {nodes}
       {(!nodes || params.length > 0) && (
       <Section
@@ -163,29 +125,9 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </p>
         ) : (
           // Core settings first, then those the code marks more: true (a More fold comes in Phase 1).
-          [...params.filter(p => !p.more), ...params.filter(p => p.more)].map(spec => {
-            if (spec.kind === 'palette')
-              return <ParamControl key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} onChange={v => onParam(spec.key, v)} lead={null} />;
-            const track = tracks.find(t => t.param === spec.key && t.keys.length > 0);
-            const state: DriverState = !track ? 'none' : keyAt(track, frame) ? 'key' : 'animated';
-            const label =
-              state === 'none'
-                ? `${spec.label} is not animated. Add a key at ${at}`
-                : state === 'key'
-                  ? `${spec.label} has a key at ${at}. Remove it`
-                  : `${spec.label} is animated. Add a key at ${at}`;
-            return (
-              <ParamControl
-                key={spec.key}
-                id={`${id}-${spec.key}`}
-                spec={spec}
-                value={shown[spec.key] ?? spec.value}
-                disabled={locked}
-                onChange={v => onParam(spec.key, v)}
-                lead={<DriverMark state={state} label={label} disabled={locked} onToggle={() => onToggleKey(spec.key)} />}
-              />
-            );
-          })
+          [...params.filter(p => !p.more), ...params.filter(p => p.more)].map(spec => (
+            <ParamRow key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} driver={spec.kind === 'palette' ? null : driverState(tracks, spec.key, frame)} at={at} onParam={onParam} onToggleKey={onToggleKey} />
+          ))
         )}
       </Section>
       )}
@@ -212,8 +154,30 @@ const ANCHORS: readonly { value: string; label: string; x: number; y: number }[]
 ];
 
 /** Position, scale, rotation (keyframeable), anchor and mask. */
-function TransformSettings({ layer, tracks, frame, locked, canMask, driver, onParam, onTransform, onResetTransform, onSet }: { layer: Layer; tracks: readonly Track[]; frame: number; locked: boolean; canMask: boolean; driver: (key: string, label: string) => ReactNode; onParam: InspectorProps['onParam']; onTransform: InspectorProps['onTransform']; onResetTransform: InspectorProps['onResetTransform']; onSet: InspectorProps['onSet'] }) {
+interface TransformSettingsProps {
+  layer: Layer;
+  tracks: readonly Track[];
+  frame: number;
+  at: string;
+  locked: boolean;
+  canMask: boolean;
+  onToggleKey: InspectorProps['onToggleKey'];
+  onParam: InspectorProps['onParam'];
+  onTransform: InspectorProps['onTransform'];
+  onResetTransform: InspectorProps['onResetTransform'];
+  onSet: InspectorProps['onSet'];
+}
+
+/** Memoized on the layer fields it shows: a parameter scrub changes the layer, not its transform. */
+const TransformSettings = memo(TransformSettingsView, (a, b) =>
+  (Object.keys(a) as (keyof TransformSettingsProps)[]).every(k =>
+    k === 'layer' ? a.layer.id === b.layer.id && a.layer.mask === b.layer.mask && sameFields(a.layer.transform, b.layer.transform) : Object.is(a[k], b[k]),
+  ),
+);
+
+function TransformSettingsView({ layer, tracks, frame, at, locked, canMask, onToggleKey, onParam, onTransform, onResetTransform, onSet }: TransformSettingsProps) {
   const id = useId();
+  const driver = (key: string, label: string) => <DriverMark state={driverState(tracks, key, frame)} label={driverLabel(driverState(tracks, key, frame), label, at)} disabled={locked} onToggle={() => onToggleKey(key)} />;
   const t = transformAt(layer.transform, tracks, frame);
   const moved = t.x !== 0 || t.y !== 0 || t.scale !== 1 || t.rotation !== 0 || tracks.some(k => isTransformKey(k.param) && k.keys.length);
   // Open at first when in use; after that the person decides (Reset must not fold it under the pointer).
@@ -275,6 +239,71 @@ function TransformSettings({ layer, tracks, frame, locked, canMask, driver, onPa
     </Section>
   );
 }
+
+const sameFields = <T extends object>(a: T, b: T) => a === b || (Object.keys(a) as (keyof T)[]).every(k => Object.is(a[k], b[k]));
+
+function driverState(tracks: readonly Track[], key: string, frame: number): DriverState {
+  const track = tracks.find(t => t.param === key && t.keys.length > 0);
+  return !track ? 'none' : keyAt(track, frame) ? 'key' : 'animated';
+}
+
+function driverLabel(state: DriverState, label: string, at: string): string {
+  return state === 'none' ? `${label} is not animated. Add a key at ${at}` : state === 'key' ? `${label} has a key at ${at}. Remove it` : `${label} is animated. Add a key at ${at}`;
+}
+
+type LayerSectionProps = { layer: Layer; locked: boolean; onSet: InspectorProps['onSet']; onNewSeed: InspectorProps['onNewSeed'] };
+const LAYER_FIELDS = ['id', 'visible', 'locked', 'opacity', 'blend', 'runtime', 'p5', 'seed'] as const satisfies readonly (keyof Layer)[];
+
+/** The Layer section, memoized on the fields it shows. */
+const LayerSection = memo(
+  function LayerSection({ layer, locked, onSet, onNewSeed }: LayerSectionProps) {
+    const id = useId();
+    return (
+      <Section title="Layer">
+        <PropertyRow label="Visible">
+          <Switch label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
+        </PropertyRow>
+        <PropertyRow label="Locked">
+          <Switch label="Locked" hideLabel checked={layer.locked} onChange={v => onSet({ locked: v })} />
+        </PropertyRow>
+        <PropertyRow label="Opacity" htmlFor={`${id}-opacity`}>
+          <ParamSlider id={`${id}-opacity`} label="Opacity" value={Math.round(layer.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={locked} onChange={v => onSet({ opacity: v / 100 })} />
+        </PropertyRow>
+        <PropertyRow label="Blend">
+          <Select label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
+        </PropertyRow>
+        {layer.runtime === 'p5' && (
+          <PropertyRow label="Version">
+            <Select
+              label="p5 version"
+              hideLabel
+              options={[
+                { value: '2', label: P5_LABELS['2'] },
+                { value: '1', label: P5_LABELS['1'] },
+                { value: 'q5', label: P5_LABELS.q5 },
+              ]}
+              value={layer.p5}
+              disabled={locked}
+              onChange={(v: P5Major) => onSet({ p5: v })}
+            />
+          </PropertyRow>
+        )}
+        <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
+          <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
+        </PropertyRow>
+      </Section>
+    );
+  },
+  (a, b) => a.locked === b.locked && a.onSet === b.onSet && a.onNewSeed === b.onNewSeed && LAYER_FIELDS.every(k => a.layer[k] === b.layer[k]),
+);
+
+type ParamRowProps = { id: string; spec: ParamSpec; value: ParamValue; disabled: boolean; driver: DriverState | null; at: string; onParam: InspectorProps['onParam']; onToggleKey: InspectorProps['onToggleKey'] };
+
+/** One parameter. Memoized: a scrub re-renders the row whose value moves, not its neighbours. */
+const ParamRow = memo(function ParamRow({ id, spec, value, disabled, driver, at, onParam, onToggleKey }: ParamRowProps) {
+  const lead = driver === null ? null : <DriverMark state={driver} label={driverLabel(driver, spec.label, at)} disabled={disabled} onToggle={() => onToggleKey(spec.key)} />;
+  return <ParamControl id={id} spec={spec} value={value} disabled={disabled} onChange={v => onParam(spec.key, v)} lead={lead} />;
+});
 
 function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: string; spec: ParamSpec; value: ParamValue; disabled: boolean; onChange: (v: ParamValue) => void; lead: React.ReactNode }) {
   switch (spec.kind) {
@@ -368,7 +397,12 @@ const names = (libs: readonly Library[]) => new Intl.ListFormat('en', { type: 'c
  * can't load stays listed, switched off, with the reason. When the running code calls a library that
  * is off, a message offers it; one that needs another p5 offers the switch.
  */
-function LibrarySettings({ layer, onSet }: { layer: Layer; onSet: InspectorProps['onSet'] }) {
+const LIBRARY_FIELDS = ['runtime', 'p5', 'locked', 'libraries', 'code'] as const satisfies readonly (keyof Layer)[];
+
+/** Memoized on the fields it reads: it scans the code for libraries, which a scrub does not change. */
+const LibrarySettings = memo(LibrarySettingsView, (a, b) => a.onSet === b.onSet && LIBRARY_FIELDS.every(k => sameFields({ v: a.layer[k] }, { v: b.layer[k] }) || (Array.isArray(a.layer[k]) && sameFields(a.layer[k] as string[], b.layer[k] as string[]))));
+
+function LibrarySettingsView({ layer, onSet }: { layer: Layer; onSet: InspectorProps['onSet'] }) {
   const { runtime, p5, locked } = layer;
   const blockerOf = (l: Library) => libraryBlocker(l, runtime, p5);
   const on = new Set(layer.libraries.filter(id => !blockerOf(libraryById(id)!)));
