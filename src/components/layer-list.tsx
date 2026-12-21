@@ -6,11 +6,14 @@ import { EmptyState } from '@/design-system/components/feedback';
 import { List, ListRow, type DropEdge } from '@/design-system/components/list';
 import { Panel, PanelActions, PanelBody, PanelHeader, PanelTitle } from '@/design-system/components/panel';
 import type { Layer, LayerGroup } from '@/lib/document';
+
+/** What a row shows of a layer (the editor passes a slim view of it, without its values or code). */
+export type LayerRow = Pick<Layer, 'id' | 'name' | 'locked' | 'visible' | 'group' | 'mask' | 'runtime' | 'p5'>;
 import type { SketchStatus } from '@/lib/sketch-types';
 
 export interface LayerListProps {
   /** Bottom to top, as the document stores them. Shown top first. */
-  layers: readonly Layer[];
+  layers: readonly LayerRow[];
   groups?: readonly LayerGroup[];
   selectedId: string | null;
   statuses: Readonly<Record<string, SketchStatus>>;
@@ -29,7 +32,7 @@ export interface LayerListProps {
 }
 
 /** Row meta: the runtime, with the p5 major version when it is not the current one. */
-const runtimeLabel = (l: Layer) => (l.runtime === 'canvas' ? 'canvas' : l.runtime === 'pixi' ? 'pixi' : l.p5 === '1' ? 'p5 1' : l.p5 === 'q5' ? 'q5' : 'p5');
+const runtimeLabel = (l: LayerRow) => (l.runtime === 'canvas' ? 'canvas' : l.runtime === 'pixi' ? 'pixi' : l.p5 === '1' ? 'p5 1' : l.p5 === 'q5' ? 'q5' : 'p5');
 
 /** The Layers panel. Drag, or Alt+Up and Alt+Down, to reorder; F2 or Enter renames; Delete removes. */
 /** Memoized: playback and other panels' changes do not re-render the list. */
@@ -58,7 +61,7 @@ function LayerListView({ layers, groups = [], selectedId, statuses, onSelect, on
     setRenaming(null);
   };
 
-  const onRowKey = (e: KeyboardEvent<HTMLDivElement>, layer: Layer) => {
+  const onRowKey = (e: KeyboardEvent<HTMLDivElement>, layer: LayerRow) => {
     if (renaming) return;
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
@@ -97,7 +100,7 @@ function LayerListView({ layers, groups = [], selectedId, statuses, onSelect, on
     if (drag.over !== id || drag.edge !== edge) setDrag({ ...drag, over: id, edge });
   };
 
-  const onDrop = (e: DragEvent<HTMLDivElement>, target: Layer) => {
+  const onDrop = (e: DragEvent<HTMLDivElement>, target: LayerRow) => {
     e.preventDefault();
     if (!drag || drag.id === target.id) return setDrag(null);
     const from = indexOf(drag.id);
@@ -110,7 +113,7 @@ function LayerListView({ layers, groups = [], selectedId, statuses, onSelect, on
     setDrag(null);
   };
 
-  const renderLayer = (layer: Layer, g: LayerGroup | undefined) => {
+  const renderLayer = (layer: LayerRow, g: LayerGroup | undefined) => {
     const status = statuses[layer.id];
     const broken = status?.kind === 'error' || status?.kind === 'hung';
     const isRenaming = renaming?.id === layer.id;

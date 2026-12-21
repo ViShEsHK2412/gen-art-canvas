@@ -37,25 +37,40 @@ const isPlain = (v: unknown): v is Record<string, unknown> => typeof v === 'obje
 
 /**
  * Writes `target` into `draft` changing only what differs: objects key by key, arrays of the same
- * length index by index, anything else replaced. Immer then records only those changes, and
- * everything untouched keeps its identity.
+ * length index by index, anything else replaced. `base` is the draft's original (plain) value: equal
+ * parts are found there, so the draft is entered only along the paths that change. Reading a draft
+ * wraps what it reads in proxies, and walking the whole document through them cost milliseconds a
+ * change on the M document. Immer then records only those changes, and the rest keeps its identity.
  */
-export function reconcile(draft: Draft<Record<string, unknown>> | unknown[], target: Record<string, unknown> | unknown[]): void {
+export function reconcile(draft: Draft<Record<string, unknown>> | unknown[], base: Record<string, unknown> | unknown[], target: Record<string, unknown> | unknown[]): void {
   if (Array.isArray(target)) {
-    const d = draft as unknown[];
-    for (let i = 0; i < target.length; i++) write(d as unknown as Record<number, unknown>, i, d[i], target[i]);
+    const d = draft as unknown as Record<number, unknown>;
+    const b = base as unknown[];
+    for (let i = 0; i < target.length; i++) write(d, i, b[i], target[i]);
     return;
   }
   const d = draft as Record<string, unknown>;
-  for (const k of Object.keys(d)) if (!Object.hasOwn(target, k)) delete d[k];
-  for (const [k, v] of Object.entries(target)) write(d, k, Object.hasOwn(d, k) ? d[k] : undefined, v);
+  const b = base as Record<string, unknown>;
+  for (const k of Object.keys(b)) if (!Object.hasOwn(target, k)) delete d[k];
+  for (const [k, v] of Object.entries(target)) write(d, k, Object.hasOwn(b, k) ? b[k] : undefined, v);
 }
 
-function write(parent: Record<string | number, unknown>, key: string | number, now: unknown, next: unknown) {
-  if (now === next) return;
-  if (isPlain(now) && isPlain(next)) reconcile(now, next);
-  else if (Array.isArray(now) && Array.isArray(next) && now.length === next.length) reconcile(now, next);
+function write(parent: Record<string | number, unknown>, key: string | number, was: unknown, next: unknown) {
+  if (deepEqual(was, next)) return;
+  if (isPlain(was) && isPlain(next)) reconcile(parent[key] as Draft<Record<string, unknown>>, was, next);
+  else if (Array.isArray(was) && Array.isArray(next) && was.length === next.length) reconcile(parent[key] as unknown[], was, next);
   else parent[key] = next;
+}
+
+/** Structural equality of plain JSON-like data (the document has nothing else). */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
+  if (Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every(k => Object.hasOwn(b, k) && deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
 /** The v1 store interface on top of the v2 store: what app.tsx and the panels use until 1.21. */
@@ -110,8 +125,8 @@ export function createLegacyStore(initial: DocumentState, name = '', clock?: { n
       const target = fromLegacy(next, before.doc.name);
       store.apply(
         s => {
-          reconcile(s.doc as unknown as Draft<Record<string, unknown>>, target.doc as unknown as Record<string, unknown>);
-          reconcile(s.session as unknown as Draft<Record<string, unknown>>, target.session as unknown as Record<string, unknown>);
+          reconcile(s.doc as unknown as Draft<Record<string, unknown>>, before.doc as unknown as Record<string, unknown>, target.doc as unknown as Record<string, unknown>);
+          reconcile(s.session as unknown as Draft<Record<string, unknown>>, before.session as unknown as Record<string, unknown>, target.session as unknown as Record<string, unknown>);
         },
         { mergeKey: mergeKeyOf(action), history: !isFoldOnly(action), label: action.type },
       );

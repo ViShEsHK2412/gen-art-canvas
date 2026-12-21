@@ -15,6 +15,8 @@ export interface Gac {
     dispatch(action: { type: string; [k: string]: unknown }): void;
     getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
     undo(): void;
+    /** The v2 store underneath (Phase 1): its patch events, one per applied change. */
+    doc: { onPatches(fn: (e: unknown) => void): () => void };
   };
   transport: { play(): void; pause(): void; seek(frame: number): void; getState(): { playing: boolean; frame: number; fps: number } };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };
@@ -40,6 +42,7 @@ export interface Gac {
     owned: { bytes: number };
     commits: Record<string, number>;
     autosaveMs: { mean(): number; percentile(p: number): number; length: number };
+    scrubWork: { percentile(p: number): number; clear(): void; length: number };
   };
 }
 

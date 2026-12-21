@@ -430,25 +430,28 @@ export function tidyLayers(layers: Layer[]): Layer[] {
 }
 
 /** What draws, bottom to top: visible layers with their group's visibility and opacity applied. */
-export interface StackItem {
-  layer: Layer;
+export interface StackItem<L = Layer> {
+  layer: L;
   /** Layer opacity × group opacity. */
   opacity: number;
   /** The layer that masks this one, and how. */
-  mask: { layer: Layer; inverted: boolean } | null;
+  mask: { layer: L; inverted: boolean } | null;
 }
+
+/** What drawing order needs from a layer (panels pass a slimmer view of it than the whole layer). */
+export type StackLayer = Pick<Layer, 'id' | 'visible' | 'opacity' | 'mask' | 'group'> & { runnable: unknown };
 
 /**
  * The layers that draw, bottom to top. A mask layer is not drawn itself: it masks the layer directly
  * below it (in the same group), while it is visible. Hidden groups hide their layers.
  */
-export function stackOf(doc: Pick<DocumentState, 'layers' | 'groups'>, runs: (l: Layer) => boolean = l => !!l.runnable): StackItem[] {
+export function stackOf<L extends StackLayer = Layer>(doc: { layers: readonly L[]; groups: readonly LayerGroup[] }, runs: (l: L) => boolean = l => !!l.runnable): StackItem<L>[] {
   const groups = new Map((doc.groups ?? []).map(g => [g.id, g]));
-  const shown = (l: Layer) => {
+  const shown = (l: L) => {
     const g = l.group ? groups.get(l.group) : undefined;
     return l.visible && (!g || g.visible) && runs(l);
   };
-  const out: StackItem[] = [];
+  const out: StackItem<L>[] = [];
   doc.layers.forEach((l, i) => {
     if (l.mask !== 'off' || !shown(l)) return;
     const g = l.group ? groups.get(l.group) : undefined;
@@ -462,7 +465,7 @@ export function stackOf(doc: Pick<DocumentState, 'layers' | 'groups'>, runs: (l:
 }
 
 /** Whether a layer can be edited: unlocked, and not in a locked group. */
-export function editable(doc: Pick<DocumentState, 'groups'>, l: Layer): boolean {
+export function editable(doc: { groups: readonly LayerGroup[] }, l: Pick<Layer, 'locked' | 'group'>): boolean {
   return !l.locked && !doc.groups.some(g => g.id === l.group && g.locked);
 }
 

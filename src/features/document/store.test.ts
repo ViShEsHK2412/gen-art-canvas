@@ -215,8 +215,13 @@ describe('caps', () => {
 function randomOp(doc: DocumentV2, r: () => number): Recipe | null {
   const ids = Object.keys(doc.objects);
   const pick = <T>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
+  // A random id can repeat (the randoms cycle): adding a taken id is refused by design, so skip it.
+  const add = () => {
+    const id = `n${Math.floor(r() * 1e9)}`;
+    return Object.hasOwn(doc.objects, id) ? null : addObject(sketch(id));
+  };
   const choice = Math.floor(r() * 8);
-  if (!ids.length) return choice < 4 ? addObject({ ...sketch(`n${Math.floor(r() * 1e9)}`) }) : setDocument({ duration: 1 + Math.floor(r() * 1000) });
+  if (!ids.length) return choice < 4 ? add() : setDocument({ duration: 1 + Math.floor(r() * 1000) });
   const o = doc.objects[pick(ids)]!;
   const params = paramsOf(o);
   switch (choice) {
@@ -239,7 +244,7 @@ function randomOp(doc: DocumentV2, r: () => number): Recipe | null {
     case 5:
       return removeObject(o.id);
     case 6:
-      return addObject(sketch(`n${Math.floor(r() * 1e9)}`));
+      return add();
     default:
       return setDocument({ loop: r() < 0.5, duration: 1 + Math.floor(r() * 1000) });
   }

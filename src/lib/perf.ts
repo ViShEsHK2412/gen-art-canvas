@@ -118,3 +118,9 @@ export const cached = { thumbnails: 0 };
 
 /** React commits per panel, counted by a dev-only <Profiler>, for "no commit during a gesture" checks. */
 export const commits: Record<string, number> = {};
+
+/**
+ * Interface work per applied scrub frame (ms): the once-a-frame dispatch, the store's listeners and
+ * React's render of what changed (1.5). The canvas pipeline after that is measured on its own.
+ */
+export const scrubWork = new Ring(240);

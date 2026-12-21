@@ -373,12 +373,36 @@ export class HostPool {
     const refining = new Set<string>();
     for (const [id, e] of this.entries) {
       hosts.set(id, e.host);
-      statuses[id] = e.host.getStatus();
+      const st = e.host.getStatus();
+      // A swapped-in host reports the same status as a new object: keep the old one.
+      const old = this.snapshot.statuses[id];
+      statuses[id] = old && sameStatus(old, st) ? old : st;
       if (e.dirty) refining.add(id);
     }
-    this.snapshot = { hosts, statuses, refining };
+    // Parts that did not change keep their identity, and nothing is announced when none did: a paused
+    // scrub redraws on every change, and the editor must not re-render for it (only the canvas, for
+    // the refining mark, which it reads itself).
+    const was = this.snapshot;
+    const sameHosts = hosts.size === was.hosts.size && [...hosts].every(([id, h]) => was.hosts.get(id) === h);
+    const sameStatuses = Object.keys(statuses).length === Object.keys(was.statuses).length && Object.entries(statuses).every(([id, st]) => was.statuses[id] === st);
+    const sameRefining = refining.size === was.refining.size && [...refining].every(id => was.refining.has(id));
+    if (sameHosts && sameStatuses && sameRefining) return;
+    this.snapshot = { hosts: sameHosts ? was.hosts : hosts, statuses: sameStatuses ? was.statuses : statuses, refining: sameRefining ? was.refining : refining };
     for (const fn of this.listeners) fn();
   }
+}
+
+const sameStatus = (a: HostStatus, b: HostStatus) => a === b || (Object.keys(a).length === Object.keys(b).length && (Object.keys(a) as (keyof HostStatus)[]).every(k => Object.is(a[k], b[k])));
+const statusesOf = (s: PoolSnapshot) => s.statuses;
+
+/** The live hosts, for the canvas (it draws their frames). */
+export function useHosts(pool: HostPool): PoolSnapshot['hosts'] {
+  return useSyncExternalStore(pool.subscribe, () => pool.getSnapshot().hosts);
+}
+
+/** Whether some layer shows a quick redraw while its exact frame is replayed. */
+export function useRefining(pool: HostPool): boolean {
+  return useSyncExternalStore(pool.subscribe, () => pool.getSnapshot().refining.size > 0);
 }
 
 /** A node layer's latest per-node results (counts, values, errors). */
@@ -397,17 +421,30 @@ export function useNodeView(pool: HostPool, layerId: string | null): NodeView | 
 }
 
 /** The pool for the app's lifetime, synced to `layers` on every change. */
-export function useHostPool(doc: PoolDocument): { pool: HostPool; snapshot: PoolSnapshot } {
+/**
+ * The pool for a document store. It follows the store directly (outside React), so a parameter scrub
+ * reaches the workers without re-rendering anything.
+ */
+export function useHostPool(source: { getState(): PoolDocument; subscribe(fn: () => void): () => void }): { pool: HostPool; statuses: PoolSnapshot['statuses'] } {
   const pool = useMemo(() => new HostPool(), []);
   useEffect(() => {
     // Development handle for debugging in the browser console.
     if (import.meta.env.DEV) (globalThis as { __pool?: HostPool }).__pool = pool;
   }, [pool]);
-  const snapshot = useSyncExternalStore(pool.subscribe, pool.getSnapshot);
-  const { layers, tracks, duration, loop } = doc;
+  // Only the statuses: the canvas follows the hosts (useHosts) and the refining mark (useRefining)
+  // itself, so a host swapped in after a paused scrub does not re-render the editor.
+  const statuses = useSyncExternalStore(pool.subscribe, () => statusesOf(pool.getSnapshot()));
   useEffect(() => {
-    pool.sync({ layers, tracks, duration, loop });
-  }, [pool, layers, tracks, duration, loop]);
+    let last: PoolDocument | null = null;
+    const sync = () => {
+      const { layers, tracks, duration, loop } = source.getState();
+      if (last && last.layers === layers && last.tracks === tracks && last.duration === duration && last.loop === loop) return;
+      last = { layers, tracks, duration, loop };
+      pool.sync(last);
+    };
+    sync();
+    return source.subscribe(sync);
+  }, [pool, source]);
   useEffect(() => () => pool.clear(), [pool]);
-  return { pool, snapshot };
+  return { pool, statuses };
 }

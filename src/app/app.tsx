@@ -7,20 +7,24 @@ import { Splitter } from '@/design-system/components/splitter';
 import { Tabs } from '@/design-system/components/tabs';
 import { Toolbar, ToolbarSeparator, ToolbarSpacer } from '@/design-system/components/toolbar';
 import { ConsoleLog } from '@/components/console-log';
-import { Inspector } from '@/components/inspector';
+import { Inspector, type InspectorProps } from '@/components/inspector';
 import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dialogs';
 import { LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
-import { createLegacyStore } from '@/features/document/legacy-actions';
-import { emptyDocument, layerFromPreset, editable, randomSeed, stackOf, useDocument, useHistory, type DocumentState, type DocumentStore, type LayerGroup } from '@/lib/document';
-import { isTransformKey, transformAt, type LayerTransform } from '@/lib/transform';
+import { createLegacyStore, type LegacyStore } from '@/features/document/legacy-actions';
+import { createFrameDispatch, type FrameDispatch } from '@/features/document/frame-dispatch';
+import { createShells, selectedSlice, transformTracksOf, type LayerShell } from '@/features/document/slices';
+import { shallowEqual, useDoc, useSlice } from '@/features/document/use-doc';
+import { emptyDocument, layerFromPreset, editable, randomSeed, stackOf, type Action, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
+import type { Track } from '@/lib/animation';
+import { transformAt, type LayerTransform } from '@/lib/transform';
 import { PRESET_SEED, PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
-import { FPS, P5_VERSION, useHostPool, useLayerLog, useNodeView } from '@/features/sketch-host/host-pool';
+import { FPS, P5_VERSION, useHostPool, useHosts, useLayerLog, useNodeView, useRefining, type HostPool } from '@/features/sketch-host/host-pool';
 import { NodeProperties } from '@/components/node-properties';
 import { paramsAt } from '@/lib/animation';
-import { graphOf, isCodeNode, isNodeLayer, NODE_PRESET } from '@/nodes/node-layer';
+import { graphOf, isCodeNode, NODE_PRESET } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
 import { CodePanel, ExportDialog, NodeCodePanel, NodeEditor, prefetch, prefetchAllWhenIdle, prefetchTimes, Timeline } from './lazy-panels';
@@ -29,9 +33,10 @@ import { paceNote, StatusBar } from '@/components/status-bar';
 import type { ExportFormat, ExportSettings } from '@/features/export/encode';
 import { exposeForTests, TEST_HOOKS } from '@/lib/dev-hook';
 import { TooltipProvider } from '@/design-system/components/tooltip';
-import type { ParamValues } from '@/lib/params';
+import type { ParamValue, ParamValues } from '@/lib/params';
+import type { ComponentProps } from 'react';
 import { fromProjectFile } from '@/features/project-io/project-file';
-import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring } from '@/lib/perf';
+import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring, scrubWork } from '@/lib/perf';
 import { ArtboardSettings } from '@/components/artboard-settings';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
@@ -102,17 +107,43 @@ const SLOW_FPS = 55;
 
 function Editor({ initial, initialName }: { initial: DocumentState; initialName: string }) {
   // The v2 store, behind v1's actions and v1's view of the document until the panels move over (1.21).
-  const [store] = useState<DocumentStore>(() => createLegacyStore(initial, initialName));
+  const [store] = useState<LegacyStore>(() => createLegacyStore(initial, initialName));
+  // Scrubs apply once a frame, the latest value per field; any other change applies what waits first.
+  const [frames] = useState(() => createFrameDispatch());
   // The canvas camera: outside the document (never in undo) and outside React state.
   const [camera] = useState(() => createCamera());
-  const doc = useDocument(store);
-  const history = useHistory(store);
-  const { dispatch } = store;
-  const { pool, snapshot } = useHostPool(doc);
+  // The editor's own slice: layers without their values or code, so a scrub does not re-render it.
+  const [shells] = useState(createShells);
+  const doc = useDoc(store, s => editorSlice(s, shells), shallowEqual);
+  const history = useSlice(store.subscribe, store.getHistory, h => ({ canUndo: h.canUndo, canRedo: h.canRedo }), shallowEqual);
+  const dispatch = useStableCallback((action: Action) => {
+    frames.flush();
+    store.dispatch(action);
+  });
+  const undo = useStableCallback(() => {
+    frames.flush();
+    store.undo();
+  });
+  const redo = useStableCallback(() => {
+    frames.flush();
+    store.redo();
+  });
+  /** The document now, with any waiting scrub applied: what saving and exporting read. */
+  const current = useStableCallback((): DocumentState => {
+    frames.flush();
+    return store.getState();
+  });
+  useEffect(() => {
+    if (TEST_HOOKS) commits.editor = (commits.editor ?? 0) + 1;
+  });
+  const { pool, statuses: hostStatuses } = useHostPool(store);
+  /** The hosts now, for reads during render or in handlers (the canvas subscribes to them itself). */
+  const hostsNow = () => pool.getSnapshot().hosts;
   const transport = useSyncExternalStore(pool.transport.subscribe, pool.transport.getState);
   useEffect(() => {
-    exposeForTests('store', store);
-    exposeForTests('perf', { contexts, frameStats, frameDeltas, frameWork, owned, commits, autosaveMs });
+    // Reads apply a waiting scrub first, as saving does.
+    exposeForTests('store', { ...store, getState: current, dispatch, undo, redo });
+    exposeForTests('perf', { contexts, frameStats, frameDeltas, frameWork, owned, commits, autosaveMs, scrubWork });
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
     exposeForTests('thumbnails', thumbnails.stats);
@@ -123,7 +154,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       const [{ runExport }, { renderFrames }] = await Promise.all([import('@/features/export/encode'), import('@/features/sketch-host/render-frames')]);
       const handle = await (await navigator.storage.getDirectory()).getFileHandle(`test-export.${format}`, { create: true });
       const settings: ExportSettings = { format, density: 1, background: 'black', from: 0, to: 0, fps: format === 'gif' ? 20 : 30, quality: 'high', ...s };
-      await runExport(renderFrames, store.getState(), settings, { kind: 'file', handle }, new AbortController().signal, () => {});
+      await runExport(renderFrames, current(), settings, { kind: 'file', handle }, new AbortController().signal, () => {});
       const file = await handle.getFile();
       return await new Promise<string>(resolve => {
         const reader = new FileReader();
@@ -142,9 +173,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       c.getContext('2d')!.drawImage(frame.canvas, 0, 0);
       return c.toDataURL('image/png');
     });
-    exposeForTests('exportSvg', async (width: number, height: number) => (await (await import('@/features/sketch-host/render-svg')).renderSvg({ doc: store.getState(), width, height, background: 'black', frame: 0, signal: new AbortController().signal })).svg);
-    exposeForTests('exportHtml', async (width: number, height: number) => (await import('@/features/export/html-page')).buildHtmlPage(store.getState(), { width, height }, 'Test'));
-  }, [store, pool]);
+    exposeForTests('exportSvg', async (width: number, height: number) => (await (await import('@/features/sketch-host/render-svg')).renderSvg({ doc: current(), width, height, background: 'black', frame: 0, signal: new AbortController().signal })).svg);
+    exposeForTests('exportHtml', async (width: number, height: number) => (await import('@/features/export/html-page')).buildHtmlPage(current(), { width, height }, 'Test'));
+  }, [store, pool, current, dispatch, undo, redo]);
   const layout = useLayout();
   const [adding, setAdding] = useState(false);
   const [dialog, setDialog] = useState<{ key: number; code?: string }>({ key: 0 });
@@ -160,20 +191,36 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const [name, setName] = useState(initialName);
   const folder = useRef<FileSystemDirectoryHandle | null>(null);
   const [folderName, setFolderName] = useState<string | null>(null);
-  const [savedRevision, setSavedRevision] = useState(history.revision);
+  const [savedRevision, setSavedRevision] = useState(() => store.getHistory().revision);
   const [note, setNote] = useState<ProjectNote | null>(null);
-  const dirty = history.revision !== savedRevision;
+  const dirty = useSlice(store.subscribe, store.getHistory, h => h.revision !== savedRevision);
 
+  // Autosave, 800 ms after the last saved change: followed outside React, so a scrub renders nothing.
   useEffect(() => {
-    const t = setTimeout(() => {
-      // Main-thread cost: the part before the first await (serialising the project).
-      const t0 = performance.now();
-      const saving = writeAutosave(store.getState(), name);
-      autosaveMs.push(performance.now() - t0);
-      saving.catch(() => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }));
-    }, AUTOSAVE_MS);
-    return () => clearTimeout(t);
-  }, [history.revision, name, store]);
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        // Main-thread cost: the part before the first await (serialising the project).
+        const t0 = performance.now();
+        const saving = writeAutosave(current(), name);
+        autosaveMs.push(performance.now() - t0);
+        saving.catch(() => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }));
+      }, AUTOSAVE_MS);
+    };
+    let revision = store.getHistory().revision;
+    schedule();
+    const stop = store.subscribe(() => {
+      const r = store.getHistory().revision;
+      if (r === revision) return;
+      revision = r;
+      schedule();
+    });
+    return () => {
+      stop();
+      clearTimeout(t);
+    };
+  }, [name, store, current]);
 
   const report = (e: unknown, action: string) => {
     if (e instanceof DOMException && e.name === 'AbortError') return; // the user closed the picker
@@ -184,7 +231,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const save = async (choose: boolean) => {
     try {
       if (!canUseFolders()) {
-        downloadProject(store.getState(), name);
+        downloadProject(current(), name);
         setSavedRevision(store.getHistory().revision);
         setNote({ tone: 'info', text: 'Downloaded the project as one file. Open it again with Open project.' });
         return;
@@ -195,7 +242,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       }
       const projectName = name === UNTITLED ? folder.current.name : name;
       setName(projectName);
-      await saveToFolder(folder.current, store.getState(), projectName);
+      await saveToFolder(folder.current, current(), projectName);
       setSavedRevision(store.getHistory().revision);
       setNote({ tone: 'info', text: `Saved to the folder "${folder.current.name}" at ${time()}.` });
     } catch (e) {
@@ -206,6 +253,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const fileInput = useRef<HTMLInputElement>(null);
   const loaded = (r: { doc: DocumentState; name: string; problems: string[] }, where: string) => {
     pool.transport.seek(0);
+    frames.cancel(); // a scrub still waiting belongs to the old document
     dispatch({ type: 'load', state: r.doc });
     setName(r.name);
     setSavedRevision(store.getHistory().revision);
@@ -234,6 +282,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     pool.transport.seek(0);
     folder.current = null;
     setFolderName(null);
+    frames.cancel();
     dispatch({ type: 'load', state: starterDocument() });
     setName(UNTITLED);
     setSavedRevision(store.getHistory().revision);
@@ -250,14 +299,14 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const { playing, fps } = transport;
   const statuses = useMemo(() => {
     const out: Record<string, SketchStatus> = {};
-    for (const l of doc.layers) out[l.id] = sketchStatus(snapshot.statuses[l.id] ?? null, { playing, fps, frame: 0 });
+    for (const l of doc.layers) out[l.id] = sketchStatus(hostStatuses[l.id] ?? null, { playing, fps, frame: 0 });
     return out;
-  }, [doc.layers, snapshot, playing, fps]);
+  }, [doc.layers, hostStatuses, playing, fps]);
 
   const selected = doc.layers.find(l => l.id === doc.selectedId) ?? null;
   // ---- node layers: the graph, the node selected in the editor, each node's last result --------
-  const nodeLayer = selected && isNodeLayer(selected) ? selected : null;
-  const nodeValue = nodeLayer?.values.graph;
+  const nodeLayer = selected?.node ? selected : null;
+  const nodeValue = doc.graphValue;
   const graph = useMemo(() => (nodeValue === undefined ? null : graphOf({ values: { graph: nodeValue } })), [nodeValue]);
   const [nodePick, setNodePick] = useState<{ layer: string; node: string | null } | null>(null);
   const selectedNode = nodeLayer && nodePick?.layer === nodeLayer.id && graph?.nodes.some(n => n.id === nodePick.node) ? nodePick.node : null;
@@ -274,11 +323,10 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     dispatch({ type: 'add', preset: NODE_PRESET });
     setBottomTab('nodes');
   };
-  const selectedTracks = useMemo(() => doc.tracks.filter(t => t.layerId === selected?.id), [doc.tracks, selected?.id]);
-  const anyReady = doc.layers.some(l => snapshot.statuses[l.id]?.kind === 'ready');
+  const anyReady = doc.layers.some(l => hostStatuses[l.id]?.kind === 'ready');
   // Once every visible layer has its first picture, the heavy panels' code loads in the background,
   // on idle, so it never competes with startup.
-  const pictured = doc.layers.every(l => !l.visible || !l.runnable || (snapshot.statuses[l.id] && snapshot.statuses[l.id]!.kind !== 'booting'));
+  const pictured = doc.layers.every(l => !l.visible || !l.runnable || (hostStatuses[l.id] && hostStatuses[l.id]!.kind !== 'booting'));
   const prefetching = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (pictured && !prefetching.current) prefetching.current = prefetchAllWhenIdle();
@@ -286,14 +334,15 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   useEffect(() => () => prefetching.current?.(), []);
   const overall: SketchStatus = transport.playing ? { kind: 'running', fps: transport.fps } : anyReady ? { kind: 'paused' } : selected ? (statuses[selected.id] ?? { kind: 'empty' }) : { kind: 'empty' };
 
-  const bottomHost = doc.layers[0] ? snapshot.hosts.get(doc.layers[0].id) : undefined;
+  // The bottom layer's size, for an automatic artboard: known once it has drawn (its status says so).
+  const bottomHost = doc.layers[0] ? hostsNow().get(doc.layers[0].id) : undefined;
   const artboard = doc.artboard === 'auto' ? (bottomHost && bottomHost.size.width > 0 ? bottomHost.size : FALLBACK_ARTBOARD) : doc.artboard;
 
   // Transforms follow the playhead only when one is keyframed, so a still document never re-renders per frame.
-  const transformTracks = useMemo(() => doc.tracks.filter(t => isTransformKey(t.param) && t.keys.length), [doc.tracks]);
+  const transformTracks = doc.transformTracks;
   const transformFrame = transformTracks.length ? transport.frame : 0;
   const viewLayers = useMemo<ViewLayer[]>(() => {
-    const stack = new Map(stackOf(doc, () => true).map(s => [s.layer.id, s]));
+    const stack = new Map(stackOf({ layers: doc.layers, groups: doc.groups }, () => true).map(s => [s.layer.id, s]));
     const maskOf = new Map([...stack.values()].flatMap(s => (s.mask ? [[s.mask.layer.id, s.layer.id] as const] : [])));
     return doc.layers.map(l => {
       const s = stack.get(l.id);
@@ -304,13 +353,13 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         opacity: s?.opacity ?? l.opacity,
         blend: l.blend,
         status: statuses[l.id] ?? { kind: 'empty' },
-        frames: snapshot.hosts.get(l.id) ?? null,
+        frames: null, // filled in by the canvas from the live hosts (ViewportHost)
         transform: transformTracks.some(t => t.layerId === l.id) ? transformAt(l.transform, transformTracks.filter(t => t.layerId === l.id), transformFrame) : l.transform,
         maskedBy: s?.mask ? { id: s.mask.layer.id, inverted: s.mask.inverted } : null,
         isMask: maskOf.has(l.id),
       };
     });
-  }, [doc, statuses, snapshot, transformTracks, transformFrame]);
+  }, [doc.layers, doc.groups, statuses, transformTracks, transformFrame]);
 
   const toggle = useCallback(() => (transport.playing ? pool.transport.pause() : pool.transport.play()), [pool, transport.playing]);
   const openAdd = (code?: string) => {
@@ -318,7 +367,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     setAdding(true);
   };
   const askDelete = (id: string) => {
-    const l = store.getState().layers.find(x => x.id === id);
+    const l = current().layers.find(x => x.id === id);
     if (l && !l.locked) setDeleting(id);
   };
 
@@ -348,11 +397,11 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         void a.open();
       } else if (mod && !typing(t) && k === 'z') {
         e.preventDefault();
-        if (e.shiftKey) store.redo();
-        else store.undo();
+        if (e.shiftKey) redo();
+        else undo();
       } else if (mod && !typing(t) && k === 'y') {
         e.preventDefault();
-        store.redo();
+        redo();
       } else if (mod && e.code === 'Backslash') {
         // Focus mode: every panel hidden. Esc does not leave it; Ctrl+\ again does.
         e.preventDefault();
@@ -361,7 +410,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store]);
+  }, [undo, redo]);
 
   // Ctrl+V outside a text field: treat the clipboard text as a sketch to add.
   useEffect(() => {
@@ -386,24 +435,28 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const onUngroup = useStableCallback((group: string) => dispatch({ type: 'ungroup', group }));
   const onGroupSet = useStableCallback((group: string, patch: Partial<Omit<LayerGroup, 'id'>>) => dispatch({ type: 'setGroup', group, patch }));
   const onToggleLayer = useStableCallback((id: string, field: 'visible' | 'locked') => {
-    const l = store.getState().layers.find(x => x.id === id);
+    const l = current().layers.find(x => x.id === id);
     if (l) dispatch({ type: 'set', id, patch: { [field]: !l[field] } });
   });
   const onRemoveLayer = useStableCallback(askDelete);
+  const askDeleteStable = onRemoveLayer;
   const onAddLayer = useStableCallback(() => openAdd());
   const onRestartLayer = useStableCallback((id: string) => dispatch({ type: 'restart', id }));
   // Artboard handles: on a keyframed value the drag sets the key at the playhead, as the inspector does.
   const onDragTransform = useStableCallback((id: string, patch: Partial<LayerTransform>) => dispatch({ type: 'transform', id, patch, frame: pool.transport.getState().frame }));
   const onDraft = useStableCallback((draft: string) => selected && dispatch({ type: 'draft', id: selected.id, draft }));
   const onRunCode = useStableCallback(() => selected && !selected.locked && dispatch({ type: 'run', id: selected.id }));
-  const onRevertCode = useStableCallback(() => selected && dispatch({ type: 'draft', id: selected.id, draft: selected.code }));
+  const onRevertCode = useStableCallback(() => {
+    const l = selected && current().layers.find(x => x.id === selected.id);
+    if (l) dispatch({ type: 'draft', id: l.id, draft: l.code });
+  });
 
   // Below 60 fps the slowest layer sets the pace (frames are never skipped): say which one and why.
   const pace = (() => {
     if (!transport.playing || transport.fps === 0 || transport.fps >= SLOW_FPS) return null;
     let slowest: { name: string; ms: number; p5: boolean } | null = null;
     for (const l of doc.layers) {
-      const ms = l.visible ? (snapshot.hosts.get(l.id)?.drawMs ?? 0) : 0;
+      const ms = l.visible ? (hostsNow().get(l.id)?.drawMs ?? 0) : 0;
       if (ms > (slowest?.ms ?? 0)) slowest = { name: l.name, ms, p5: l.runtime === 'p5' && l.p5 !== 'q5' };
     }
     return paceNote(transport.fps, slowest);
@@ -414,8 +467,8 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
     const t = pool.transport.getState();
     let slowest: { name: string; ms: number } | null = null;
     if (t.playing) {
-      for (const l of store.getState().layers) {
-        const ms = l.visible ? (snapshot.hosts.get(l.id)?.drawMs ?? 0) : 0;
+      for (const l of current().layers) {
+        const ms = l.visible ? (hostsNow().get(l.id)?.drawMs ?? 0) : 0;
         if (ms > (slowest?.ms ?? 0)) slowest = { name: l.name, ms };
       }
     }
@@ -424,31 +477,21 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
 
   // Present's R: a new seed for every unlocked layer, as one undo step.
   const onReseedAll = useStableCallback(() => {
-    const d = store.getState();
+    const d = current();
     const seeds = Object.fromEntries(d.layers.filter(l => editable(d, l)).map(l => [l.id, randomSeed()]));
     if (Object.keys(seeds).length) dispatch({ type: 'seeds', seeds });
   });
   const presentRef = useRef<(() => void) | null>(null);
   const onSelectArtboard = useStableCallback(() => dispatch({ type: 'select', id: null }));
   // Snapshots remember each layer's seed and values; Restore puts them back as one undo step.
-  const snapshotLayers = useStableCallback(() => store.getState().layers.map(l => ({ id: l.id, seed: l.seed, values: l.values })));
+  const snapshotLayers = useStableCallback(() => current().layers.map(l => ({ id: l.id, seed: l.seed, values: l.values })));
   const onRestoreSettings = useStableCallback((layers: { id: string; seed: number; values: ParamValues }[]) => dispatch({ type: 'restoreSettings', layers }));
 
   const deletingLayer = doc.layers.find(l => l.id === deleting) ?? null;
   const { sizes } = layout;
   const vars = { '--left': `${sizes.left}px`, '--right': `${sizes.right}px`, '--bottom': `${sizes.bottom}px` } as CSSProperties;
   const frame = transport.frame;
-  // What the exposed inputs are set to at the playhead, keyframes included, for the nodes to show.
-  // Kept as JSON so the node editor redraws when one of them changes, not on every frame of playback.
-  const exposedJson =
-    nodeLayer && graph?.exposed?.length
-      ? (() => {
-          const at = paramsAt(nodeLayer.params, nodeLayer.values, selectedTracks, frame);
-          return JSON.stringify(Object.fromEntries(graph.exposed.map(x => [x.key, at[x.key]])));
-        })()
-      : null;
-  const layerValues = useMemo(() => (exposedJson ? (JSON.parse(exposedJson) as Record<string, unknown>) : undefined), [exposedJson]);
-  const trackCount = doc.tracks.length;
+  const trackCount = doc.trackCount;
   const bottomTabs = useMemo(
     () => (
       <Tabs
@@ -474,8 +517,8 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
           Export
         </Button>
         <ToolbarSeparator />
-        <IconButton variant="ghost" icon="undo" label="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={store.undo} />
-        <IconButton variant="ghost" icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={store.redo} />
+        <IconButton variant="ghost" icon="undo" label="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={undo} />
+        <IconButton variant="ghost" icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={redo} />
         <ToolbarSeparator />
         <Button variant="ghost" size="sm" icon="plus" onClick={() => openAdd()}>
           Add layer
@@ -517,36 +560,20 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <SketchViewport camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} refining={snapshot.refining.size > 0} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <ViewportHost pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (
           <Counted id="inspector">
-          <Inspector
-            layer={selected}
-            empty={<ArtboardSettings artboard={doc.artboard} size={artboard} onChange={size => dispatch({ type: 'artboard', size })} />}
-            tracks={selectedTracks}
+          <InspectorHost
+            store={store}
+            frames={frames}
             frame={frame}
-            fps={FPS}
-            onToggleKey={key => selected && dispatch({ type: 'toggleKey', id: selected.id, key, frame })}
-            onParam={(key, value) => selected && dispatch({ type: 'param', id: selected.id, key, value, frame })}
-            onSet={patch => selected && dispatch({ type: 'set', id: selected.id, patch })}
-            onTransform={patch => selected && dispatch({ type: 'transform', id: selected.id, patch })}
-            onResetTransform={() => selected && dispatch({ type: 'resetTransform', id: selected.id })}
-            canMask={!!selected && doc.layers.indexOf(selected) > 0 && doc.layers[doc.layers.indexOf(selected) - 1]!.group === selected.group}
-            groupLocked={!!selected && doc.groups.some(g => g.id === selected.group && g.locked)}
-            group={selected?.group ? doc.groups.find(g => g.id === selected.group) : undefined}
-            onGroupSet={patch => selected?.group && onGroupSet(selected.group, patch)}
-            onUngroup={() => selected?.group && onUngroup(selected.group)}
-            onResetParams={() => selected && dispatch({ type: 'resetParams', id: selected.id })}
-            onNewSeed={(given?: number) => {
-              if (!selected) return;
-              const seed = given ?? randomSeed();
-              // Its own undo step: two quick rolls are two steps, unlike typing a seed.
-              dispatch({ type: 'seeds', seeds: { [selected.id]: seed } });
-              return seed;
-            }}
-            onDelete={() => selected && askDelete(selected.id)}
+            artboardSize={artboard}
+            dispatch={dispatch}
+            onGroupSet={onGroupSet}
+            onUngroup={onUngroup}
+            onDelete={askDeleteStable}
             nodes={nodeLayer && graph ? <NodeProperties graph={graph} nodeId={selectedNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} onEditCode={() => setBottomTab('code')} /> : undefined}
           />
           </Counted>
@@ -564,9 +591,10 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         </Suspense>
       ) : bottomTab === 'code' ? (
         <Suspense fallback={<PanelLoading label="Code" heading={bottomTabs} />}>
-        <CodePanel
+        <CodePanelHost
+          store={store}
           heading={bottomTabs}
-          layer={selected}
+          layerId={selected?.id ?? null}
           status={selected ? (statuses[selected.id] ?? null) : null}
           onDraft={onDraft}
           onRun={onRunCode}
@@ -576,13 +604,14 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         </Suspense>
       ) : bottomTab === 'nodes' ? (
         <Suspense fallback={<PanelLoading label="Nodes" heading={bottomTabs} />}>
-        <NodeEditor
+        <NodeEditorHost
+          store={store}
+          frame={frame}
           heading={bottomTabs}
           layerId={nodeLayer?.id ?? null}
-          graph={graph ?? { nodes: [], edges: [] }}
+          graph={graph ?? EMPTY_GRAPH_DEF}
           info={nodeInfo}
           live={nodeView}
-          layerValues={layerValues}
           locked={nodeLayer?.locked ?? false}
           selectedNode={selectedNode}
           onSelectNode={onSelectNode}
@@ -594,13 +623,10 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
         <Suspense fallback={<PanelLoading label="Timeline" heading={bottomTabs} />}>
         <Panel label="Timeline">
           <PanelHeader>{bottomTabs}</PanelHeader>
-          <Timeline
-            layers={doc.layers}
-            tracks={doc.tracks}
+          <TimelineHost
+            store={store}
             frame={frame}
-            duration={doc.duration}
             fps={FPS}
-            loop={doc.loop}
             ticks={pool.transport}
             onSeek={f => pool.transport.seek(f)}
             onMoveKey={(id, key, keyId, f) => dispatch({ type: 'moveKey', id, key, keyId, frame: f })}
@@ -632,7 +658,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       {/* Mounted from its first open on, so closing keeps its settings. */}
       {exportMounted && (
         <Suspense fallback={null}>
-          <ExportDialog open={exporting} onClose={() => setExporting(false)} doc={doc} artboard={artboard} frame={frame} projectName={name} onBusy={busy => busy && pool.transport.pause()} />
+          <ExportHost store={store} open={exporting} onClose={() => setExporting(false)} artboard={artboard} frame={frame} projectName={name} onBusy={busy => busy && pool.transport.pause()} />
         </Suspense>
       )}
       <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} thumbnails={thumbnails} onClose={() => setAdding(false)} onAdd={(preset, seed) => {
@@ -673,4 +699,141 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       </Dialog>
     </div>
   );
+}
+
+// ---- slices and the panels' hosts (1.5) ---------------------------------------------------------
+
+const EMPTY_GRAPH_DEF: GraphDef = { nodes: [], edges: [] };
+
+/** What the editor itself shows: compared item by item, so a parameter scrub changes none of it. */
+function editorSlice(s: DocumentState, shells: (layers: readonly Layer[]) => LayerShell[]) {
+  const layers = shells(s.layers);
+  const selected = layers.find(l => l.id === s.selectedId);
+  return {
+    layers,
+    groups: s.groups,
+    selectedId: s.selectedId,
+    artboard: s.artboard,
+    trackCount: s.tracks.length,
+    transformTracks: transformTracksOf(s),
+    // A node layer's graph, as its saved JSON text: equal text, same slice.
+    graphValue: selected?.node ? s.layers.find(l => l.id === selected.id)!.values.graph : undefined,
+  };
+}
+
+type InspectorHostProps = Pick<InspectorProps, 'nodes'> & {
+  store: LegacyStore;
+  frames: FrameDispatch;
+  frame: number;
+  artboardSize: { width: number; height: number };
+  dispatch: (a: Action) => void;
+  onGroupSet: (group: string, patch: Partial<Omit<LayerGroup, 'id'>>) => void;
+  onUngroup: (group: string) => void;
+  onDelete: (id: string) => void;
+};
+
+/** The inspector on the selected layer's slice. Parameter scrubs apply once a frame. */
+function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSet, onUngroup, onDelete, nodes }: InspectorHostProps) {
+  const s = useDoc(store, selectedSlice, shallowEqual);
+  const id = s.layer?.id;
+  const group = s.group?.id;
+  const onParam = useStableCallback((key: string, value: ParamValue) => {
+    if (!id) return;
+    frames.schedule(`param:${id}:${key}`, () => {
+      const t0 = performance.now();
+      store.dispatch({ type: 'param', id, key, value, frame });
+      // React renders the change in a microtask queued by the dispatch, before this one.
+      if (TEST_HOOKS) queueMicrotask(() => scrubWork.push(performance.now() - t0));
+    });
+  });
+  const onToggleKey = useStableCallback((key: string) => id && dispatch({ type: 'toggleKey', id, key, frame }));
+  const onSet = useStableCallback((patch: Parameters<InspectorProps['onSet']>[0]) => id && dispatch({ type: 'set', id, patch }));
+  const onTransform = useStableCallback((patch: Partial<LayerTransform>) => id && dispatch({ type: 'transform', id, patch }));
+  const onResetTransform = useStableCallback(() => id && dispatch({ type: 'resetTransform', id }));
+  const onResetParams = useStableCallback(() => id && dispatch({ type: 'resetParams', id }));
+  const onGroup = useStableCallback((patch: Partial<Omit<LayerGroup, 'id'>>) => group && onGroupSet(group, patch));
+  const onUngroupThis = useStableCallback(() => group && onUngroup(group));
+  const onDeleteThis = useStableCallback(() => id && onDelete(id));
+  const onNewSeed = useStableCallback((given?: number) => {
+    if (!id) return;
+    const seed = given ?? randomSeed();
+    // Its own undo step: two quick rolls are two steps, unlike typing a seed.
+    dispatch({ type: 'seeds', seeds: { [id]: seed } });
+    return seed;
+  });
+  const onArtboard = useStableCallback((size: DocumentState['artboard']) => dispatch({ type: 'artboard', size }));
+  return (
+    <Inspector
+      layer={s.layer}
+      empty={<ArtboardSettings artboard={s.artboard} size={artboardSize} onChange={onArtboard} />}
+      tracks={s.tracks}
+      frame={frame}
+      fps={FPS}
+      onToggleKey={onToggleKey}
+      onParam={onParam}
+      onSet={onSet}
+      onTransform={onTransform}
+      onResetTransform={onResetTransform}
+      canMask={s.canMask}
+      groupLocked={s.groupLocked}
+      group={s.group}
+      onGroupSet={onGroup}
+      onUngroup={onUngroupThis}
+      onResetParams={onResetParams}
+      onNewSeed={onNewSeed}
+      onDelete={onDeleteThis}
+      nodes={nodes}
+    />
+  );
+}
+
+/** The fields the code panel shows: a scrub changes none of them. */
+const CODE_FIELDS = ['id', 'name', 'runtime', 'locked', 'code', 'draft', 'problem', 'runnable'] as const satisfies readonly (keyof Layer)[];
+const sameCode = (a: Layer | null, b: Layer | null) => a === b || (!!a && !!b && CODE_FIELDS.every(k => a[k] === b[k]));
+
+function CodePanelHost({ store, layerId, ...rest }: Omit<ComponentProps<typeof CodePanel>, 'layer'> & { store: LegacyStore; layerId: string | null }) {
+  const layer = useDoc(store, s => (layerId ? (s.layers.find(l => l.id === layerId) ?? null) : null), sameCode);
+  return <CodePanel layer={layer} {...rest} />;
+}
+
+const NO_TRACKS: readonly Track[] = [];
+
+/** The node editor, with what its exposed inputs are set to at the playhead (keyframes included). */
+function NodeEditorHost({ store, frame, ...rest }: Omit<ComponentProps<typeof NodeEditor>, 'layerValues'> & { store: LegacyStore; frame: number }) {
+  const { layerId, graph } = rest;
+  // As JSON text, so the editor redraws when one of them changes, not on every frame of playback.
+  const exposedJson = useDoc(store, s => {
+    const l = layerId && graph.exposed?.length ? s.layers.find(x => x.id === layerId) : undefined;
+    if (!l) return null;
+    const tracks = s.tracks.some(t => t.layerId === l.id) ? s.tracks.filter(t => t.layerId === l.id) : NO_TRACKS;
+    const at = paramsAt(l.params, l.values, tracks, frame);
+    return JSON.stringify(Object.fromEntries(graph.exposed!.map(x => [x.key, at[x.key]])));
+  });
+  const layerValues = useMemo(() => (exposedJson ? (JSON.parse(exposedJson) as Record<string, unknown>) : undefined), [exposedJson]);
+  return <NodeEditor {...rest} layerValues={layerValues} />;
+}
+
+/** The timeline on its own slice: layer names and params, tracks, duration and loop. */
+function TimelineHost({ store, ...rest }: Omit<ComponentProps<typeof Timeline>, 'layers' | 'tracks' | 'duration' | 'loop'> & { store: LegacyStore }) {
+  const [shells] = useState(createShells);
+  const s = useDoc(store, d => ({ layers: shells(d.layers), tracks: d.tracks, duration: d.duration, loop: d.loop }), shallowEqual);
+  return <Timeline layers={s.layers} tracks={s.tracks} duration={s.duration} loop={s.loop} {...rest} />;
+}
+
+/** The export dialog follows the document only while it is open. */
+function ExportHost({ store, open, ...rest }: Omit<ComponentProps<typeof ExportDialog>, 'doc'> & { store: LegacyStore }) {
+  const doc = useDoc(
+    store,
+    s => s,
+    (a, b) => !open || a === b,
+  );
+  return <ExportDialog open={open} doc={doc} {...rest} />;
+}
+
+/** The canvas, with the refining mark it follows itself (a paused scrub sets it without the editor). */
+function ViewportHost({ pool, layers, ...rest }: Omit<ComponentProps<typeof SketchViewport>, 'refining'> & { pool: HostPool }) {
+  const refining = useRefining(pool);
+  const hosts = useHosts(pool);
+  const withFrames = useMemo(() => layers.map(l => ({ ...l, frames: hosts.get(l.id) ?? null })), [layers, hosts]);
+  return <SketchViewport {...rest} layers={withFrames} refining={refining} />;
 }

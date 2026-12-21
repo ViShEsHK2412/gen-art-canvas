@@ -26,6 +26,12 @@
       "shipped": "bundle"
     },
     {
+      "package": "use-sync-external-store",
+      "name": "use-sync-external-store",
+      "url": "https://github.com/facebook/react/tree/main/packages/use-sync-external-store",
+      "shipped": "bundle"
+    },
+    {
       "package": "zod",
       "name": "Zod",
       "url": "https://zod.dev",
