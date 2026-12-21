@@ -20,6 +20,12 @@
       "shipped": "bundle"
     },
     {
+      "package": "zod",
+      "name": "Zod",
+      "url": "https://zod.dev",
+      "shipped": "bundle"
+    },
+    {
       "package": "d3-zoom",
       "name": "d3-zoom",
       "url": "https://d3js.org/d3-zoom",
