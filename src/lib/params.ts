@@ -4,10 +4,15 @@ import { defaultPalette, isPalette, type Palette } from './palettes';
 /**
  * One control a sketch asks for through `export const params = { ... }`. `more: true` marks a
  * secondary setting: the inspector lists it after the core ones (a More fold arrives in Phase 1).
+ * Godot-style hints (1.7), each present only when the code gives it: `group` and `description` for
+ * the inspector, `varyPerCopy` (Phase 5), and for numbers `softMin`/`softMax` (the slider's span;
+ * typing can go past it up to min/max), `unit` and `exp` (an exponential slider).
  */
-export type ParamSpec = ParamKind & { more?: boolean };
+export type ParamSpec = ParamKind & { more?: boolean; group?: string; description?: string; varyPerCopy?: boolean };
+export const PARAM_UNITS = ['length', 'angle', 'count', 'percent', 'time'] as const;
+export type ParamUnit = (typeof PARAM_UNITS)[number];
 type ParamKind =
-  | { kind: 'number'; key: string; label: string; value: number; min?: number; max?: number; step: number }
+  | { kind: 'number'; key: string; label: string; value: number; min?: number; max?: number; step: number; softMin?: number; softMax?: number; unit?: ParamUnit; exp?: boolean }
   | { kind: 'boolean'; key: string; label: string; value: boolean }
   | { kind: 'color'; key: string; label: string; value: string }
   | { kind: 'select'; key: string; label: string; value: string; options: string[] }
@@ -192,9 +197,37 @@ function readParams(obj: ObjectExpression): ParamSpec[] {
     if (seen.has(key)) throw new ParamError(`params has ${key} twice. Keep one.`, prop);
     seen.add(key);
     const spec = specFor(key, prop.value as Expression);
-    const more = prop.value.type === 'ObjectExpression' && prop.value.properties.some(f => f.type === 'Property' && !f.computed && f.key.type === 'Identifier' && f.key.name === 'more' && f.value.type === 'Literal' && f.value.value === true);
-    return more ? { ...spec, more: true } : spec;
+    return prop.value.type === 'ObjectExpression' ? withHints(spec, prop.value) : spec;
   });
+}
+
+/** The hints a declaration gives, added only where present (so specs without hints stay as they were). */
+function withHints(spec: ParamSpec, node: ObjectExpression): ParamSpec {
+  const field = (name: string): unknown => {
+    for (const f of node.properties) if (f.type === 'Property' && !f.computed && f.key.type === 'Identifier' && f.key.name === name) return literal(f.value as Expression);
+    return undefined;
+  };
+  const out: ParamSpec = { ...spec };
+  if (field('more') === true) out.more = true;
+  const group = field('group');
+  if (typeof group === 'string' && group.trim()) out.group = group.trim().slice(0, 60);
+  const description = field('description');
+  if (typeof description === 'string' && description.trim()) out.description = description.trim().slice(0, 500);
+  if (field('varyPerCopy') === true) out.varyPerCopy = true;
+  if (out.kind === 'number') {
+    // A soft range outside the hard one is pulled inside it; one the wrong way round is swapped.
+    const lo = out.min ?? -Infinity, hi = out.max ?? Infinity;
+    const softMin = field('softMin'), softMax = field('softMax');
+    let a = typeof softMin === 'number' ? Math.min(hi, Math.max(lo, softMin)) : undefined;
+    let b = typeof softMax === 'number' ? Math.min(hi, Math.max(lo, softMax)) : undefined;
+    if (a !== undefined && b !== undefined && a > b) [a, b] = [b, a];
+    if (a !== undefined) out.softMin = a;
+    if (b !== undefined) out.softMax = b;
+    const unit = field('unit');
+    if (typeof unit === 'string' && (PARAM_UNITS as readonly string[]).includes(unit)) out.unit = unit as ParamUnit;
+    if (field('exp') === true) out.exp = true;
+  }
+  return out;
 }
 
 /** Current values: keep what the user set where the spec still allows it, else the code's default. */

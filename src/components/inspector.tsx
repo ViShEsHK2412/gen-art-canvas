@@ -1,6 +1,6 @@
 import { memo, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
-import { keyAt, paramsAt, type Track } from '@/lib/animation';
+import { keyAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
 import { EmptyState, Message } from '@/design-system/components/feedback';
 import { ColorField, Switch, TextField } from '@/design-system/components/fields';
@@ -10,19 +10,26 @@ import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
 import { BLEND_MODES, type BlendMode, type Layer, type LayerGroup } from '@/lib/document';
-import type { ParamSpec, ParamValue } from '@/lib/params';
+import type { ParamSpec, ParamValue, ParamValues } from '@/lib/params';
 import { detectLibraries, LIBRARIES, libraryBlocker, libraryById, type Library } from '@/lib/libraries';
 import type { P5Major } from '@/lib/presets';
 import { isPalette } from '@/lib/palettes';
 import { rolled, seedHistories, stepped } from '@/lib/seed-history';
 import { PaletteField } from './palette-field';
-import { isTransformKey, MASK_MODES, TRANSFORM_SPECS, transformAt, type LayerTransform, type MaskMode } from '@/lib/transform';
+import { isTransformKey, MASK_MODES, TRANSFORM_SPECS, type LayerTransform, type MaskMode } from '@/lib/transform';
 
 /** Version labels for the p5 choice, injected at build time. */
 const P5_LABELS: Record<P5Major, string> = { '2': `p5 ${__P5_VERSION__}`, '1': `p5 ${__P5_V1_VERSION__}`, q5: `q5 ${__Q5_VERSION__} (faster)` };
 
+/** How values are read at a frame: the shared resolver (src/features/document/resolve.ts), passed in. */
+export interface InspectorResolve {
+  params: (specs: readonly ParamSpec[], values: ParamValues, tracks: readonly Track[], frame: number) => ParamValues;
+  transform: (t: LayerTransform, tracks: readonly Track[], frame: number) => LayerTransform;
+}
+
 export interface InspectorProps {
   layer: Layer | null;
+  resolve: InspectorResolve;
   /** The selected layer's keyframe tracks, and the frame the playhead is on. */
   tracks: readonly Track[];
   frame: number;
@@ -56,7 +63,7 @@ export interface InspectorProps {
 const MAX_SEED = 999_999_999;
 
 /** The selected layer's settings and the parameters its code declares. */
-export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, className }: InspectorProps) {
+export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, className }: InspectorProps) {
   return (
     <Panel label="Inspector" className={className}>
       <PanelHeader>
@@ -66,18 +73,18 @@ export function Inspector({ layer, tracks, frame, fps, onToggleKey, onParam, onS
         {!layer ? (
           (empty ?? <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>)
         ) : (
-          <LayerSettings key={layer.id} layer={layer} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onTransform={onTransform} onResetTransform={onResetTransform} canMask={canMask} groupLocked={groupLocked} group={group} onGroupSet={onGroupSet} onUngroup={onUngroup} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} />
+          <LayerSettings key={layer.id} layer={layer} resolve={resolve} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onTransform={onTransform} onResetTransform={onResetTransform} canMask={canMask} groupLocked={groupLocked} group={group} onGroupSet={onGroupSet} onUngroup={onUngroup} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} />
         )}
       </PanelBody>
     </Panel>
   );
 }
 
-function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className' | 'empty'> & { layer: Layer }) {
+function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className' | 'empty'> & { layer: Layer }) {
   const id = useId();
   const locked = layer.locked || !!groupLocked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.
-  const shown = paramsAt(layer.params, layer.values, tracks, frame);
+  const shown = resolve.params(layer.params, layer.values, tracks, frame);
   const at = `${Math.round((frame / fps) * 10) / 10} s`;
   // A node layer's graph is edited in the Nodes tab; its other parameters are the inputs it exposes.
   const params = nodes ? layer.params.filter(p => p.key !== 'graph') : layer.params;
@@ -99,7 +106,7 @@ function LayerSettings({ layer, tracks, frame, fps, onToggleKey, onParam, onSet,
           </div>
         </Section>
       )}
-      <TransformSettings layer={layer} tracks={tracks} frame={frame} at={at} locked={locked} canMask={!!canMask} onToggleKey={onToggleKey} onParam={onParam} onTransform={onTransform} onResetTransform={onResetTransform} onSet={onSet} />
+      <TransformSettings layer={layer} resolve={resolve} tracks={tracks} frame={frame} at={at} locked={locked} canMask={!!canMask} onToggleKey={onToggleKey} onParam={onParam} onTransform={onTransform} onResetTransform={onResetTransform} onSet={onSet} />
       {nodes}
       {(!nodes || params.length > 0) && (
       <Section
@@ -156,6 +163,7 @@ const ANCHORS: readonly { value: string; label: string; x: number; y: number }[]
 /** Position, scale, rotation (keyframeable), anchor and mask. */
 interface TransformSettingsProps {
   layer: Layer;
+  resolve: InspectorResolve;
   tracks: readonly Track[];
   frame: number;
   at: string;
@@ -175,10 +183,10 @@ const TransformSettings = memo(TransformSettingsView, (a, b) =>
   ),
 );
 
-function TransformSettingsView({ layer, tracks, frame, at, locked, canMask, onToggleKey, onParam, onTransform, onResetTransform, onSet }: TransformSettingsProps) {
+function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canMask, onToggleKey, onParam, onTransform, onResetTransform, onSet }: TransformSettingsProps) {
   const id = useId();
   const driver = (key: string, label: string) => <DriverMark state={driverState(tracks, key, frame)} label={driverLabel(driverState(tracks, key, frame), label, at)} disabled={locked} onToggle={() => onToggleKey(key)} />;
-  const t = transformAt(layer.transform, tracks, frame);
+  const t = resolve.transform(layer.transform, tracks, frame);
   const moved = t.x !== 0 || t.y !== 0 || t.scale !== 1 || t.rotation !== 0 || tracks.some(k => isTransformKey(k.param) && k.keys.length);
   // Open at first when in use; after that the person decides (Reset must not fold it under the pointer).
   const [startOpen] = useState(() => moved || layer.mask !== 'off');

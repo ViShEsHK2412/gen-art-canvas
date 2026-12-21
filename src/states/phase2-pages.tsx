@@ -1,4 +1,5 @@
 // State-machine + break-ui workbenches for Phase 2: timeline, project bar, keyframe diamonds.
+import { LEGACY_RESOLVE } from '@/features/document/resolve';
 import { useState } from 'react';
 import { Inspector } from '@/components/inspector';
 import { ProjectBar } from '@/components/project-bar';
@@ -80,7 +81,7 @@ function driverStates(data: DataSet): WorkbenchState[] {
   const first = l.params[0]!.key;
   const second = l.params[1]!.key;
   const tracks = [track(l, first, [[0, 1], [120, 2]]), track(l, second, [[60, 1], [240, 3]])];
-  const insp = (frame: number, locked = false) => () => <Inspector layer={{ ...l, locked }} tracks={tracks} frame={frame} fps={60} onToggleKey={() => {}} onParam={() => {}} onSet={() => {}} onResetParams={() => {}} onNewSeed={() => {}} onDelete={() => {}} />;
+  const insp = (frame: number, locked = false) => () => <Inspector resolve={LEGACY_RESOLVE} layer={{ ...l, locked }} tracks={tracks} frame={frame} fps={60} onToggleKey={() => {}} onParam={() => {}} onSet={() => {}} onResetParams={() => {}} onNewSeed={() => {}} onDelete={() => {}} />;
   return [
     { id: 'on-key', label: 'Playhead on a key', group: 'Keyframes', render: insp(0) },
     { id: 'between', label: 'Between keys', group: 'Keyframes', render: insp(90) },
