@@ -1044,6 +1044,15 @@ From 19, Phase 1 "Done when":
   - The project name is cut to 120 characters (v1 had no limit).
   - Plan rule 1's "`version > 2` raises" belongs to 1.7's `fromProject`, which sends version 2 to the schema; `migrateV1` keeps v1's messages.
 
+- **1.3** done. `store.ts` (`createDocumentStore`: apply, gesture, undo, redo, jumpTo, load, onPatches, getHistory), `history.ts` (entries of forward and inverse patches, caps, merging and compaction) and `ops.ts` (setParamValue, setKey, removeKey, moveKey, setKeyEase, clearKeys, setObject, setCollapsed, addObject, removeObject, moveObject, setDocument, select). Immer 11.2.14 is a direct dependency (pinned, with a licence entry). Nothing in the app uses the store yet. Differences from the plan:
+  - **The store holds `{doc, session}`.** Recipes may change both (adding an object selects it); only the document's patches are history and go to `onPatches` (with paths inside the document). A session-only change is no undo step and leaves `revision` alone.
+  - **Selection on undo is v1's rule:** each entry stores the selection before and after it. Undo or redo keeps the current selection while that object exists, otherwise it takes the entry's. `jumpTo` does the same across several entries in one change.
+  - **The merge window slides, as in v1:** it counts from the last merged change, and any other step in between starts a new entry.
+  - **Compaction is done only where it is safe:** when every patch is a `replace` and no two paths contain one another (a slider drag). Otherwise the merged patch lists are kept whole, which is still exact.
+  - **`revision`** is bumped by every document change, including `history: false` ones (folding a group is saved with the project, so it marks it changed; v1 bumped it too, through `setGroup`), and by undo, redo and jumpTo; a load leaves it, as in v1.
+  - **Gestures:** another change, a redo or a jump during a gesture commits it first; undo during a gesture cancels it (Ctrl+Z while dragging puts things back, like Esc); a load drops it. Each frame's patch event is the change from the frame before (the last frame's inverse, then this frame's forward), so a listener's mirror stays exact.
+  - Undo rebuilds the changed branch from patches, so the document comes back equal, not the same object; untouched objects keep their identity (tested).
+
 ## Phase report
 
 *(Appended at the gate: what was built, deviations, measured budgets, known issues.)*
