@@ -6,7 +6,7 @@ import type { Key as V1Key } from '@/lib/animation';
 import type { DocumentState, Layer, LayerGroup } from '@/lib/document';
 import { fromProjectFile } from '@/lib/project-file';
 import { isTransformKey, TRANSFORM_KEYS } from '@/lib/transform';
-import { EMPTY_GRAPH, isNodeLayer } from '@/nodes/node-layer';
+import { EMPTY_GRAPH, isNodeLayer, noiseOf } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { freshId } from './ids';
 import { MAX_NAME } from './schema';
@@ -105,7 +105,7 @@ export function fromLegacy(state: DocumentState, name: string): Migrated {
         graph = EMPTY_GRAPH;
       }
       const params = Object.fromEntries(Object.entries(l.values).filter(([k]) => k !== 'graph').map(([k, v]) => [k, fixed(v)]));
-      objects[id] = { ...base, kind: 'generator', graph, noise: 1, libraries: l.libraries, params };
+      objects[id] = { ...base, kind: 'generator', graph, noise: noiseOf(l.code), libraries: l.libraries, params };
       // The code it runs stays exactly v1's (rewritten only when the exposed inputs change).
       sessions[id] = { code: l.code, draft: l.draft, runnable: l.runnable, specs: l.params, problem: l.problem, run: l.run };
     } else {

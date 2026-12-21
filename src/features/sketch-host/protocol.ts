@@ -24,6 +24,8 @@ export interface InitMessage {
   raster?: 'gpu' | 'cpu';
   /** Source of the geo toolkit (src/geo/geo.js, export removed), defined as the global `geo`. */
   geo?: string;
+  /** URL of FastNoiseLite's source (/vendor), fetched the first time geo.fnl or node noise needs it. */
+  noiseUrl?: string;
   /** Record drawing as SVG (export only). */
   record?: boolean;
 }

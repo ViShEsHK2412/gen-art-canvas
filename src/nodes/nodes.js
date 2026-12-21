@@ -10,6 +10,9 @@
 // random is seeded from a `seed` input with geo.withSeed, so caching never changes a picture.
 
 export function createNodes(geo) {
+  // The noise the noise nodes read: geo.noise for layers made before FastNoiseLite (their pictures
+  // stay exactly as they were), FastNoiseLite for new ones (runner({ noise: 2 })). Set per run.
+  let noise3 = geo.noise;
   const DEG = Math.PI / 180;
   const W = 1080, H = 1080;
 
@@ -137,7 +140,7 @@ export function createNodes(geo) {
       outputs: OUT_SHAPES,
       run: v => ({
         shapes: geo
-          .flowLines((x, y) => geo.noise(x * v.scale, y * v.scale, v.z) * v.turn * Math.PI, v.seeds, { step: 2, steps: Math.min(5000, v.length / 2), gap: Math.max(0, v.gap) })
+          .flowLines((x, y) => noise3(x * v.scale, y * v.scale, v.z) * v.turn * Math.PI, v.seeds, { step: 2, steps: Math.min(5000, v.length / 2), gap: Math.max(0, v.gap) })
           .map(l => shape(l, false)),
       }),
     },
@@ -178,7 +181,7 @@ export function createNodes(geo) {
       run: v => {
         const n = Math.max(1, Math.round(v.levels));
         const levels = Array.from({ length: n }, (_, i) => -1 + (2 * (i + 0.5)) / n);
-        return { shapes: geo.contours((x, y) => geo.noise(x * v.scale, y * v.scale, v.z), v.width, v.height, Math.max(2, v.resolution), levels).map(l => shape(l, false)) };
+        return { shapes: geo.contours((x, y) => noise3(x * v.scale, y * v.scale, v.z), v.width, v.height, Math.max(2, v.resolution), levels).map(l => shape(l, false)) };
       },
     },
     // ---- Modify
@@ -229,7 +232,7 @@ export function createNodes(geo) {
       inputs: [shapesIn(), num('amount', 20), num('scale', 0.01, { min: 0, step: 0.001 }), num('z', 0, { step: 0.01, label: 'Field offset' })],
       outputs: OUT_SHAPES,
       run: v => ({
-        shapes: each(v.shapes, p => p.map(([x, y]) => [x + geo.noise(x * v.scale, y * v.scale, v.z) * v.amount, y + geo.noise(x * v.scale + 31.7, y * v.scale - 12.3, v.z) * v.amount])),
+        shapes: each(v.shapes, p => p.map(([x, y]) => [x + noise3(x * v.scale, y * v.scale, v.z) * v.amount, y + noise3(x * v.scale + 31.7, y * v.scale - 12.3, v.z) * v.amount])),
       }),
     },
     {
@@ -346,7 +349,7 @@ export function createNodes(geo) {
       type: 'noise-value', label: 'Noise', category: 'Values', help: 'Smooth noise in −1 to 1 at a position. Connect Time to x to wander.',
       inputs: [num('x', 0, { step: 0.01 }), num('y', 0, { step: 0.01 }), num('z', 0, { step: 0.01 }), num('amount', 1, { step: 0.1 })],
       outputs: OUT_NUMBER,
-      run: v => ({ value: geo.noise(v.x, v.y, v.z) * v.amount }),
+      run: v => ({ value: noise3(v.x, v.y, v.z) * v.amount }),
     },
     // ---- Output
     {
@@ -475,7 +478,16 @@ export function createNodes(geo) {
    * A runner keeps each node's last result. run() evaluates what the Output node needs, recomputing
    * a node only when its values, an upstream result or (for time nodes) the frame changed.
    */
-  function runner() {
+  function runner({ noise = 1 } = {}) {
+    let fnl3 = null;
+    const noiseFn = () => {
+      if (noise !== 2) return geo.noise;
+      if (!fnl3) {
+        const f = geo.fnl(geo.seed);
+        fnl3 = (x, y = 0, z = 0) => f.GetNoise(x, y, z);
+      }
+      return fnl3;
+    };
     let source = null, graph = null, incoming = new Map(), sig = new Map(), timeful = new Set(), looped = new Set(), exposedBy = new Map();
     const cache = new Map(); // id -> { key, out, version }
     let ran = 0;
@@ -566,6 +578,7 @@ export function createNodes(geo) {
         }
         let out;
         try {
+          noise3 = noiseFn();
           // A bypassed node passes its first input of each output's type straight through.
           out = node.bypass ? passThrough(def, values) : (def.run(values, env) ?? {});
           const n = out.shapes?.length ?? out.points?.length;

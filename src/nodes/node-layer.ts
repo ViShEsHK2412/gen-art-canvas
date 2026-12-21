@@ -74,7 +74,8 @@ function exposedParams(graph: GraphDef): string[] {
 /** What of a graph shapes the layer's code: only its exposed parameters. */
 export const exposureOf = (graph: GraphDef) => exposedParams(graph).join('\n');
 
-export function nodeLayerCode(graph: GraphDef): string {
+/** `noise`: 1, geo.noise (node layers made before FastNoiseLite); 2, FastNoiseLite (new ones). */
+export function nodeLayerCode(graph: GraphDef, noise: 1 | 2 = 1): string {
   return `${NODE_MARKER} this layer is drawn by its nodes. Edit them in the Nodes tab.
 // nodes, the graph engine, is a global in every sketch, like geo.
 export const params = {
@@ -84,7 +85,7 @@ ${exposedParams(graph).join('\n')}
 
 export const size = [1080, 1080];
 
-const graph = nodes.runner();
+const graph = nodes.runner(${noise === 2 ? '{ noise: 2 }' : ''});
 
 export function draw({ ctx, t, frame, width, height, params }) {
   const result = graph.run(params.graph, { t, frame, width, height, params });
@@ -92,6 +93,11 @@ export function draw({ ctx, t, frame, width, height, params }) {
   nodes.report(result);
 }
 `;
+}
+
+/** Which noise a node layer's code runs: 2 when it asks for FastNoiseLite, otherwise 1. */
+export function noiseOf(code: string): 1 | 2 {
+  return code.includes('nodes.runner({ noise: 2 })') ? 2 : 1;
 }
 
 export function isNodeLayer(layer: Pick<Layer, 'code' | 'runtime'>): boolean {
@@ -263,5 +269,6 @@ export const NODE_PRESET: Preset = {
   name: 'Node graph',
   runtime: 'canvas',
   description: 'Build a drawing from connected nodes, no code.',
-  code: nodeLayerCode(STARTER_GRAPH),
+  // New node layers use FastNoiseLite (decision 1-A); layers already in documents keep geo.noise.
+  code: nodeLayerCode(STARTER_GRAPH, 2),
 };

@@ -31,7 +31,7 @@ export interface Session {
 /** The code an object runs: a sketch's own, or a generator's fixed template around its graph. */
 export function codeOf(object: DocObject): string | null {
   if (object.kind === 'sketch') return object.code;
-  if (object.kind === 'generator') return nodeLayerCode(object.graph);
+  if (object.kind === 'generator') return nodeLayerCode(object.graph, object.noise);
   return null;
 }
 

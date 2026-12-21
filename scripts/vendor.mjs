@@ -13,6 +13,9 @@ const GUESTS = [
   { dir: 'q5', name: 'q5', files: ['q5.js', 'LICENSE.md'] },
   // The Pixi sketch runtime loads Pixi's own browser build in the worker (the app bundles Pixi separately).
   { dir: 'pixi.js', name: 'pixi.js', files: ['dist/pixi.min.js', 'LICENSE'] },
+  // FastNoiseLite for geo.fnl and new node layers' noise: a sketch worker fetches it the first time a
+  // sketch asks for it, so it stays out of the app's first load.
+  { dir: 'fastnoise-lite', name: 'fastnoise-lite', files: ['FastNoiseLite.js'] },
   // Add-on libraries a layer can switch on (src/lib/libraries.json), each with its licence beside it.
   ...JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')).libraries.map(l => ({ dir: l.package, name: l.package, files: [l.file, l.licenseFile], rename: l.as ? { [l.file]: l.as } : {} })),
 ];

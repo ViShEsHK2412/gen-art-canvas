@@ -1,6 +1,7 @@
 import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
 import { invertMatrix, isTransformKey, placement, type LayerTransform } from '@/lib/transform';
 import { applyMask } from '@/lib/compose';
+import { FNL_SCRIPT } from '@/geo/fnl-source';
 import { GEO_SCRIPT } from '@/geo/source';
 import type { BlendMode, DocumentState, Layer } from '@/lib/document';
 import { guestUrl } from '@/lib/guests';
@@ -131,6 +132,7 @@ async function layerDocument(layer: Layer, tracks: PageDocument['tracks'], durat
   const animation = own.length ? Array.from({ length: duration }, (_, f) => resolveLegacyParams(layer.params, layer.values, own, f)) : null;
   // geo, the geometry toolkit, defined as in the sketch worker: a global with noise seeded per layer.
   const geo = `(function () {
+${FNL_SCRIPT}
 ${GEO_SCRIPT}
 window.geo = createGeo(${layer.seed | 0});
 window.nodes = createNodes(window.geo);

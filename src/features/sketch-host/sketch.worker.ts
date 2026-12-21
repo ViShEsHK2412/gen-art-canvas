@@ -723,7 +723,21 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   if (m.geo) {
     const [createGeo, createNodes] = new Function(`${m.geo}
 return [createGeo, createNodes];`)();
-    g.geo = createGeo(m.seed);
+    // FastNoiseLite (geo.fnl, and new node layers' noise), fetched the first time a sketch asks for it:
+    // synchronously, as geo.fnl() answers at once (a worker may), and from the browser's cache after.
+    let fnl: unknown = null;
+    const noiseUrl = m.noiseUrl;
+    const loadNoise = () => {
+      if (fnl || !noiseUrl) return fnl;
+      const x = new XMLHttpRequest();
+      x.open('GET', noiseUrl, false);
+      x.send();
+      if (x.status !== 200) throw new Error(`FastNoiseLite did not load (${x.status}).`);
+      fnl = new Function(`${x.responseText.replace('export default class FastNoiseLite', 'class FastNoiseLite')}
+return FastNoiseLite;`)();
+      return fnl;
+    };
+    g.geo = createGeo(m.seed, { loadNoise });
     g.nodes = createNodes(g.geo);
     // Node layers report each node's result (a count, a value or an error) for the editor.
     g.__reportNodes = (info: NodeInfo, report: NodeReport) => post({ type: 'nodes', info, report }, Object.values(report.previews ?? {}));

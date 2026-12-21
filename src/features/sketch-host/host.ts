@@ -3,6 +3,7 @@ import { contexts } from '@/lib/perf';
 import type { Runtime } from '@/lib/presets';
 import type { FrameInfo, FrameListener, FrameSource, HostStatus } from '@/lib/sketch-types';
 import type { HostToWorker, LogLine, NodeInfo, NodeReport, WorkerToHost } from './protocol';
+import { FNL_URL } from '@/geo/fnl-url';
 import { GEO_SCRIPT } from '@/geo/source';
 import { rasterFor } from './raster';
 import { takeWorker } from './spares';
@@ -123,7 +124,7 @@ export class SketchHost implements FrameSource {
     this.arm(this.opts.bootMs ?? 10_000, 'setup');
     const { runtime, libraryUrl, code, params, seed, frameMs } = this.opts;
     // Frame 0 uses the animated values when there are any, so setup() sees what the timeline shows.
-    this.send({ type: 'init', runtime, libraryUrl, addonUrls: this.opts.addonUrls, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs, density: this.opts.density, raster: rasterFor(code), geo: GEO_SCRIPT, record: this.opts.record });
+    this.send({ type: 'init', runtime, libraryUrl, addonUrls: this.opts.addonUrls, code, params: this.opts.paramsAt?.(0) ?? params(), seed, frameMs, density: this.opts.density, raster: rasterFor(code), geo: GEO_SCRIPT, noiseUrl: FNL_URL, record: this.opts.record });
   }
 
   /** Step toward `target`, at most `maxFrames` in one go. No-op while a frame is in flight. */
