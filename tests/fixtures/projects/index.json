@@ -29,5 +29,10 @@
   "composite-blend-modes",
   "composite-keyframes",
   "composite-node-layer",
-  "composite-artboard-800"
+  "composite-artboard-800",
+  "composite-node-clipper",
+  "composite-keyframes-xy",
+  "composite-palette-more",
+  "legacy-missing-fields",
+  "folder-missing-code"
 ]
