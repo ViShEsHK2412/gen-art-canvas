@@ -523,6 +523,10 @@ function mergeKey(a: Action): string | null {
   }
 }
 
+/**
+ * @deprecated The app runs on the v2 store (src/features/document/store.ts) through the legacy action
+ * bridge. Kept for tests that drive v1 actions; removed in 1.21 with `reduce`.
+ */
 export function createDocumentStore(initial: DocumentState): DocumentStore {
   let state = initial;
   let past: DocumentState[] = [];

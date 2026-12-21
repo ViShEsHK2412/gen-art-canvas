@@ -2,15 +2,14 @@ import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { Track } from '@/lib/animation';
-import { BLEND_MODES, layerFromPreset, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
+import { layerFromPreset, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
 import { fromProjectFile, toProjectFile } from '@/lib/project-file';
+import { v1State } from '@/test/v1-arbitrary';
 import { PRESETS } from '@/lib/presets';
-import { EMPTY_GRAPH, isNodeLayer, NODE_PRESET, nodeLayerCode } from '@/nodes/node-layer';
-import type { GraphDef } from '@/nodes/nodes';
+import { EMPTY_GRAPH, NODE_PRESET } from '@/nodes/node-layer';
 import { toLegacy } from './legacy-view';
 import { fromLegacy, migrateV1 } from './migrate';
 import { parseDocument } from './schema';
-import { objectSession } from './session';
 
 const DIR = 'tests/fixtures/projects';
 const noFiles = () => Promise.reject(new Error('inline'));
@@ -21,20 +20,8 @@ function fixture(name: string): { raw: unknown; readCode: (path: string) => Prom
   return { raw: JSON.parse(readFileSync(`${DIR}/${name}/project.json`, 'utf8')), readCode: async path => readFileSync(`${DIR}/${name}/${path}`, 'utf8') };
 }
 
-/**
- * v1's state with the two changes v2 makes on purpose:
- * - a node layer's code is its template around the graph it draws (v1 could hold an older one);
- * - tracks and groups in document order (compared here as sets).
- */
-function expected(v1: DocumentState): DocumentState {
-  const layers = v1.layers.map((l): Layer => {
-    if (!isNodeLayer(l)) return l;
-    const code = nodeLayerCode(JSON.parse(l.values.graph as string) as GraphDef);
-    const s = objectSession(code);
-    return { ...l, code, draft: code, runnable: s.runnable, params: s.specs, problem: s.problem };
-  });
-  return canonical({ ...v1, layers });
-}
+/** v1's state with tracks and groups in document order (compared here as sets), the one change v2 makes. */
+const expected = (v1: DocumentState): DocumentState => canonical(v1);
 const byKey = <T>(list: readonly T[], key: (x: T) => string) => [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 const canonical = (s: DocumentState): DocumentState => ({
   ...s,
@@ -136,55 +123,6 @@ describe('the edges v1 never checked', () => {
     expect(second.layers[1]!.name).toBe('Renamed');
   });
 });
-
-// ---- random v1 documents ------------------------------------------------------------------------
-
-/** One layer per preset, made once (analysing code is the slow part). */
-const TEMPLATES: Layer[] = [...PRESETS, NODE_PRESET].map((p, i) => ({ ...layerFromPreset(p, [], 1), id: `t${i}` }));
-const unit = fc.double({ min: 0, max: 1, noNaN: true });
-const finite = (min: number, max: number) => fc.double({ min, max, noNaN: true });
-const ease = fc.constantFrom('linear', 'smooth', 'hold' as const);
-
-const v1Layer = (index: number) =>
-  fc
-    .record({
-      template: fc.constantFrom(...TEMPLATES),
-      name: fc.string({ minLength: 1, maxLength: 20 }),
-      seed: fc.integer({ min: 0, max: 1e6 }),
-      visible: fc.boolean(),
-      locked: fc.boolean(),
-      opacity: unit,
-      blend: fc.constantFrom(...BLEND_MODES.map(b => b.value)),
-      mask: fc.constantFrom('off', 'mask', 'inverted' as const),
-      transform: fc.record({ x: finite(-20000, 20000), y: finite(-20000, 20000), scale: finite(0, 30), rotation: finite(-4000, 4000), anchorX: finite(-12, 12), anchorY: finite(-12, 12) }),
-      group: fc.option(fc.constantFrom('g0', 'g1', 'g2'), { nil: null }),
-    })
-    .map(({ template, ...rest }): Layer => ({ ...template, ...rest, id: `L${index}` }));
-
-const v1State: fc.Arbitrary<DocumentState> = fc
-  .integer({ min: 0, max: 6 })
-  .chain(n => fc.tuple(...Array.from({ length: n }, (_, i) => v1Layer(i))))
-  .chain(layers => {
-    const params = (l: Layer) => ['@x', '@y', '@scale', '@rotation', 'ghost', ...l.params.map(p => p.key).filter(k => k !== 'graph')];
-    const track = layers.length
-      ? fc.constantFrom(...layers).chain(l =>
-          fc.record({
-            layerId: fc.constant(l.id),
-            param: fc.constantFrom(...params(l)),
-            keys: fc.array(fc.record({ id: fc.string({ minLength: 1, maxLength: 6 }), frame: fc.integer({ min: 0, max: 600 }), value: finite(-100, 100), ease }), { minLength: 1, maxLength: 3 }),
-          }),
-        )
-      : fc.constant(null);
-    return fc.record({
-      layers: fc.constant(layers),
-      groups: fc.constant(['g0', 'g1', 'g2'].filter(g => layers.some(l => l.group === g)).map((id, i) => ({ id, name: `Group ${i}`, visible: i !== 1, locked: i === 2, opacity: 0.5 + i / 10, collapsed: i === 0 }))),
-      tracks: layers.length ? fc.uniqueArray(track as fc.Arbitrary<Track>, { maxLength: 5, selector: t => `${t.layerId}/${t.param}` }) : fc.constant([]),
-      selectedId: fc.constant(layers.at(-1)?.id ?? null),
-      artboard: fc.oneof(fc.constant('auto' as const), fc.record({ width: fc.integer({ min: 1, max: 4000 }), height: fc.integer({ min: 1, max: 4000 }) })),
-      duration: fc.integer({ min: 1, max: 36_000 }),
-      loop: fc.boolean(),
-    });
-  });
 
 describe('random v1 documents', () => {
   it('saved by v1 and opened both ways, give the same document (and a valid v2 one)', { timeout: 60_000 }, async () => {

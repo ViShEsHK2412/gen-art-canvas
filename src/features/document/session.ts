@@ -6,6 +6,11 @@ import { nodeLayerCode } from '@/nodes/node-layer';
 import type { DocObject, DocumentV2, Id } from './types';
 
 export interface ObjectSession {
+  /**
+   * A generator's running code: its template, written again only when its exposed inputs change (as
+   * v1 does), so editing the graph never restarts its worker. Absent for sketches (their code is saved).
+   */
+  code?: string;
   /** What the code panel holds; differs from the code until Run. */
   draft: string;
   /** The code with `export` removed, ready for the worker; '' when the code does not parse. */
@@ -36,12 +41,19 @@ export function objectSession(code: string): ObjectSession {
   return { draft: code, runnable: a.ok ? a.runnable : '', specs: a.ok ? a.params : [], problem: a.ok ? null : a.problem, run: 0 };
 }
 
+/** A fresh session entry for an object: a generator's also keeps the code it runs. */
+export function sessionOf(object: DocObject): ObjectSession | null {
+  const code = codeOf(object);
+  if (code === null) return null;
+  return object.kind === 'generator' ? { code, ...objectSession(code) } : objectSession(code);
+}
+
 /** A session for a document just opened: every object with code analysed, nothing selected. */
 export function sessionFor(doc: Pick<DocumentV2, 'objects'>, selectedId: Id | null = null): Session {
   const objects: Record<Id, ObjectSession> = {};
   for (const o of Object.values(doc.objects)) {
-    const code = codeOf(o);
-    if (code !== null) objects[o.id] = objectSession(code);
+    const s = sessionOf(o);
+    if (s) objects[o.id] = s;
   }
   return { selectedId, objects };
 }

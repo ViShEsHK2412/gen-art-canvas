@@ -21,6 +21,7 @@ const TRANSFORM_TRACKS = [
 
 const layerCache = new WeakMap<DocObject, { session: ObjectSession; group: Id | null; layer: Layer }>();
 const tracksCache = new WeakMap<DocObject, Track[]>();
+const trackCache = new WeakMap<Param, Track>();
 const groupCache = new WeakMap<GroupObject, LayerGroup>();
 
 function toLayer(o: CodeObject, session: ObjectSession, group: Id | null): Layer {
@@ -39,7 +40,7 @@ function toLayer(o: CodeObject, session: ObjectSession, group: Id | null): Layer
     runtime: o.kind === 'generator' ? 'canvas' : o.runtime,
     p5: o.kind === 'generator' ? '2' : o.p5,
     libraries: o.libraries,
-    code: codeOf(o)!,
+    code: session.code ?? codeOf(o)!,
     draft: session.draft,
     runnable: session.runnable,
     params: session.specs,
@@ -65,7 +66,13 @@ function tracksOf(o: CodeObject): Track[] {
   if (hit) return hit;
   const out: Track[] = [];
   const add = (param: string, p: Param) => {
-    if (p.main.kind === 'keys' && p.keys?.length) out.push({ layerId: o.id, param, keys: p.keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as Track['keys'][number]['value'], ease: k.ease })) });
+    if (p.main.kind !== 'keys' || !p.keys?.length) return;
+    // Per Param, so a track keeps its identity while its own keys do not change (panels compare tracks by identity).
+    const was = trackCache.get(p);
+    if (was && was.layerId === o.id && was.param === param) return void out.push(was);
+    const track: Track = { layerId: o.id, param, keys: p.keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as Track['keys'][number]['value'], ease: k.ease })) };
+    trackCache.set(p, track);
+    out.push(track);
   };
   for (const [k, param] of TRANSFORM_TRACKS) add(param, o.transform[k]);
   for (const [key, p] of Object.entries(o.params)) add(key, p);
