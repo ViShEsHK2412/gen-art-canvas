@@ -20,6 +20,12 @@
       "shipped": "bundle"
     },
     {
+      "package": "immer",
+      "name": "Immer",
+      "url": "https://immerjs.github.io/immer/",
+      "shipped": "bundle"
+    },
+    {
       "package": "zod",
       "name": "Zod",
       "url": "https://zod.dev",
