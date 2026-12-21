@@ -1,7 +1,7 @@
-import { invertMatrix, isTransformKey, placement, transformAt, type LayerTransform } from '@/lib/transform';
+import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
+import { invertMatrix, isTransformKey, placement, type LayerTransform } from '@/lib/transform';
 import { applyMask } from '@/lib/compose';
 import { GEO_SCRIPT } from '@/geo/source';
-import { paramsAt } from '@/lib/animation';
 import type { BlendMode, DocumentState, Layer } from '@/lib/document';
 import { guestUrl } from '@/lib/guests';
 import { libraryById, libraryUrls, LIBRARIES } from '@/lib/libraries';
@@ -128,7 +128,7 @@ async function layerDocument(layer: Layer, tracks: PageDocument['tracks'], durat
   const libs = await Promise.all(urls.map(load));
   // Animated values, one entry per frame, only when this layer has keys.
   const own = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && !isTransformKey(t.param));
-  const animation = own.length ? Array.from({ length: duration }, (_, f) => paramsAt(layer.params, layer.values, own, f)) : null;
+  const animation = own.length ? Array.from({ length: duration }, (_, f) => resolveLegacyParams(layer.params, layer.values, own, f)) : null;
   // geo, the geometry toolkit, defined as in the sketch worker: a global with noise seeded per layer.
   const geo = `(function () {
 ${GEO_SCRIPT}
@@ -255,7 +255,7 @@ export async function buildHtmlPage(doc: PageDocument, artboard: { width: number
   // Transforms per frame when keyframed, else the one set.
   const transformsOf = (l: Layer): LayerTransform[] => {
     const own = doc.tracks.filter(t => t.layerId === l.id && isTransformKey(t.param) && t.keys.length);
-    return own.length ? Array.from({ length: doc.duration }, (_, f) => transformAt(l.transform, own, f)) : [l.transform];
+    return own.length ? Array.from({ length: doc.duration }, (_, f) => resolveLegacyTransform(l.transform, own, f)) : [l.transform];
   };
   const index = new Map(layers.map((l, i) => [l.id, i]));
   const placements: PagePlacement[] = stack.map(s => ({ f: index.get(s.layer.id)!, t: transformsOf(s.layer), mask: s.mask ? { f: index.get(s.mask.layer.id)!, t: transformsOf(s.mask.layer), inverted: s.mask.inverted } : null }));

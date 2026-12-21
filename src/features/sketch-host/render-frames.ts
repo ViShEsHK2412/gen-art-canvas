@@ -1,10 +1,9 @@
+import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
 import { isTransformKey } from '@/lib/transform';
 import { libraryUrls } from '@/lib/libraries';
-import { paramsAt } from '@/lib/animation';
 import { compose } from '@/lib/compose';
 import type { Layer } from '@/lib/document';
 import { RenderCancelled, RenderError, renderLayers, renderStack, type RenderOptions } from '@/lib/render-types';
-import { transformAt } from '@/lib/transform';
 import { FPS, type HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
 import { guestUrl } from './host-pool';
@@ -64,7 +63,7 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
         // Rendering is not live, so a slow frame is allowed far longer than in the preview.
         watchdogMs: 30_000,
         bootMs: 30_000,
-        paramsAt: tracks.length ? f => paramsAt(layer.params, layer.values, tracks, f) : undefined,
+        paramsAt: tracks.length ? f => resolveLegacyParams(layer.params, layer.values, tracks, f) : undefined,
       });
       const r: Running = { layer, host, bitmap: null, next: null, off: () => {} };
       const offFrame = host.subscribe(bitmap => {
@@ -108,7 +107,7 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
         }),
       );
       const byId = new Map(running.map(r => [r.layer.id, r]));
-      const at = (l: Layer) => transformAt(l.transform, doc.tracks.filter(t => t.layerId === l.id), target);
+      const at = (l: Layer) => resolveLegacyTransform(l.transform, doc.tracks.filter(t => t.layerId === l.id), target);
       compose(
         ctx,
         stack.map(s => ({

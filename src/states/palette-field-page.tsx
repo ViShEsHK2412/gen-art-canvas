@@ -1,4 +1,5 @@
 // State-machine + break-ui workbench for the palette setting: the field, the picker's tabs and the seed dice.
+import { LEGACY_RESOLVE } from '@/features/document/resolve';
 import { useState } from 'react';
 import { PaletteField } from '@/components/palette-field';
 import { Inspector } from '@/components/inspector';
@@ -45,7 +46,7 @@ function InInspector({ at }: { at: 'none' | 'start' | 'end' }) {
     return out;
   });
   return (
-    <Inspector
+    <Inspector resolve={LEGACY_RESOLVE}
       layer={layer}
       tracks={[]}
       frame={0}

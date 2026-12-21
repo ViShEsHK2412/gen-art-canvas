@@ -1,3 +1,4 @@
+import { LEGACY_RESOLVE, resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
 import { Profiler, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
@@ -18,12 +19,11 @@ import { createShells, selectedSlice, transformTracksOf, type LayerShell } from 
 import { shallowEqual, useDoc, useSlice } from '@/features/document/use-doc';
 import { emptyDocument, layerFromPreset, editable, randomSeed, stackOf, type Action, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
 import type { Track } from '@/lib/animation';
-import { transformAt, type LayerTransform } from '@/lib/transform';
+import type { LayerTransform } from '@/lib/transform';
 import { PRESET_SEED, PRESETS } from '@/lib/presets';
 import { sketchStatus, type SketchStatus } from '@/lib/sketch-types';
 import { FPS, P5_VERSION, useHostPool, useHosts, useLayerLog, useNodeView, useRefining, type HostPool } from '@/features/sketch-host/host-pool';
 import { NodeProperties } from '@/components/node-properties';
-import { paramsAt } from '@/lib/animation';
 import { graphOf, isCodeNode, NODE_PRESET } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
@@ -367,7 +367,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         blend: l.blend,
         status: statuses[l.id] ?? { kind: 'empty' },
         frames: null, // filled in by the canvas from the live hosts (ViewportHost)
-        transform: transformTracks.some(t => t.layerId === l.id) ? transformAt(l.transform, transformTracks.filter(t => t.layerId === l.id), transformFrame) : l.transform,
+        transform: transformTracks.some(t => t.layerId === l.id) ? resolveLegacyTransform(l.transform, transformTracks.filter(t => t.layerId === l.id), transformFrame) : l.transform,
         maskedBy: s?.mask ? { id: s.mask.layer.id, inverted: s.mask.inverted } : null,
         isMask: maskOf.has(l.id),
       };
@@ -765,6 +765,7 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
   return (
     <Inspector
       layer={s.layer}
+      resolve={LEGACY_RESOLVE}
       empty={<ArtboardSettings artboard={s.artboard} size={artboardSize} onChange={onArtboard} />}
       tracks={s.tracks}
       frame={frame}
@@ -806,7 +807,7 @@ function NodeEditorHost({ store, frame, ...rest }: Omit<ComponentProps<typeof No
     const l = layerId && graph.exposed?.length ? s.layers.find(x => x.id === layerId) : undefined;
     if (!l) return null;
     const tracks = s.tracks.some(t => t.layerId === l.id) ? s.tracks.filter(t => t.layerId === l.id) : NO_TRACKS;
-    const at = paramsAt(l.params, l.values, tracks, frame);
+    const at = resolveLegacyParams(l.params, l.values, tracks, frame);
     return JSON.stringify(Object.fromEntries(graph.exposed!.map(x => [x.key, at[x.key]])));
   });
   const layerValues = useMemo(() => (exposedJson ? (JSON.parse(exposedJson) as Record<string, unknown>) : undefined), [exposedJson]);
