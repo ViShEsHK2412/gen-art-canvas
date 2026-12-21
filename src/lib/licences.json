@@ -208,6 +208,19 @@
       "shipped": "bundle"
     },
     {
+      "package": "fastnoise-lite",
+      "name": "FastNoiseLite",
+      "url": "https://github.com/Auburn/FastNoiseLite",
+      "shipped": "bundle",
+      "licenseFile": "FastNoiseLite.js"
+    },
+    {
+      "package": "simplex-noise",
+      "name": "simplex-noise",
+      "url": "https://github.com/jwagner/simplex-noise.js",
+      "shipped": "bundle"
+    },
+    {
       "package": "earcut",
       "name": "Earcut",
       "url": "https://github.com/mapbox/earcut",

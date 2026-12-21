@@ -55,7 +55,6 @@
     "playwright": "1.66.0",
     "poisson-disk-sampling": "^2.3.1",
     "rollup-plugin-visualizer": "7.3.0",
-    "simplex-noise": "^4.0.3",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.4.2",
@@ -80,6 +79,7 @@
     "d3-selection": "3.0.1",
     "d3-zoom": "3.0.1",
     "earcut": "3.2.4",
+    "fastnoise-lite": "1.1.1",
     "gifenc": "^1.0.3",
     "idb-keyval": "^6.3.0",
     "immer": "11.2.14",
@@ -92,6 +92,7 @@
     "rbush": "4.0.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "simplex-noise": "4.0.3",
     "use-sync-external-store": "1.7.0",
     "zod": "4.6.7"
   }

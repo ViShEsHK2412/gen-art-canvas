@@ -39,3 +39,26 @@ declare module 'paper-legacy/dist/paper-core.js' {
   const paper: unknown;
   export default paper;
 }
+
+// fastnoise-lite 1.1.1 ships no types: the parts noise.ts and geo.fnl use.
+declare module 'fastnoise-lite' {
+  type Enum = Readonly<Record<string, string>>;
+  export default class FastNoiseLite {
+    static NoiseType: Enum & { OpenSimplex2: string; Cellular: string };
+    static FractalType: Enum;
+    static CellularDistanceFunction: Enum;
+    static CellularReturnType: Enum;
+    constructor(seed?: number);
+    SetSeed(seed: number): void;
+    SetFrequency(frequency: number): void;
+    SetNoiseType(type: string): void;
+    SetFractalType(type: string): void;
+    SetFractalOctaves(octaves: number): void;
+    SetFractalLacunarity(lacunarity: number): void;
+    SetFractalGain(gain: number): void;
+    SetCellularDistanceFunction(f: string): void;
+    SetCellularReturnType(r: string): void;
+    SetCellularJitter(jitter: number): void;
+    GetNoise(x: number, y: number, z?: number): number;
+  }
+}

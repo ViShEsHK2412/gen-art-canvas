@@ -1,0 +1,9 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the engine > geo.noise is unchanged (the values older documents were drawn with) 1`] = `
+[
+  "-0.109312890625",
+  "0.184089711934",
+  "0.000000000000",
+]
+`;

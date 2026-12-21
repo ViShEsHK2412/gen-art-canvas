@@ -5,7 +5,8 @@
 // Import-free on purpose: the same source runs in the sketch worker and is inlined into exported pages.
 // Types: geo.d.ts.
 
-export function createGeo(seed = 1) {
+/** `loadNoise`: returns the FastNoiseLite class, for geo.fnl where it is not defined beside geo. */
+export function createGeo(seed = 1, { loadNoise } = {}) {
   const TAU = Math.PI * 2;
   const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
 
@@ -648,6 +649,21 @@ export function createGeo(seed = 1) {
     return 32 * n;
   }
 
+  /**
+   * A FastNoiseLite generator (OpenSimplex2 at frequency 1, the scale of noise()), seeded with `n`
+   * (default: the layer's seed). Its setters choose other noise, fractals, cellular and domain warp;
+   * GetNoise(x, y, z?) reads it. noise() stays as it was, so older sketches draw what they drew.
+   */
+  function fnl(n = seed) {
+    // From loadNoise (the sketch worker), defined beside this file (exported pages), or on globalThis.
+    const F = loadNoise?.() ?? (typeof FastNoiseLite !== 'undefined' ? FastNoiseLite : globalThis.FastNoiseLite);
+    if (!F) throw new Error('geo.fnl needs FastNoiseLite.');
+    const f = new F(n | 0);
+    f.SetNoiseType(F.NoiseType.OpenSimplex2);
+    f.SetFrequency(1);
+    return f;
+  }
+
   /** A hand-drawn look: each segment redrawn `passes` times with wobble of about `roughness` px. */
   function rough(path, { roughness = 1.5, passes = 2, closed = false, bow = 1 } = {}) {
     const pts = closed && path.length ? [...path, path[0]] : path;
@@ -710,7 +726,7 @@ export function createGeo(seed = 1) {
     poisson, subdivide, delaunay, voronoi, relax,
     union, difference, intersection, xor, offset, outline,
     flowLines, lsystem, turtle, hatch, contours, join,
-    noise, noiseSeed,
+    noise, noiseSeed, fnl,
     trace, draw,
   };
 }

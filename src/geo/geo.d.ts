@@ -59,8 +59,11 @@ export interface Geo {
   join(segments: Path[]): Path[];
   noise(x: number, y?: number, z?: number): number;
   noiseSeed(n?: number): void;
+  /** A FastNoiseLite generator (OpenSimplex2, frequency 1), seeded with `n` (default: the layer's seed). */
+  fnl(n?: number): import('fastnoise-lite').default;
   trace(target: Target, shapes: Path | Path[], closed?: boolean): void;
   draw(target: Target, shapes: Path | Path[], o?: { stroke?: string | null; fill?: string | null; width?: number; closed?: boolean }): void;
 }
 
-export function createGeo(seed?: number): Geo;
+/** `loadNoise`: returns the FastNoiseLite class, for geo.fnl where it is not defined beside geo. */
+export function createGeo(seed?: number, o?: { loadNoise?: () => unknown }): Geo;

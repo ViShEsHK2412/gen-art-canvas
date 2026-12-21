@@ -3,7 +3,7 @@ import { setKey, valueAt, type Ease, type Track } from './animation';
 import { analyzeSketch, clampNumber, mergeValues, type CodeProblem, type ParamSpec, type ParamValue, type ParamValues } from './params';
 import { normalizeLibraries } from './libraries';
 import type { P5Major, Preset, Runtime } from './presets';
-import { exposedTarget, exposureOf, graphOf, isNodeLayer, nodeLayerCode, NODES } from '@/nodes/node-layer';
+import { exposedTarget, exposureOf, graphOf, isNodeLayer, nodeLayerCode, NODES, noiseOf } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { clampTransform, IDENTITY, isTransformKey, TRANSFORM_KEYS, transformSpec, type LayerTransform, type MaskMode } from './transform';
 
@@ -322,7 +322,7 @@ export function reduce(state: DocumentState, action: Action): DocumentState {
         const libraries = need.length ? normalizeLibraries([...l.libraries, ...need]) : l.libraries;
         if (exposureOf(g) === exposureOf(graphOf(l))) return { ...l, values: { ...l.values, graph }, libraries };
         // The exposed inputs changed: the layer's code declares them as parameters, so write it again.
-        const code = nodeLayerCode(g);
+        const code = nodeLayerCode(g, noiseOf(l.code));
         const a = analyzeSketch(code);
         if (!a.ok) return l;
         return { ...l, code, draft: code, runnable: a.runnable, params: a.params, values: { ...mergeValues(a.params, l.values), graph }, problem: null, libraries };
