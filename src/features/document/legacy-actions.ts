@@ -77,10 +77,13 @@ function deepEqual(a: unknown, b: unknown): boolean {
 export interface LegacyStore extends V1Store {
   /** The v2 store underneath. */
   readonly doc: DocumentStore;
+  /** Replaces the document with an opened v2 one (a v2 file, or a v1 file migrated), history cleared. */
+  loadDocument(state: StoreState): void;
 }
 
-export function createLegacyStore(initial: DocumentState, name = '', clock?: { now(): number }): LegacyStore {
-  const start = fromLegacy(initial, name);
+/** A v1 document (converted) or a v2 document and session (as opened). */
+export function createLegacyStore(initial: DocumentState | StoreState, name = '', clock?: { now(): number }): LegacyStore {
+  const start = 'doc' in initial && 'session' in initial ? initial : fromLegacy(initial, name);
   const store = createDocumentStore({ doc: start.doc, session: start.session }, clock);
 
   // The legacy view, rebuilt only when the document or session changed (memoised per object inside).
@@ -112,6 +115,7 @@ export function createLegacyStore(initial: DocumentState, name = '', clock?: { n
     subscribe: store.subscribe,
     undo: store.undo,
     redo: store.redo,
+    loadDocument: state => store.load(state),
     dispatch(action) {
       const before = store.getState();
       if (action.type === 'load') {

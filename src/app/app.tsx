@@ -35,11 +35,13 @@ import { exposeForTests, TEST_HOOKS } from '@/lib/dev-hook';
 import { TooltipProvider } from '@/design-system/components/tooltip';
 import type { ParamValue, ParamValues } from '@/lib/params';
 import type { ComponentProps } from 'react';
-import { fromProjectFile } from '@/features/project-io/project-file';
 import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring, scrubWork } from '@/lib/perf';
 import { ArtboardSettings } from '@/components/artboard-settings';
 import { ProjectError } from '@/features/project-io/project-file';
-import { canUseFolders, downloadProject, openFolder, openProjectFile, pickFolder, readAutosave, saveToFolder, writeAutosave } from '@/features/project-io/storage';
+import { canUseFolders, openFolder, openSingleFile, pickFolder, readAutosave, saveSingleFile, saveToFolder, writeAutosave, type Opened } from '@/features/project-io/storage';
+import { fromProject } from '@/features/document/project-v2';
+import { fromLegacy } from '@/features/document/migrate';
+import type { StoreState } from '@/features/document/store';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { createCamera } from '@/features/canvas/camera';
 import { LIMITS, useLayout } from './use-layout';
@@ -64,10 +66,10 @@ function starterDocument(): DocumentState {
 
 /** Loads the last autosave (or the starter project) before the editor mounts, so nothing flashes. */
 export function App() {
-  const [boot, setBoot] = useState<{ doc: DocumentState; name: string } | null>(null);
+  const [boot, setBoot] = useState<{ state: StoreState; name: string } | null>(null);
   useEffect(() => {
     let live = true;
-    void readAutosave().then(saved => live && setBoot(saved ?? { doc: starterDocument(), name: UNTITLED }));
+    void readAutosave().then(saved => live && setBoot(saved ? { state: { doc: saved.doc, session: saved.session }, name: saved.name } : { state: fromLegacy(starterDocument(), UNTITLED), name: UNTITLED }));
     return () => {
       live = false;
     };
@@ -75,7 +77,7 @@ export function App() {
   if (!boot) return <div className="h-dvh bg-surface-base" aria-busy="true" />;
   return (
     <TooltipProvider>
-      <Editor initial={boot.doc} initialName={boot.name} />
+      <Editor initial={boot.state} initialName={boot.name} />
     </TooltipProvider>
   );
 }
@@ -105,7 +107,7 @@ function Counted({ id, children }: { id: string; children: ReactNode }) {
 /** Playing below this, the footer names the layer that sets the pace. */
 const SLOW_FPS = 55;
 
-function Editor({ initial, initialName }: { initial: DocumentState; initialName: string }) {
+function Editor({ initial, initialName }: { initial: StoreState; initialName: string }) {
   // The v2 store, behind v1's actions and v1's view of the document until the panels move over (1.21).
   const [store] = useState<LegacyStore>(() => createLegacyStore(initial, initialName));
   // Scrubs apply once a frame, the latest value per field; any other change applies what waits first.
@@ -127,6 +129,11 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const redo = useStableCallback(() => {
     frames.flush();
     store.redo();
+  });
+  /** The v2 document now, with any waiting scrub applied: what is saved. */
+  const currentDoc = useStableCallback(() => {
+    frames.flush();
+    return store.doc.getState().doc;
   });
   /** The document now, with any waiting scrub applied: what saving and exporting read. */
   const current = useStableCallback((): DocumentState => {
@@ -203,7 +210,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       t = setTimeout(() => {
         // Main-thread cost: the part before the first await (serialising the project).
         const t0 = performance.now();
-        const saving = writeAutosave(current(), name);
+        const saving = writeAutosave(currentDoc(), name);
         autosaveMs.push(performance.now() - t0);
         saving.catch(() => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }));
       }, AUTOSAVE_MS);
@@ -220,7 +227,7 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       stop();
       clearTimeout(t);
     };
-  }, [name, store, current]);
+  }, [name, store, currentDoc]);
 
   const report = (e: unknown, action: string) => {
     if (e instanceof DOMException && e.name === 'AbortError') return; // the user closed the picker
@@ -231,9 +238,9 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
   const save = async (choose: boolean) => {
     try {
       if (!canUseFolders()) {
-        downloadProject(current(), name);
+        await saveSingleFile(currentDoc(), name);
         setSavedRevision(store.getHistory().revision);
-        setNote({ tone: 'info', text: 'Downloaded the project as one file. Open it again with Open project.' });
+        setNote({ tone: 'info', text: `Saved the project as one file at ${time()}. Open it again with Open project.` });
         return;
       }
       if (choose || !folder.current) {
@@ -242,29 +249,35 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
       }
       const projectName = name === UNTITLED ? folder.current.name : name;
       setName(projectName);
-      await saveToFolder(folder.current, current(), projectName);
+      const missing = await saveToFolder(folder.current, currentDoc(), projectName);
       setSavedRevision(store.getHistory().revision);
-      setNote({ tone: 'info', text: `Saved to the folder "${folder.current.name}" at ${time()}.` });
+      setNote(missing.length ? { tone: 'error', text: `Saved to the folder "${folder.current.name}", but these files could not be copied: ${missing.join(', ')}.` } : { tone: 'info', text: `Saved to the folder "${folder.current.name}" at ${time()}.` });
     } catch (e) {
       report(e, 'Saving');
     }
   };
 
-  const fileInput = useRef<HTMLInputElement>(null);
-  const loaded = (r: { doc: DocumentState; name: string; problems: string[] }, where: string) => {
+  const loaded = (r: Opened, where: string) => {
     pool.transport.seek(0);
     frames.cancel(); // a scrub still waiting belongs to the old document
-    dispatch({ type: 'load', state: r.doc });
+    store.loadDocument({ doc: r.doc, session: r.session });
     setName(r.name);
     setSavedRevision(store.getHistory().revision);
     setNote(r.problems.length ? { tone: 'error', text: `Opened "${r.name}" with problems. ${r.problems.join(' ')}` } : { tone: 'info', text: `Opened "${r.name}" from ${where}.` });
   };
   // Opens a saved project the way File → Open does (dev builds only).
-  const openForTests = useStableCallback(async (raw: unknown) => loaded(await fromProjectFile(raw, () => Promise.reject(new Error('Test projects keep their code inline.'))), 'a test'));
+  const openForTests = useStableCallback(async (raw: unknown) => {
+    const m = await fromProject(raw, () => Promise.reject(new Error('Test projects keep their code inline.')));
+    loaded({ ...m, name: m.doc.name || UNTITLED }, 'a test');
+  });
   useEffect(() => exposeForTests('openProject', openForTests), [openForTests]);
   const openNow = async () => {
     try {
-      if (!canUseFolders()) return fileInput.current?.click();
+      if (!canUseFolders()) {
+        const r = await openSingleFile();
+        loaded(r, r.fileName);
+        return;
+      }
       const dir = await pickFolder();
       const r = await openFolder(dir);
       folder.current = dir;
@@ -642,19 +655,6 @@ function Editor({ initial, initialName }: { initial: DocumentState; initialName:
 
       <StatusBar status={overall} pace={pace} note={note} artboard={artboard} layerCount={doc.layers.length} />
 
-      <input
-        ref={fileInput}
-        type="file"
-        accept=".json,.gac.json"
-        className="hidden"
-        aria-hidden="true"
-        tabIndex={-1}
-        onChange={e => {
-          const f = e.target.files?.[0];
-          e.target.value = '';
-          if (f) void openProjectFile(f).then(r => loaded(r, f.name), err => report(err, 'Opening'));
-        }}
-      />
       {/* Mounted from its first open on, so closing keeps its settings. */}
       {exportMounted && (
         <Suspense fallback={null}>

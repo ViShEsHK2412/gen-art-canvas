@@ -1,7 +1,13 @@
-// Where projects live: autosave in the browser's private file system (OPFS), and project folders on
-// disk through the File System Access API (Chrome, Edge). Browsers without it save and open one file.
-import type { DocumentState } from '@/lib/document';
-import { fromProjectFile, ProjectError, sketchPath, toProjectFile } from './project-file';
+// Where projects live: autosave in the browser's private file system (OPFS), project folders on disk
+// through the File System Access API (Chrome, Edge), and single files through browser-fs-access
+// (a save dialog where there is one, a download and a file input elsewhere). Everything is saved as
+// version 2 (1.6); version 1 files still open, through the migration.
+import { fileOpen, fileSave } from 'browser-fs-access';
+import type { Migrated } from '@/features/document/migrate';
+import { fromProject, toProjectV2 } from '@/features/document/project-v2';
+import type { DocumentV2 } from '@/features/document/types';
+import { ProjectError } from '@/lib/project-file';
+import { copyAssets, editingAssets, type AssetDir } from './assets';
 
 const AUTOSAVE = 'autosave.gac.json';
 
@@ -11,21 +17,27 @@ interface PickerWindow {
 }
 export const canUseFolders = () => typeof (window as unknown as PickerWindow).showDirectoryPicker === 'function';
 
+/** What opening gives: the document and its session, the project's name, and what was repaired. */
+export type Opened = Migrated & { name: string };
+const opened = (m: Migrated): Opened => ({ ...m, name: m.doc.name || 'Untitled project' });
+
+const noCode = (message: string) => () => Promise.reject(new ProjectError(message));
+
 // ---- autosave --------------------------------------------------------------------------------
-export async function writeAutosave(doc: DocumentState, name: string): Promise<void> {
+export async function writeAutosave(doc: DocumentV2, name: string): Promise<void> {
   const root = await navigator.storage.getDirectory();
   const file = await root.getFileHandle(AUTOSAVE, { create: true });
   const w = await file.createWritable();
-  await w.write(JSON.stringify(toProjectFile(doc, name, true)));
+  await w.write(JSON.stringify(toProjectV2(doc, { inline: true, name }).project));
   await w.close();
 }
 
-export async function readAutosave(): Promise<{ doc: DocumentState; name: string } | null> {
+/** The last autosave (version 1 or 2), or null when there is none or it cannot be read. */
+export async function readAutosave(): Promise<Opened | null> {
   try {
     const root = await navigator.storage.getDirectory();
     const file = await (await root.getFileHandle(AUTOSAVE)).getFile();
-    const { doc, name } = await fromProjectFile(JSON.parse(await file.text()), () => Promise.reject(new Error('inline')));
-    return { doc, name };
+    return opened(await fromProject(JSON.parse(await file.text()), noCode('inline')));
   } catch {
     return null; // no autosave yet, or unreadable: start fresh
   }
@@ -61,13 +73,19 @@ export async function pickFolder(): Promise<DirHandle> {
   return (window as unknown as PickerWindow).showDirectoryPicker!({ mode: 'readwrite', id: 'gen-art-canvas-project' });
 }
 
-/** project.json plus one readable .js file per sketch. Returns the folder's name. */
-export async function saveToFolder(dir: DirHandle, doc: DocumentState, name: string): Promise<void> {
-  for (const l of doc.layers) await writeText(dir, sketchPath(l), l.code);
-  await writeText(dir, 'project.json', `${JSON.stringify(toProjectFile(doc, name, false), null, 2)}\n`);
+/**
+ * project.json (version 2), one readable .js file per sketch, and the document's assets. Returns the
+ * names of assets the editing copy no longer has (they could not be saved).
+ */
+export async function saveToFolder(dir: DirHandle, doc: DocumentV2, name: string): Promise<string[]> {
+  const { project, files } = toProjectV2(doc, { inline: false, name });
+  for (const [path, code] of Object.entries(files)) await writeText(dir, path, code);
+  const missing = Object.keys(doc.assets).length ? await copyAssets(await editingAssets(), dir as unknown as AssetDir, Object.values(doc.assets)) : [];
+  await writeText(dir, 'project.json', `${JSON.stringify(project, null, 2)}\n`);
+  return missing;
 }
 
-export async function openFolder(dir: DirHandle): Promise<{ doc: DocumentState; name: string; problems: string[] }> {
+export async function openFolder(dir: DirHandle): Promise<Opened> {
   let json: string;
   try {
     json = await readText(dir, 'project.json');
@@ -80,25 +98,38 @@ export async function openFolder(dir: DirHandle): Promise<{ doc: DocumentState; 
   } catch {
     throw new ProjectError('project.json is not valid JSON. It may have been edited by hand; check it in a text editor.');
   }
-  return fromProjectFile(raw, path => readText(dir, path));
+  const m = opened(await fromProject(raw, path => readText(dir, path)));
+  // The folder's assets become the editing copy.
+  const refs = Object.values(m.doc.assets);
+  if (refs.length) {
+    const missing = await copyAssets(dir as unknown as AssetDir, await editingAssets(), refs);
+    if (missing.length) m.problems.push(`These files are missing from the folder's assets: ${missing.join(', ')}.`);
+  }
+  return m;
 }
 
-// ---- single file (browsers without folder access) ---------------------------------------------
-export function downloadProject(doc: DocumentState, name: string): void {
-  const blob = new Blob([JSON.stringify(toProjectFile(doc, name, true), null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${name.replace(/[^\w -]+/g, '').trim() || 'project'}.gac.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+// ---- single file -------------------------------------------------------------------------------
+const fileName = (name: string) => `${name.replace(/[^\w -]+/g, '').trim() || 'project'}.gac.json`;
+
+/** One .gac.json file with the code inline. A project with assets needs a folder (a zip comes in Phase 6). */
+export async function saveSingleFile(doc: DocumentV2, name: string): Promise<void> {
+  if (Object.keys(doc.assets).length) throw new ProjectError('This project has images or fonts, which a single file cannot hold. Save it to a folder instead (Chrome or Edge).');
+  const blob = new Blob([`${JSON.stringify(toProjectV2(doc, { inline: true, name }).project, null, 2)}\n`], { type: 'application/json' });
+  await fileSave(blob, { fileName: fileName(name), extensions: ['.json'], description: 'gen-art-canvas project' });
 }
 
-export async function openProjectFile(file: File): Promise<{ doc: DocumentState; name: string; problems: string[] }> {
+/** Asks for a .gac.json file and opens it. */
+export async function openSingleFile(): Promise<Opened & { fileName: string }> {
+  const file = await fileOpen({ extensions: ['.json'], mimeTypes: ['application/json'], description: 'gen-art-canvas project' });
+  return { ...(await openProjectFile(file)), fileName: file.name };
+}
+
+export async function openProjectFile(file: File): Promise<Opened> {
   let raw: unknown;
   try {
     raw = JSON.parse(await file.text());
   } catch {
     throw new ProjectError(`${file.name} is not a project file (it is not JSON).`);
   }
-  return fromProjectFile(raw, () => Promise.reject(new ProjectError('This single-file project is missing code for a layer.')));
+  return opened(await fromProject(raw, noCode('This single-file project is missing code for a layer.')));
 }
