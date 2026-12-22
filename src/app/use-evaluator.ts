@@ -5,8 +5,15 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { DocumentStore } from '@/features/document/store';
 import type { DocumentV2 } from '@/features/document/types';
 import type { Ask, EvaluatorClient } from '@/features/evaluator/client';
+
+/** The same idle wait as the client's final request (client.ts), kept here so the client loads lazily. */
+const FINAL_AFTER_MS = 150;
 import type { EvalResult, Rect } from '@/features/evaluator/protocol';
 import { pictureCache, runKey } from '@/features/canvas/picture-cache';
+import type { Camera } from '@/features/canvas/camera';
+import { display, visibleRect } from '@/features/canvas/display';
+import type { RunView } from '@/features/canvas/settled-layer';
+import type { LiveDraw } from '@/features/canvas/live-layer';
 import { exposeForTests } from '@/lib/dev-hook';
 import { evaluated } from '@/lib/perf';
 
@@ -26,7 +33,7 @@ export interface SettledRun {
   scale: number;
 }
 
-let settled: { frame: number; runs: SettledRun[]; result: EvalResult | null } = { frame: 0, runs: [], result: null };
+let settled: { frame: number; runs: SettledRun[]; views: RunView[]; live: LiveDraw[]; result: EvalResult | null } = { frame: 0, runs: [], views: [], live: [], result: null };
 const listeners = new Set<() => void>();
 export const settledRuns = {
   get: () => settled,
@@ -44,6 +51,18 @@ function take(result: EvalResult, doc: DocumentV2) {
     runs.push({ cacheKey, below: run.below, above: run.above, rect: run.rect, scale: run.scale });
   }
   pictureCache.pin(runs.map(r => r.cacheKey));
+  // Each run sits directly above the nearest drawn object below it that is not a Shape (a sketch layer).
+  const views: RunView[] = result.runs.map((run, i) => {
+    let after: string | null = null;
+    for (let k = result.order.indexOf(run.below) - 1; k >= 0; k--) {
+      const id = result.order[k]!;
+      if (doc.objects[id]?.kind !== 'shape') {
+        after = id;
+        break;
+      }
+    }
+    return { cacheKey: runs[i]!.cacheKey, after, rect: run.rect };
+  });
   let slowest: { name: string; ms: number } | null = null;
   for (const [id, t] of Object.entries(result.timings)) {
     const ms = t.geometry + t.style + t.raster;
@@ -51,21 +70,29 @@ function take(result: EvalResult, doc: DocumentV2) {
   }
   evaluated.slowest = slowest;
   evaluated.objects = Object.keys(result.timings).length;
-  settled = { frame: result.frame, runs, result };
+  const live: LiveDraw[] = result.live.map(l => ({ id: l.id, items: l.style, matrix: l.matrix, opacity: l.placement.opacity }));
+  settled = { frame: result.frame, runs, views, live, result };
   for (const fn of listeners) fn();
 }
 
 /**
- * The world rect the evaluator draws: the whole artboard, at the zoom that fits it in the window, until
- * 1.15 passes the camera's own view. Drawing a 4K artboard at 100% would put each run near 33 MB.
+ * What to ask for: the world rect on screen at the camera's zoom (1.15), or, before the canvas has a
+ * size, the whole artboard at the zoom that fits it in the window. The live ids come from the display.
  */
-function askFor(doc: DocumentV2, frame: number): Ask {
+function askFor(doc: DocumentV2, frame: number, camera?: Pick<Camera, 'get'>): Ask {
   const { width, height } = doc.artboard === 'auto' ? { width: 1080, height: 1080 } : doc.artboard;
+  const dpr = globalThis.devicePixelRatio || 1;
+  const { w, h } = display.viewport;
+  const base = { docVersion: 0, frame, live: [...display.live], previews: [] };
+  if (camera && w > 0 && h > 0) {
+    const t = camera.get();
+    return { ...base, view: { rect: visibleRect(t, w, h), zoom: t.k, dpr, density: 1 } };
+  }
   const zoom = Math.min(1, (globalThis.innerWidth || width) / width, (globalThis.innerHeight || height) / height);
-  return { docVersion: 0, frame, view: { rect: { x: 0, y: 0, w: width, h: height }, zoom, dpr: globalThis.devicePixelRatio || 1, density: 1 }, live: [], previews: [] };
+  return { ...base, view: { rect: { x: 0, y: 0, w: width, h: height }, zoom, dpr, density: 1 } };
 }
 
-export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe' | 'onPatches'>, clock: Clock): void {
+export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe' | 'onPatches'>, clock: Clock, camera?: Pick<Camera, 'get' | 'subscribe'>): void {
   const active = useSyncExternalStore(store.subscribe, () => hasShapes(store.getState().doc));
   useEffect(() => {
     if (!active) return;
@@ -77,7 +104,7 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
       client = m.createEvaluatorClient(store, r => take(r, store.getState().doc));
       ask();
     });
-    const ask = (draft = false) => client?.request(askFor(store.getState().doc, clock.getState().frame), { draft });
+    const ask = (draft = false) => client?.request(askFor(store.getState().doc, clock.getState().frame, camera), { draft });
     let frame = clock.getState().frame;
     const offClock = clock.subscribe(() => {
       const s = clock.getState();
@@ -87,16 +114,33 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
       ask(!s.playing);
     });
     const offDoc = store.onPatches(() => ask());
+    // Panning and zooming move the run sprites already shown (the GPU scales them); the worker is asked
+    // once the camera has rested 150 ms. Asking on every camera frame kept the worker re-drawing all of
+    // L's runs while the canvas fitted itself on open, and starved sketch layers booting beside it.
+    let cameraTimer = 0;
+    const offCameraSub = camera?.subscribe(() => {
+      clearTimeout(cameraTimer);
+      cameraTimer = window.setTimeout(() => ask(), FINAL_AFTER_MS);
+    });
+    const offCamera = () => {
+      clearTimeout(cameraTimer);
+      offCameraSub?.();
+    };
+    const offDisplay = display.subscribe(() => ask());
     ask();
-    exposeForTests('evaluator', { ask, settled: settledRuns.get, cache: pictureCache });
+    exposeForTests('evaluator', { ask, settled: settledRuns.get, cache: pictureCache, display });
     return () => {
       gone = true;
       offClock();
       offDoc();
+      offCamera();
+      offDisplay();
       client?.dispose();
       client = null;
       evaluated.slowest = null;
       evaluated.objects = 0;
+      settled = { frame: 0, runs: [], views: [], live: [], result: null };
+      for (const fn of listeners) fn();
     };
-  }, [active, store, clock]);
+  }, [active, store, clock, camera]);
 }

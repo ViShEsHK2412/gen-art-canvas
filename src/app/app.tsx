@@ -42,7 +42,7 @@ import { canUseFolders, openFolder, openSingleFile, pickFolder, readAutosave, sa
 import { fromProject } from '@/features/document/project-v2';
 import { fromLegacy } from '@/features/document/migrate';
 import type { StoreState } from '@/features/document/store';
-import { useEvaluator } from './use-evaluator';
+import { settledRuns, useEvaluator } from './use-evaluator';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { createCamera } from '@/features/canvas/camera';
 import { LIMITS, useLayout } from './use-layout';
@@ -148,7 +148,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   /** The hosts now, for reads during render or in handlers (the canvas subscribes to them itself). */
   const hostsNow = () => pool.getSnapshot().hosts;
   const transport = useSyncExternalStore(pool.transport.subscribe, pool.transport.getState);
-  useEvaluator(store.doc, pool.transport);
+  useEvaluator(store.doc, pool.transport, camera);
   useEffect(() => {
     // Reads apply a waiting scrub first, as saving does.
     exposeForTests('store', { ...store, getState: current, dispatch, undo, redo });
@@ -854,5 +854,7 @@ function ViewportHost({ pool, layers, ...rest }: Omit<ComponentProps<typeof Sket
   const refining = useRefining(pool);
   const hosts = useHosts(pool);
   const withFrames = useMemo(() => layers.map(l => ({ ...l, frames: hosts.get(l.id) ?? null })), [layers, hosts]);
-  return <SketchViewport {...rest} layers={withFrames} refining={refining} />;
+  const runs = useSyncExternalStore(settledRuns.subscribe, () => settledRuns.get().views);
+  const live = useSyncExternalStore(settledRuns.subscribe, () => settledRuns.get().live);
+  return <SketchViewport {...rest} layers={withFrames} runs={runs} liveObjects={live} refining={refining} />;
 }

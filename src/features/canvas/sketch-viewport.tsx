@@ -9,6 +9,10 @@ import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-type
 import { exposeForTests } from '@/lib/dev-hook';
 import { cached, contexts, evaluated, frameDeltas, frameWork, owned } from '@/lib/perf';
 import { pictureCache } from './picture-cache';
+import { display } from './display';
+import type { RunView, SettledLayer } from './settled-layer';
+import type { LiveDraw, LiveLayer } from './live-layer';
+import { cssColor } from './css-color';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState } from './camera';
 import { typing, useCanvasKeys } from './use-canvas-keys';
@@ -75,6 +79,10 @@ export interface SketchViewportProps {
   snapshotLayers?: () => SnapshotLayer[];
   /** "Restore settings" on a snapshot: put its seeds and values back (one undo step). */
   onRestoreSettings?: (layers: SnapshotLayer[]) => void;
+  /** The evaluator's settled vector runs, each slotted above the sketch layer it follows (1.15). */
+  runs?: readonly RunView[];
+  /** Objects a gesture holds, drawn from geometry by the live layer (1.15). */
+  liveObjects?: readonly LiveDraw[];
   /** State pages: take snapshots once the picture shows; split at a fraction or hold; one of another size. */
   compareDemo?: { take: number; split?: number; hold?: boolean; otherSize?: boolean };
   className?: string;
@@ -97,6 +105,9 @@ interface Slot {
 
 interface Scene {
   app: Application;
+  /** Vector run sprites, interleaved with the sketch sprites in document order. */
+  settled: SettledLayer;
+  liveLayer: LiveLayer;
   board: Container;
   slots: Map<string, Slot>;
   /** Redraws the artboard clip and outline for a new artboard size. */
@@ -124,6 +135,8 @@ type CompareMode = 'off' | 'hold' | 'split';
 
 /** Space around the artboard when it is fitted. */
 const PAD = 48;
+const NO_RUNS: readonly RunView[] = [];
+const NO_LIVE: readonly LiveDraw[] = [];
 /** Below this artboard width on screen (px), the label hides. */
 const LABEL_MIN = 40;
 /** Below this zoom, pictures are drawn from mipmaps, so fine detail averages instead of shimmering. */
@@ -139,15 +152,7 @@ const CHECK = 8;
 /** Tests can turn mipmaps off to measure what they fix. */
 const flags = { mipmaps: true };
 /** A token as a hex colour for Pixi: tokens are authored in OKLCH, so let the browser resolve them. */
-const cssVar = (name: string): string => {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  const c = new OffscreenCanvas(1, 1).getContext('2d');
-  if (!c || !raw) return '#000000';
-  c.fillStyle = raw;
-  c.fillRect(0, 0, 1, 1);
-  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
-  return `#${[r, g, b].map(v => v!.toString(16).padStart(2, '0')).join('')}`;
-};
+const cssVar = cssColor;
 
 /** 46%, 6.3%, 0.4%: whole numbers from 10% up, one decimal below, never a misleading 0%. */
 export function formatZoom(zoom: number): string {
@@ -196,7 +201,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -471,6 +476,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           useBackBuffer: true, // the advanced blend modes (overlay, difference, lighten, darken) read the back buffer
           preference: 'webgl',
         });
+        // Loaded with Pixi, not with the page: both only matter once the scene exists.
+        const [{ createSettledLayer }, { createLiveLayer }] = await Promise.all([import('./settled-layer'), import('./live-layer')]);
         if (disposed) {
           // Not `true`: that also frees the batches every Pixi app shares, breaking the one still running.
           app.destroy({ removeView: true });
@@ -524,7 +531,9 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         const ownPassDone = () => {
           if (board.isRenderGroup) board.disableRenderGroup();
         };
-        scene.current = { app, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
+        const settled = createSettledLayer(pixi!, key => pictureCache.get(key)?.bitmap);
+        const liveLayer = createLiveLayer(pixi!);
+        scene.current = { app, settled, liveLayer, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
           uploads++;
           if (mips) mipUploads++;
         }, quality, applyView, applyCompare, capture: () => {
@@ -607,8 +616,10 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           camera.set(saved ?? fitCamera({ x: 0, y: 0, width: art.current.width, height: art.current.height }, { width: size.w, height: size.h }, PAD));
         }
         relayout();
+        display.setViewport(size.w, size.h);
         ro = new ResizeObserver(() => {
           const w = el.clientWidth, h = el.clientHeight;
+          display.setViewport(w, h);
           const dpr = window.devicePixelRatio || 1;
           app.renderer.resize(Math.max(1, w), Math.max(1, h), dpr);
           const t = camera.get();
@@ -658,6 +669,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
           closeSprite(slot);
         }
         slots.clear();
+        scene.current?.settled.destroy();
+        scene.current?.liveLayer.destroy();
         snapSprite.texture = Texture.EMPTY;
         ring.setBeforeDrop(undefined);
         ring.clear();
@@ -772,6 +785,8 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
     if (!sc || !ready) return;
     const applyOrder = () => {
       sc.board.removeChildren();
+      sc.settled.sync(runs);
+      for (const sp of sc.settled.above(null)) sc.board.addChild(sp);
       for (const layer of layers) {
         const slot = sc.slots.get(layer.id);
         const sp = slot?.sprite;
@@ -786,6 +801,17 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
         sp.blendMode = layer.isMask ? 'normal' : layer.blend;
         sc.board.addChild(sp);
       }
+      // Runs go above the layer they follow, whether or not that layer has a picture yet.
+      const placed = new Set(sc.board.children);
+      for (const layer of layers) {
+        const after = sc.slots.get(layer.id)?.sprite;
+        const runsAbove = sc.settled.above(layer.id);
+        if (!runsAbove.length) continue;
+        let at = after && placed.has(after) ? sc.board.getChildIndex(after) + 1 : sc.board.children.length;
+        for (const sp of runsAbove) sc.board.addChildAt(sp, at++);
+      }
+      // Live objects draw above the settled art, inside the board's clip and blend pass.
+      sc.board.addChild(sc.liveLayer.container);
       // Masks: white shows, black hides (red × alpha); a sprite used as a mask is not drawn itself.
       for (const layer of layers) {
         const sp = sc.slots.get(layer.id)?.sprite;
@@ -860,7 +886,15 @@ function SketchViewportView({ layers, artboard, selectedId, onRestart, onNewLaye
       }
     }
     applyOrder();
-  }, [layers, ready]);
+  }, [layers, runs, ready]);
+
+  // The live layer: rebuilt when the live objects change (each pointer frame during a gesture).
+  useEffect(() => {
+    const sc = scene.current;
+    if (!sc || !ready) return;
+    sc.liveLayer.sync(liveObjects, camera.get().k);
+    sc.requestRender();
+  }, [liveObjects, ready, camera]);
 
   // Snapshots: Shift+F5 takes one, holding F5 shows it, the split shows it left of a line.
   const take = () => {

@@ -56,6 +56,8 @@ export interface LiveObject {
   geometry: PackedGeometry;
   style: CompiledItem[];
   placement: Placement;
+  /** The placement as a matrix [a, b, c, d, tx, ty], for the live layer. */
+  matrix: [number, number, number, number, number, number];
 }
 
 export interface EvalResult {
