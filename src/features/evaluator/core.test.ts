@@ -2,6 +2,7 @@ import { produceWithPatches, type Draft } from 'immer';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { migrateV1 } from '@/features/document/migrate';
+import { fromProject } from '@/features/document/project-v2';
 import { canReference, levels } from '@/features/document/order';
 import type { DocumentV2, ShapeObject, StrokeItem } from '@/features/document/types';
 import { circle, rect } from '../../../tests/fixtures/shapes/awkward';
@@ -211,7 +212,7 @@ describe('order check', () => {
     name.startsWith('folder-')
       ? migrateV1(JSON.parse(readFileSync(`${DIR}/${name}/project.json`, 'utf8')), async p => readFileSync(`${DIR}/${name}/${p}`, 'utf8'))
       : migrateV1(JSON.parse(readFileSync(`${DIR}/${name}.json`, 'utf8')), () => Promise.reject(new Error('inline')));
-  const reference = (n: string) => migrateV1(JSON.parse(readFileSync(`tests/fixtures/reference-docs/${n}.json`, 'utf8')), () => Promise.reject(new Error('inline')));
+  const reference = (n: string) => fromProject(JSON.parse(readFileSync(`tests/fixtures/reference-docs/${n}.json`, 'utf8')), () => Promise.reject(new Error('inline')));
   const refs = (id: string, to: string, x: number) => shapeObject(id, [circle(x, 300, 40)], [stroke(keyed(1, 4))], { modifiers: [{ id: 'm', kind: 'boolean', on: true, params: {}, inputs: { with: { ref: to } } }] });
   const shapes = shapeDoc([refs('a', 'b', 100), refs('b', 'c', 200), shapeObject('c', [circle(300, 300, 40)]), shapeObject('d', [rect(10, 10, 50, 50)], [stroke(3, { dash: { array: [4, 2], offset: fixed(0), alignToCorners: false } })])]);
 

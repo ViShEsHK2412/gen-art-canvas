@@ -42,6 +42,7 @@ import { canUseFolders, openFolder, openSingleFile, pickFolder, readAutosave, sa
 import { fromProject } from '@/features/document/project-v2';
 import { fromLegacy } from '@/features/document/migrate';
 import type { StoreState } from '@/features/document/store';
+import { useEvaluator } from './use-evaluator';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { createCamera } from '@/features/canvas/camera';
 import { LIMITS, useLayout } from './use-layout';
@@ -147,6 +148,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   /** The hosts now, for reads during render or in handlers (the canvas subscribes to them itself). */
   const hostsNow = () => pool.getSnapshot().hosts;
   const transport = useSyncExternalStore(pool.transport.subscribe, pool.transport.getState);
+  useEvaluator(store.doc, pool.transport);
   useEffect(() => {
     // Reads apply a waiting scrub first, as saving does.
     exposeForTests('store', { ...store, getState: current, dispatch, undo, redo });
@@ -476,6 +478,17 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   })();
 
   // For the HUD: read when it refreshes (4 Hz), never on render. Hosts keep their draw times live.
+  // Dev builds only, loaded on use: production never ships it (DECISION 1.G).
+  const addTestShape = useStableCallback(async () => {
+    const { testShape } = await import('@/features/document/test-shape');
+    store.doc.apply(d => {
+      const n = Object.values(d.doc.objects).filter(o => o.kind === 'shape').length;
+      const shape = testShape(d.doc, n);
+      d.doc.objects[shape.id] = shape;
+      d.doc.root.push(shape.id);
+    }, { label: 'Add test shape' });
+  });
+
   const hudStats = useStableCallback(() => {
     const t = pool.transport.getState();
     let slowest: { name: string; ms: number } | null = null;
@@ -536,6 +549,11 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         <Button variant="ghost" size="sm" icon="plus" onClick={() => openAdd()}>
           Add layer
         </Button>
+        {import.meta.env.DEV && (
+          <Button variant="ghost" size="sm" icon="plus" onClick={addTestShape} title="Dev build only: a star Shape object for the evaluator (DECISION 1.G)">
+            Add test shape
+          </Button>
+        )}
         <ToolbarSeparator />
         <IconButton variant="ghost" icon="skip-back" label="Back to the start" onClick={() => pool.transport.seek(0)} disabled={doc.layers.length === 0} />
         <IconButton variant="ghost" icon={transport.playing ? 'pause' : 'play'} look="fill" label={transport.playing ? 'Pause (Space)' : 'Play (Space)'} onClick={toggle} disabled={!anyReady && !transport.playing} />

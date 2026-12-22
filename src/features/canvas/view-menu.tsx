@@ -1,6 +1,7 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Menu } from '@/design-system/components/menu';
 import { snapshotLabel, type Snapshot } from './snapshots';
+import { CACHE_SIZES, MB, pictureCache, setCacheCap } from './picture-cache';
 
 export type Ground = 'dark' | 'grey' | 'light';
 export type Outside = 'clip' | 'dim';
@@ -59,6 +60,7 @@ export interface CompareMenu {
 
 export function ViewMenu({ options, onChange, commands, compare, trigger }: { options: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void; commands: { readonly current: ViewCommands }; compare?: CompareMenu; trigger: ReactElement<Record<string, unknown>> }) {
   const active = compare?.snapshots.find(s => s.id === compare.activeId) ?? null;
+  const [cap, setCap] = useState(pictureCache.cap);
   return (
     <Menu>
       <Menu.Trigger render={trigger} />
@@ -89,6 +91,20 @@ export function ViewMenu({ options, onChange, commands, compare, trigger }: { op
             <Menu.RadioItem value="dim" label="Dim" />
           </Menu.RadioGroup>
         </Menu.Group>
+        <Menu.Separator />
+        <Menu.Submenu label="Picture cache" hint="Memory for finished vector pictures on this computer">
+          <Menu.RadioGroup
+            value={String(cap)}
+            onValueChange={v => {
+              setCacheCap(Number(v));
+              setCap(pictureCache.cap);
+            }}
+          >
+            {CACHE_SIZES.map(b => (
+              <Menu.RadioItem key={b} value={String(b)} label={b >= 1024 * MB ? '1 GB' : `${b / MB} MB`} />
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Submenu>
         {compare && (
           <>
             <Menu.Separator />

@@ -215,6 +215,12 @@
       "licenseFile": "FastNoiseLite.js"
     },
     {
+      "package": "comlink",
+      "name": "Comlink",
+      "url": "https://github.com/GoogleChromeLabs/comlink",
+      "shipped": "bundle"
+    },
+    {
       "package": "simplex-noise",
       "name": "simplex-noise",
       "url": "https://github.com/jwagner/simplex-noise.js",

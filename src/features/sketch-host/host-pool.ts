@@ -5,6 +5,7 @@ import type { Track } from '@/lib/animation';
 import type { DocumentState, Layer } from '@/lib/document';
 import type { HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
+import { BootQueue } from './boot-queue';
 import type { LogLine, NodeInfo, NodeReport } from './protocol';
 
 /** What a node layer's last runs reported, for the node editor. */
@@ -84,6 +85,8 @@ export class HostPool {
   private unlight = new Map<string, ReturnType<typeof setTimeout>>();
   private nodeListeners = new Set<() => void>();
   readonly transport = new Transport(1000 / FPS);
+  /** New hosts start at most four at a time, top layer first (1.14). */
+  private readonly boot = new BootQueue<SketchHost>();
 
   constructor() {
     // The startup probe found software drawing faster here: run every layer again in that mode,
@@ -93,7 +96,7 @@ export class HostPool {
       for (const e of this.entries.values()) {
         this.cancelExact(e);
         e.dirty = false;
-        e.host.start(frame);
+        this.restart(e, frame);
       }
       this.publish();
     });
@@ -106,7 +109,7 @@ export class HostPool {
         if (!e.dirty || (!playing && frame === e.exactAt)) continue;
         this.cancelExact(e);
         e.dirty = false;
-        e.host.start(frame);
+        this.restart(e, frame);
         this.publish();
       }
     });
@@ -132,7 +135,7 @@ export class HostPool {
     }
     const playing = this.transport.getState().playing;
     const frame = this.transport.getState().frame;
-    for (const layer of layers) {
+    for (const [index, layer] of layers.entries()) {
       // A layer whose code never parsed has nothing to run yet.
       if (!layer.runnable) {
         const stale = this.entries.get(layer.id);
@@ -163,7 +166,7 @@ export class HostPool {
             // Not running (booting, failed) or not on the frame yet: run again with the new values.
             this.cancelExact(existing);
             existing.dirty = false;
-            existing.host.start(frame);
+            this.restart(existing, frame);
           }
         }
         continue;
@@ -183,7 +186,8 @@ export class HostPool {
       };
       this.adopt(entry, this.createHost(entry));
       this.entries.set(layer.id, entry);
-      entry.host.start();
+      // Layers are bottom to top: the top one boots first.
+      this.boot.add(entry.host, 0, layers.length - index);
       changed = true;
     }
     if (changed) this.publish();
@@ -287,7 +291,14 @@ export class HostPool {
     this.publish();
   }
 
+  /** Start a host again at `frame`; one still waiting for its boot turn keeps its place. */
+  private restart(e: Entry, frame: number) {
+    if (this.boot.queued(e.host)) this.boot.add(e.host, frame);
+    else e.host.start(frame);
+  }
+
   private drop(id: string, e: Entry) {
+    this.boot.remove(e.host);
     this.cancelExact(e);
     e.off();
     this.transport.remove(e.host);
