@@ -1,6 +1,7 @@
 // The live layer (1.15): objects a gesture holds, drawn by Pixi from their packed geometry so a drag
 // never waits for the worker. The worker leaves them out of the settled runs (no double draw). The
-// curve smoothness follows the zoom; the layer is rebuilt on each pointer frame within 4 ms.
+// curve smoothness follows the zoom. Each pointer frame sets the objects' matrices; a drawing is rebuilt
+// only when the worker sends a new one (or the zoom changes its smoothness), within 4 ms.
 import type { Container as PixiContainer, Graphics as PixiGraphics, GraphicsContextSystem as PixiGCS, Matrix as PixiMatrix } from 'pixi.js';
 import { unpack } from '@/features/geometry/pack';
 import type { CompiledItem } from '@/features/style/compile';
@@ -52,23 +53,37 @@ export interface LiveLayer {
 
 export function createLiveLayer(pixi: PixiParts): LiveLayer {
   const container = new pixi.Container({ label: 'live layer' });
+  /** Each live object's Graphics, kept while its drawing is the same: a move only sets its matrix. */
+  let drawn = new Map<string, { g: PixiGraphics; items: readonly CompiledItem[]; smooth: number }>();
   return {
     container,
     sync(objects, zoom) {
       const t0 = performance.now();
-      for (const c of container.removeChildren()) c.destroy();
-      // A renderer-wide setting in Pixi 8; only the live layer draws curves through Graphics.
-      pixi.GraphicsContextSystem.defaultOptions.bezierSmoothness = smoothnessAt(zoom);
+      const smooth = smoothnessAt(zoom);
+      const next = new Map<string, { g: PixiGraphics; items: readonly CompiledItem[]; smooth: number }>();
+      container.removeChildren();
       for (const o of objects) {
-        const g = new pixi.Graphics({ label: `live ${o.id}`, roundPixels: false });
-        drawLive(g, o.items);
-        g.setFromMatrix(new pixi.Matrix(...o.matrix));
-        g.alpha = o.opacity;
-        container.addChild(g);
+        let d = drawn.get(o.id);
+        drawn.delete(o.id);
+        if (!d || d.items !== o.items || d.smooth !== smooth) {
+          d?.g.destroy();
+          // A renderer-wide setting in Pixi 8; only the live layer draws curves through Graphics.
+          pixi.GraphicsContextSystem.defaultOptions.bezierSmoothness = smooth;
+          const g = new pixi.Graphics({ label: `live ${o.id}`, roundPixels: false });
+          drawLive(g, o.items);
+          d = { g, items: o.items, smooth };
+        }
+        d.g.setFromMatrix(new pixi.Matrix(...o.matrix));
+        d.g.alpha = o.opacity;
+        container.addChild(d.g);
+        next.set(o.id, d);
       }
+      for (const d of drawn.values()) d.g.destroy();
+      drawn = next;
       return performance.now() - t0;
     },
     destroy() {
+      drawn.clear();
       container.destroy({ children: true });
     },
   };

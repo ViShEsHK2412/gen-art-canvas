@@ -1,5 +1,5 @@
 import type { Application, Container, Sprite, Texture } from 'pixi.js';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { PortalContainerContext } from '@/design-system/components/portal-container';
@@ -12,6 +12,8 @@ import { pictureCache } from './picture-cache';
 import { display } from './display';
 import type { RunView, SettledLayer } from './settled-layer';
 import type { LiveDraw, LiveLayer } from './live-layer';
+import type { Overlay, OverlayColors } from './overlay';
+import type { Drag, Grip, HandleLayout } from './handles';
 import { cssColor } from './css-color';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState } from './camera';
@@ -81,8 +83,12 @@ export interface SketchViewportProps {
   onRestoreSettings?: (layers: SnapshotLayer[]) => void;
   /** The evaluator's settled vector runs, each slotted above the sketch layer it follows (1.15). */
   runs?: readonly RunView[];
-  /** Objects a gesture holds, drawn from geometry by the live layer (1.15). */
-  liveObjects?: readonly LiveDraw[];
+  /**
+   * Objects a gesture holds, drawn from geometry by the live layer (1.15). A source the canvas reads
+   * itself, not a prop value: they change every pointer frame, and a React render of the canvas each
+   * frame cost a drag on L about 5 ms.
+   */
+  live?: LiveSource;
   /** State pages: take snapshots once the picture shows; split at a fraction or hold; one of another size. */
   compareDemo?: { take: number; split?: number; hold?: boolean; otherSize?: boolean };
   className?: string;
@@ -103,11 +109,22 @@ interface Slot {
   transform: LayerTransform;
 }
 
+/** The selected layer, as the handles see it. */
+interface HandleTarget {
+  id: string;
+  size: { w: number; h: number };
+  transform: LayerTransform;
+  locked: boolean;
+}
+
 interface Scene {
   app: Application;
   /** Vector run sprites, interleaved with the sketch sprites in document order. */
   settled: SettledLayer;
   liveLayer: LiveLayer;
+  /** The transform handles, in screen space above everything (1.15), and their maths. */
+  overlay: Overlay;
+  handles: typeof import('./handles');
   board: Container;
   slots: Map<string, Slot>;
   /** Redraws the artboard clip and outline for a new artboard size. */
@@ -136,7 +153,11 @@ type CompareMode = 'off' | 'hold' | 'split';
 /** Space around the artboard when it is fitted. */
 const PAD = 48;
 const NO_RUNS: readonly RunView[] = [];
-const NO_LIVE: readonly LiveDraw[] = [];
+export interface LiveSource {
+  get(): readonly LiveDraw[];
+  subscribe(fn: () => void): () => void;
+}
+const NO_LIVE: LiveSource = { get: () => [], subscribe: () => () => {} };
 /** Below this artboard width on screen (px), the label hides. */
 const LABEL_MIN = 40;
 /** Below this zoom, pictures are drawn from mipmaps, so fine detail averages instead of shimmering. */
@@ -201,11 +222,17 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
-  const handlesRef = useRef<HTMLDivElement>(null);
+  /** The handles' keyboard focus and accessible name, laid over the selected box (the overlay draws them). */
+  const focusRef = useRef<HTMLDivElement>(null);
+  /** The layer the handles are on, and where they were last laid out (screen px; the anchor in artboard px). */
+  const target = useRef<HandleTarget | null>(null);
+  const placed = useRef<{ layout: HandleLayout; anchorArt: [number, number] } | null>(null);
+  const ink = useRef<OverlayColors | null>(null);
+  const syncHandles = useRef(() => {});
   const scene = useRef<Scene | null>(null);
   const own = useMemo(() => (given ? null : createCamera()), [given]);
   const camera = given ?? own!;
@@ -249,6 +276,118 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
     },
   });
   useCameraInput(hostRef, camera, gesture);
+
+  // ---- The transform handles (1.15): drawn by the Pixi overlay in screen space ----------------------
+  const onTransformRef = useRef(onTransform);
+  const sel = layers.find(l => l.id === selectedId);
+  const selSize = sel ? sizes[sel.id] : undefined;
+  const handlesOn = ready && !!onTransform && !presenting && !!sel && !!selSize && (sel.visible || !!sel.isMask);
+  const handleKey = handlesOn ? `${sel.id}|${selSize.w}x${selSize.h}|${JSON.stringify(sel.transform ?? IDENTITY)}|${selectedLocked}|${artboard.width}x${artboard.height}|${view.ground}` : '';
+  useLayoutEffect(() => {
+    onTransformRef.current = onTransform;
+    // Lays the handles out for the camera now and draws them; the camera calls this on every move.
+    syncHandles.current = () => {
+      const sc = scene.current;
+      if (!sc) return;
+      const tg = target.current;
+      let p: typeof placed.current = null;
+      if (tg) {
+        const t = camera.get();
+        const { w, h } = tg.size;
+        const m = placement(w, h, art.current.width, art.current.height, tg.transform);
+        const screen = (x: number, y: number): [number, number] => {
+          const [ax, ay] = applyMatrix(m, x, y);
+          return [ax * t.k + t.x, ay * t.k + t.y];
+        };
+        const anchorArt = applyMatrix(m, tg.transform.anchorX * w, tg.transform.anchorY * h) as [number, number];
+        const corners = [screen(0, 0), screen(w, 0), screen(w, h), screen(0, h)];
+        p = { layout: sc.handles.layout(corners, [anchorArt[0] * t.k + t.x, anchorArt[1] * t.k + t.y], sc.app.renderer.resolution, tg.locked), anchorArt };
+      }
+      placed.current = p;
+      const frame = hostRef.current?.closest('.canvas-frame') ?? undefined;
+      ink.current ??= { ink: cssColor('--_ink', frame), fill: cssColor('--_ink-fill', frame) };
+      sc.overlay.show(p?.layout ?? null, ink.current);
+      const f = focusRef.current;
+      if (f && p) {
+        const xs = p.layout.box.map(q => q[0]), ys = p.layout.box.map(q => q[1]);
+        const x0 = Math.min(...xs), y0 = Math.min(...ys);
+        f.style.transform = `translate(${x0}px, ${y0}px)`;
+        f.style.width = `${Math.max(...xs) - x0}px`;
+        f.style.height = `${Math.max(...ys) - y0}px`;
+      }
+    };
+  });
+  useLayoutEffect(() => {
+    target.current = handlesOn ? { id: sel.id, size: selSize, transform: sel.transform ?? IDENTITY, locked: selectedLocked } : null;
+    // The ground (dark or light) changes the handles' ink.
+    ink.current = null;
+    syncHandles.current();
+    scene.current?.requestRender();
+    // handleKey stands for everything the handles show.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handleKey]);
+  // Pointer: a press the handles grab never reaches the camera or the canvas below. Capture phase, on the
+  // canvas only: buttons and banners over the canvas keep their own clicks.
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || !ready) return;
+    let drag: Drag | null = null;
+    const local = (e: PointerEvent): [number, number] => {
+      const r = el.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+    const grip = (g: Grip | null) => {
+      if (g) el.dataset.grip = g;
+      else delete el.dataset.grip;
+    };
+    const onCanvas = (e: PointerEvent) => e.target === scene.current?.app.canvas;
+    const down = (e: PointerEvent) => {
+      const sc = scene.current, p = placed.current, tg = target.current;
+      if (!sc || !p || !tg || e.button !== 0 || gesture.current.space || !onCanvas(e)) return;
+      const [x, y] = local(e);
+      const g = sc.handles.hitTest(p.layout, x, y);
+      if (!g) return;
+      e.stopPropagation();
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      focusRef.current?.focus({ preventScroll: true });
+      drag = sc.handles.startDrag(g, toWorld(camera.get(), x, y), p.anchorArt, tg.transform);
+    };
+    const move = (e: PointerEvent) => {
+      const sc = scene.current;
+      if (!sc) return;
+      const [x, y] = local(e);
+      if (drag) {
+        const tg = target.current;
+        if (tg) onTransformRef.current?.(tg.id, sc.handles.dragTo(drag, toWorld(camera.get(), x, y), e.shiftKey));
+        return;
+      }
+      const p = placed.current;
+      grip(p && onCanvas(e) ? sc.handles.hitTest(p.layout, x, y) : null);
+    };
+    const up = () => {
+      drag = null;
+    };
+    el.addEventListener('pointerdown', down, true);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    return () => {
+      grip(null);
+      el.removeEventListener('pointerdown', down, true);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+  }, [ready, camera, gesture]);
+  const nudgeKey = (e: React.KeyboardEvent) => {
+    const sc = scene.current, tg = target.current;
+    if (!sc || !tg || tg.locked) return;
+    const patch = sc.handles.nudge(e.key, e.shiftKey, tg.transform);
+    if (!patch) return;
+    e.preventDefault();
+    onTransform?.(tg.id, patch);
+  };
 
   // The Pixi scene, created once per mount. Renders on demand: a new frame, a resize, a layer change.
   // Pixi is not part of the first download (0.26): the shell and panels draw first, the booting
@@ -419,11 +558,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
           label.style.setProperty('--w', `${Math.max(0, w / 2 - 16)}px`);
           label.toggleAttribute('data-tiny', w < LABEL_MIN);
         }
-        const h = handlesRef.current;
-        if (h) {
-          h.style.setProperty('--_cam', `translate(${t.x}px, ${t.y}px) scale(${t.k})`);
-          h.style.setProperty('--_inv-k', String(1 / t.k));
-        }
+        // The handles are drawn in screen space: laid out again for the new camera, in the same frame.
+        syncHandles.current();
         if (zoomRef.current) zoomRef.current.textContent = formatZoom(t.k);
         // Camera changes arrive once per display frame already: draw now, in the same frame.
         sc?.paint();
@@ -477,7 +613,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
           preference: 'webgl',
         });
         // Loaded with Pixi, not with the page: both only matter once the scene exists.
-        const [{ createSettledLayer }, { createLiveLayer }] = await Promise.all([import('./settled-layer'), import('./live-layer')]);
+        const [{ createSettledLayer }, { createLiveLayer }, { createOverlay }, handles] = await Promise.all([import('./settled-layer'), import('./live-layer'), import('./overlay'), import('./handles')]);
         if (disposed) {
           // Not `true`: that also frees the batches every Pixi app shares, breaking the one still running.
           app.destroy({ removeView: true });
@@ -533,7 +669,10 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
         };
         const settled = createSettledLayer(pixi!, key => pictureCache.get(key)?.bitmap);
         const liveLayer = createLiveLayer(pixi!);
-        scene.current = { app, settled, liveLayer, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
+        // Last on the stage: above the artboard, its outline and the compare wipe.
+        const overlay = createOverlay(pixi!);
+        app.stage.addChild(overlay.container);
+        scene.current = { app, settled, liveLayer, overlay, handles, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
           uploads++;
           if (mips) mipUploads++;
         }, quality, applyView, applyCompare, capture: () => {
@@ -570,12 +709,18 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
           }
         } };
         // Tests read the artboard as shown (the part inside the viewport), drawn now and copied at once.
+        // Test reads of the picture leave the handles out: they read the art, as the SVG handles did.
+        const artOnly = (render: () => void) => {
+          overlay.container.visible = false;
+          render();
+          overlay.container.visible = true;
+        };
         exposeForTests('readComposite', () => {
           const t = camera.get();
           const { width: AW, height: AH } = art.current;
           // Apply the camera now: its own update waits for the next display frame.
           applyCamera(t);
-          app.render();
+          artOnly(() => app.render());
           const r = app.renderer.resolution;
           const x0 = Math.max(0, t.x), y0 = Math.max(0, t.y);
           const x1 = Math.min(size.w, t.x + AW * t.k), y1 = Math.min(size.h, t.y + AH * t.k);
@@ -598,10 +743,12 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
           /** Dropped snapshots whose texture the GPU still holds: must stay 0. */
           leakedGpu: () => ((app.renderer.texture as unknown as { managedTextures?: (object | null)[] }).managedTextures ?? []).filter(t => t && dropped.has(t)).length,
         });
+        // Tests read the handles as last laid out (screen CSS px).
+        exposeForTests('handles', () => placed.current?.layout ?? null);
         // Tests read one pixel of the canvas as shown (screen px from its top-left), outside the artboard too.
         exposeForTests('readScreenPixel', (sx: number, sy: number) => {
           applyCamera(camera.get());
-          app.render();
+          artOnly(() => app.render());
           const r = app.renderer.resolution;
           const c = document.createElement('canvas');
           c.width = c.height = 1;
@@ -888,13 +1035,21 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
     applyOrder();
   }, [layers, runs, ready]);
 
-  // The live layer: rebuilt when the live objects change (each pointer frame during a gesture).
+  // The live layer follows its source directly (each pointer frame during a gesture), with no React render.
   useEffect(() => {
-    const sc = scene.current;
-    if (!sc || !ready) return;
-    sc.liveLayer.sync(liveObjects, camera.get().k);
-    sc.requestRender();
-  }, [liveObjects, ready, camera]);
+    if (!ready) return;
+    let shown: readonly LiveDraw[] | null = null;
+    const sync = () => {
+      const sc = scene.current;
+      const next = live.get();
+      if (!sc || next === shown) return;
+      shown = next;
+      sc.liveLayer.sync(next, camera.get().k);
+      sc.requestRender();
+    };
+    sync();
+    return live.subscribe(sync);
+  }, [live, ready, camera]);
 
   // Snapshots: Shift+F5 takes one, holding F5 shows it, the split shows it left of a line.
   const take = () => {
@@ -1059,19 +1214,18 @@ function SketchViewportView({ layers, runs = NO_RUNS, liveObjects = NO_LIVE, art
 
         {view.hud && !presenting && <Hud read={readHud} />}
 
-        {/* Follows the camera through a CSS transform the camera sets directly (--_cam, --_inv-k). */}
-        <div ref={handlesRef} className="camera-layer">
-          {ready && onTransform && !presenting && (() => {
-            const sel = layers.find(l => l.id === selectedId);
-            const size = sel && sizes[sel.id];
-            if (!sel || !size || !(sel.visible || sel.isMask)) return null;
-            const toArt = (cx: number, cy: number) => {
-              const r = hostRef.current!.getBoundingClientRect();
-              return toWorld(camera.get(), cx - r.left, cy - r.top);
-            };
-            return <TransformHandles key={sel.id} name={sel.name} size={size} artboard={artboard} toArt={toArt} transform={sel.transform ?? IDENTITY} locked={selectedLocked} onChange={patch => onTransform(sel.id, patch)} />;
-          })()}
-        </div>
+        {/* The handles' keyboard focus and name; the overlay draws them. Laid over the box, it takes no pointer. */}
+        {handlesOn && (
+          <div
+            ref={focusRef}
+            className="transform-focus"
+            data-locked={selectedLocked || undefined}
+            tabIndex={0}
+            role="application"
+            aria-label={`${sel.name} on the artboard: X ${Math.round(sel.transform?.x ?? 0)}, Y ${Math.round(sel.transform?.y ?? 0)}, scale ${Math.round((sel.transform?.scale ?? 1) * 100)}%, rotation ${Math.round(sel.transform?.rotation ?? 0)}°.${selectedLocked ? ' Locked.' : ' Arrow keys move it; Shift moves 10.'}`}
+            onKeyDown={nudgeKey}
+          />
+        )}
 
         {compareMode === 'split' && <SplitWipe host={hostRef} at={splitAt ?? 0.5} onChange={setSplitAt} />}
 
@@ -1205,114 +1359,6 @@ function SplitWipe({ host, at, onChange }: { host: { readonly current: HTMLEleme
       onPointerUp={() => (dragging.current = false)}
       onPointerCancel={() => (dragging.current = false)}
     />
-  );
-}
-
-type Drag =
-  | { kind: 'move'; x0: number; y0: number; t0: LayerTransform }
-  | { kind: 'scale'; ax: number; ay: number; d0: number; t0: LayerTransform }
-  | { kind: 'rotate'; ax: number; ay: number; a0: number; t0: LayerTransform };
-
-/**
- * The selected layer's box on the artboard: drag inside to move, a corner to scale around the anchor,
- * the round handle to rotate (Shift: 15° steps). Arrows nudge by 1 (Shift: 10) when focused.
- * Drawn in artboard units inside the camera layer; each mark is scaled by --_inv-k (1 / zoom), so the
- * handles stay the same size on screen at every zoom without re-rendering.
- */
-function TransformHandles({ name, size, artboard, toArt, transform, locked, onChange }: { name: string; size: { w: number; h: number }; artboard: { width: number; height: number }; toArt: (clientX: number, clientY: number) => [number, number]; transform: LayerTransform; locked: boolean; onChange: (patch: Partial<LayerTransform>) => void }) {
-  const drag = useRef<Drag | null>(null);
-  const m = placement(size.w, size.h, artboard.width, artboard.height, transform);
-  const at = (x: number, y: number) => applyMatrix(m, x, y);
-  const corners = [at(0, 0), at(size.w, 0), at(size.w, size.h), at(0, size.h)];
-  const anchor = at(transform.anchorX * size.w, transform.anchorY * size.h);
-  const topMid = at(size.w / 2, 0);
-  const bottomMid = at(size.w / 2, size.h);
-  // The rotate handle sits 24 screen px out from the top edge, along the layer's own "up".
-  const upDeg = (Math.atan2(topMid[1] - bottomMid[1], topMid[0] - bottomMid[0]) * 180) / Math.PI + 90;
-  const mark = (x: number, y: number, rot = 0) => ({ '--_tx': `${x}px`, '--_ty': `${y}px`, '--_rot': `${rot}deg` }) as CSSProperties;
-  const start = (kind: Drag['kind']) => (e: React.PointerEvent) => {
-    if (locked || e.button !== 0) return;
-    e.stopPropagation();
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    const [px, py] = toArt(e.clientX, e.clientY);
-    const t0 = transform;
-    drag.current =
-      kind === 'move'
-        ? { kind, x0: px, y0: py, t0 }
-        : kind === 'scale'
-          ? { kind, ax: anchor[0], ay: anchor[1], d0: Math.max(1e-6, Math.hypot(px - anchor[0], py - anchor[1])), t0 }
-          : { kind, ax: anchor[0], ay: anchor[1], a0: Math.atan2(py - anchor[1], px - anchor[0]), t0 };
-  };
-  const move = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d) return;
-    const [px, py] = toArt(e.clientX, e.clientY);
-    if (d.kind === 'move') {
-      let dx = px - d.x0, dy = py - d.y0;
-      if (e.shiftKey) {
-        // Along one axis.
-        if (Math.abs(dx) > Math.abs(dy)) dy = 0;
-        else dx = 0;
-      }
-      onChange({ x: Math.round(d.t0.x + dx), y: Math.round(d.t0.y + dy) });
-    } else if (d.kind === 'scale') {
-      const k = Math.hypot(px - d.ax, py - d.ay) / d.d0;
-      onChange({ scale: Math.round(Math.max(0.01, d.t0.scale * k) * 1000) / 1000 });
-    } else {
-      let deg = d.t0.rotation + ((Math.atan2(py - d.ay, px - d.ax) - d.a0) * 180) / Math.PI;
-      deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg * 10) / 10;
-      onChange({ rotation: deg });
-    }
-  };
-  const end = () => {
-    drag.current = null;
-  };
-  const key = (e: React.KeyboardEvent) => {
-    if (locked) return;
-    const step = e.shiftKey ? 10 : 1;
-    const dir: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-    const d = dir[e.key];
-    if (!d) return;
-    e.preventDefault();
-    onChange({ x: transform.x + d[0], y: transform.y + d[1] });
-  };
-  const pts = corners.map(p => p.join(',')).join(' ');
-  return (
-    <svg
-      className="transform-handles"
-      width={artboard.width}
-      height={artboard.height}
-      data-locked={locked || undefined}
-      tabIndex={0}
-      role="application"
-      aria-label={`${name} on the artboard: X ${Math.round(transform.x)}, Y ${Math.round(transform.y)}, scale ${Math.round(transform.scale * 100)}%, rotation ${Math.round(transform.rotation)}°.${locked ? ' Locked.' : ' Arrow keys move it; Shift moves 10.'}`}
-      onKeyDown={key}
-      onPointerMove={move}
-      onPointerUp={end}
-      onPointerCancel={end}
-    >
-      <polygon className="transform-handles__box" points={pts} onPointerDown={start('move')} />
-      {!locked && (
-        <>
-          <g className="transform-handles__mark" style={mark(topMid[0], topMid[1], upDeg)}>
-            <line className="transform-handles__stem" x1={0} y1={0} x2={0} y2={-24} />
-            <circle className="transform-handles__rotate" cx={0} cy={-24} r={4.5} onPointerDown={start('rotate')}>
-              <title>Rotate (Shift: 15° steps)</title>
-            </circle>
-          </g>
-          {corners.map(([x, y], i) => (
-            <g key={i} className="transform-handles__mark" style={mark(x, y)}>
-              <rect className="transform-handles__corner" x={-3.5} y={-3.5} width={7} height={7} onPointerDown={start('scale')}>
-                <title>Scale</title>
-              </rect>
-            </g>
-          ))}
-          <g className="transform-handles__mark" style={mark(anchor[0], anchor[1])}>
-            <path className="transform-handles__anchor" d="M-5 0h10M0 -5v10" />
-          </g>
-        </>
-      )}
-    </svg>
   );
 }
 

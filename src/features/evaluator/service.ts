@@ -7,7 +7,7 @@ import { pack } from '@/features/geometry/pack';
 import type { CompiledItem } from '@/features/style/compile';
 import { drawnObjects, type Box } from './demand';
 import { Evaluator, isSuperseded, type ObjectResult } from './core';
-import type { EvalRequest, EvalResult, EvaluatorApi, LiveObject, Placement, RunPicture } from './protocol';
+import { runId, type EvalRequest, type EvalResult, type EvaluatorApi, type LiveObject, type Placement, type RunPicture } from './protocol';
 import { drawRun, placementMatrix, runScale, runsOf, type RunMember } from './settled';
 
 interface PlacedValue {
@@ -84,6 +84,7 @@ export class EvaluatorService implements EvaluatorApi {
     const live = new Set(r.live);
     const scale = runScale(rect, r.view.zoom * r.view.dpr * r.view.density);
     const runs: RunPicture[] = [];
+    const have = new Set(r.have);
     for (const plan of runsOf(doc, order, live)) {
       const members: RunMember[] = [];
       const versions: string[] = [];
@@ -95,6 +96,13 @@ export class EvaluatorService implements EvaluatorApi {
         versions.push(`${res.placed!.version}`);
       }
       if (!members.length) continue;
+      const key = `${plan.key}:${versions.join('.')}`;
+      const below = plan.ids[0]!, above = plan.ids.at(-1)!;
+      // The client holds this picture already: nothing to draw or send.
+      if (have.has(runId(key, rect, scale))) {
+        runs.push({ key, below, above, rect, scale, bitmap: null });
+        continue;
+      }
       const t0 = performance.now();
       let bitmap: ImageBitmap;
       try {
@@ -105,7 +113,7 @@ export class EvaluatorService implements EvaluatorApi {
       }
       const ms = (performance.now() - t0) / plan.ids.length;
       for (const id of plan.ids) if (timings[id]) timings[id].raster = ms;
-      runs.push({ key: `${plan.key}:${versions.join('.')}`, below: plan.ids[0]!, above: plan.ids.at(-1)!, rect, scale, bitmap });
+      runs.push({ key, below, above, rect, scale, bitmap });
     }
 
     // Live objects: their geometry and compiled style, for the live layer to draw each pointer frame.
@@ -123,7 +131,7 @@ export class EvaluatorService implements EvaluatorApi {
 /** Everything in a result that can be transferred instead of copied. */
 export function transferablesOf(r: EvalResult): Transferable[] {
   const out: Transferable[] = [r.bounds.buffer as ArrayBuffer];
-  for (const run of r.runs) out.push(run.bitmap);
+  for (const run of r.runs) if (run.bitmap) out.push(run.bitmap);
   for (const l of r.live) out.push(l.geometry.cmd.buffer as ArrayBuffer, l.geometry.xy.buffer as ArrayBuffer, l.geometry.pathStart.buffer as ArrayBuffer, l.geometry.objectIndex.buffer as ArrayBuffer);
   return out;
 }

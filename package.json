@@ -23,6 +23,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test --project=e2e",
     "perf": "node scripts/perf.mjs",
+    "perf:gpu": "playwright test -c perf/gpu.config.ts",
     "check:bundle": "vite build && node scripts/check-bundle.mjs",
     "gate": "npm run check && npm run test:golden && npm run check:bundle && playwright test && npm run perf",
     "fixtures:update": "node scripts/make-project-fixtures.mjs",

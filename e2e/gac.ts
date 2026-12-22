@@ -23,6 +23,8 @@ export interface Gac {
   readComposite(): { png: string; zoom: number; width: number; height: number; artboard: { width: number; height: number }; whole: boolean } | null;
   viewFlags: { mipmaps: boolean };
   readScreenPixel(x: number, y: number): number[];
+  /** The transform handles as last laid out on screen (CSS px), or null when none show (1.15). */
+  handles(): { dpr: number; box: [number, number][]; corners: { x: number; y: number; size: number }[]; knob: { x: number; y: number; r: number }; anchor: [number, number]; locked: boolean } | null;
   hudCost: { percentile(p: number): number; clear(): void; length: number };
   hudRenders: { count: number };
   thumbnails: { renders: number; hits: number };

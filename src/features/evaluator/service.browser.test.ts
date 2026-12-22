@@ -4,7 +4,7 @@ import type { DocumentV2 } from '@/features/document/types';
 import { fill, fixed, shapeDoc, shapeObject, stroke } from '@/test/shape-docs';
 import { circle, star } from '../../../tests/fixtures/shapes/awkward';
 import { createEvaluatorClient, type Ask } from './client';
-import type { EvalResult } from './protocol';
+import { runId, type EvalResult } from './protocol';
 import { EvaluatorService } from './service';
 
 const doc: DocumentV2 = shapeDoc([
@@ -22,10 +22,10 @@ function pixels(bitmap: ImageBitmap): Uint8ClampedArray {
   return ctx.getImageData(0, 0, c.width, c.height).data;
 }
 
-async function inPage(live: string[] = []): Promise<EvalResult> {
+async function inPage(live: string[] = [], have: string[] = []): Promise<EvalResult> {
   const s = new EvaluatorService();
   await s.open(doc, { docVersion: 0 });
-  return s.evaluate({ ...ask(live), gen: 1, quality: 'final' });
+  return s.evaluate({ ...ask(live), have, gen: 1, quality: 'final' });
 }
 
 function inWorker(): Promise<EvalResult> {
@@ -43,8 +43,8 @@ describe('the evaluator worker', () => {
     const [page, worker] = await Promise.all([inPage(), inWorker()]);
     expect(worker.runs).toHaveLength(1);
     expect(page.runs).toHaveLength(1);
-    const a = pixels(page.runs[0]!.bitmap), b = pixels(worker.runs[0]!.bitmap);
-    const { width, height } = page.runs[0]!.bitmap;
+    const a = pixels(page.runs[0]!.bitmap!), b = pixels(worker.runs[0]!.bitmap!);
+    const { width, height } = page.runs[0]!.bitmap!;
     expect([width, height]).toEqual([500, 500]);
     let painted = 0;
     for (let i = 3; i < a.length; i += 4) if (a[i]! > 0) painted++;
@@ -66,5 +66,15 @@ describe('the evaluator worker', () => {
     expect(r.live.map(l => l.id)).toEqual(['b']);
     expect(r.live[0]!.geometry.xy.length).toBeGreaterThan(0);
     expect(r.live[0]!.placement.rotation).toBe(15);
+  });
+
+  it('does not draw again a run picture the client holds, and draws it when the rect differs', async () => {
+    const first = await inPage(['b']);
+    const run = first.runs[0]!;
+    const held = await inPage(['b'], [runId(run.key, run.rect, run.scale)]);
+    expect(held.runs.map(r => [r.key, r.bitmap])).toEqual([[run.key, null]]);
+    // Held over another rect: another picture, drawn.
+    const moved = await inPage(['b'], [runId(run.key, { ...run.rect, x: run.rect.x + 1 }, run.scale)]);
+    expect(moved.runs[0]!.bitmap).not.toBeNull();
   });
 });

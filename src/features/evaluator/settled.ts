@@ -6,6 +6,9 @@ import { unpack } from '@/features/geometry/pack';
 import { colorAt, type CompiledItem, type ResolvedPaint } from '@/features/style/compile';
 import { OPERATION } from '@/lib/compose';
 import type { Placement, Rect } from './protocol';
+import { placementMatrix } from './matrix';
+
+export { placementMatrix };
 
 /** A run's pixels are capped: a bigger one is drawn at a lower scale. */
 export const MAX_RUN_PIXELS = 16_000_000;
@@ -64,15 +67,6 @@ export function runsOf(doc: DocumentV2, drawn: readonly Id[], live: ReadonlySet<
 export function runScale(rect: Rect, scale: number, cap = MAX_RUN_PIXELS): number {
   const px = rect.w * rect.h * scale * scale;
   return px > cap ? scale * Math.sqrt(cap / px) : scale;
-}
-
-/** The object's matrix: scaled and turned about its anchor, then moved. */
-export function placementMatrix(p: Placement): [number, number, number, number, number, number] {
-  const r = (p.rotation * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
-  const kx = p.scale * p.scaleX, ky = p.scale * p.scaleY;
-  const [ax, ay] = p.anchor;
-  const a = c * kx, b = s * kx, cc = -s * ky, d = c * ky;
-  return [a, b, cc, d, ax + p.x - (a * ax + cc * ay), ay + p.y - (b * ax + d * ay)];
 }
 
 type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;

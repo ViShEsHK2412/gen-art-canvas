@@ -19,7 +19,7 @@ interface Timers {
 const realTimers: Timers = { set: (fn, ms) => window.setTimeout(fn, ms), clear: id => window.clearTimeout(id) };
 
 export function closeResult(r: EvalResult): void {
-  for (const run of r.runs) run.bitmap.close();
+  for (const run of r.runs) run.bitmap?.close();
 }
 
 export class Mailbox {

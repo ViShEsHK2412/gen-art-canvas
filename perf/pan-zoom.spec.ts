@@ -3,7 +3,8 @@ import { loadDoc, record, waitForHooks, waitForPictures } from './lib';
 
 // V1: panning and zooming stays smooth and never re-renders React. Four layers of the L document on
 // its 3840 × 2160 artboard, at DPR 2. A 5 s burst of Ctrl+wheel zooms and middle-button drags.
-test.use({ deviceScaleFactor: 2 });
+// The real-GPU run (perf/gpu.config.ts) sets PERF_DPR to 1.25, as README §3 asks.
+test.use({ deviceScaleFactor: Number(process.env.PERF_DPR ?? 2) });
 
 test('pan and zoom: frame time, main-thread work, long frames and React commits', async ({ page }) => {
   test.setTimeout(300_000);
