@@ -124,7 +124,7 @@ export interface Nodes {
   wouldCycle(graph: GraphDef, from: string, to: string): boolean;
   librariesOf(graph: { nodes: { type: string }[] }): string[];
   /** `noise`: 1 (default), geo.noise, for node layers made before FastNoiseLite; 2, FastNoiseLite. */
-  runner(o?: { noise?: 1 | 2 }): { run(graph: GraphDef | string, env: RunEnv): RunResult };
+  runner(o?: { noise?: 1 | 2; shuffle?: number | null }): { run(graph: GraphDef | string, env: RunEnv): RunResult };
   draw(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, result: RunResult, width: number, height: number): void;
   report(result: RunResult): void;
   /** A previewed node's thumbnail, as the editor shows it. */

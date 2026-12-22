@@ -478,7 +478,11 @@ export function createNodes(geo) {
    * A runner keeps each node's last result. run() evaluates what the Output node needs, recomputing
    * a node only when its values, an upstream result or (for time nodes) the frame changed.
    */
-  function runner({ noise = 1 } = {}) {
+  /**
+   * `noise`: see noise3 above. `shuffle`: a seed that permutes the order inputs are evaluated in (the
+   * evaluator's order check: results must not depend on it).
+   */
+  function runner({ noise = 1, shuffle = null } = {}) {
     let fnl3 = null;
     const noiseFn = () => {
       if (noise !== 2) return geo.noise;
@@ -491,6 +495,30 @@ export function createNodes(geo) {
     let source = null, graph = null, incoming = new Map(), sig = new Map(), timeful = new Set(), looped = new Set(), exposedBy = new Map();
     const cache = new Map(); // id -> { key, out, version }
     let ran = 0;
+    // Each node's version: bumped when the node changes. A node object seen before (a structured
+    // graph keeps unchanged nodes as the same objects) is not looked at again; a new object is
+    // compared by its contents once, so an edit that changes nothing keeps the version.
+    const known = new Map(); // id -> { node, text, version }
+    let versions = 0;
+    const versionOf = n => {
+      const was = known.get(n.id);
+      if (was && was.node === n) return was.version;
+      const text = `${n.type}|${n.bypass ? 'b|' : ''}${JSON.stringify(n.values ?? {})}${n.type === 'code' ? `|${n.runnable ?? ''}|${JSON.stringify(n.ports ?? null)}` : ''}`;
+      const version = was && was.text === text ? was.version : ++versions;
+      known.set(n.id, { node: n, text, version });
+      return version;
+    };
+    let pick = 0x2545f491 ^ (shuffle ?? 0);
+    const order = n => {
+      const idx = Array.from({ length: n }, (_, i) => i);
+      if (shuffle === null) return idx;
+      for (let i = n - 1; i > 0; i--) {
+        pick = (Math.imul(pick ^ (pick >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0;
+        const j = (pick >>> 0) % (i + 1);
+        [idx[i], idx[j]] = [idx[j], idx[i]];
+      }
+      return idx;
+    };
 
     function prepare(g) {
       graph = g;
@@ -498,7 +526,8 @@ export function createNodes(geo) {
       for (const e of g.edges) incoming.set(`${e.to}:${e.toPort}`, e);
       // Exposed inputs take their value from the layer's parameter of the same key.
       exposedBy = new Map((g.exposed ?? []).map(x => [`${x.node}:${x.input}`, x.key]));
-      sig = new Map(g.nodes.map(n => [n.id, `${n.type}|${n.bypass ? 'b|' : ''}${JSON.stringify(n.values ?? {})}${n.type === 'code' ? `|${n.runnable ?? ''}|${JSON.stringify(n.ports ?? null)}` : ''}`]));
+      sig = new Map(g.nodes.map(n => [n.id, `v${versionOf(n)}`]));
+      for (const id of known.keys()) if (!g.nodes.some(n => n.id === id)) known.delete(id);
       // A node depends on time if it or anything upstream does.
       timeful = new Set();
       const byId = new Map(g.nodes.map(n => [n.id, n]));
@@ -547,27 +576,31 @@ export function createNodes(geo) {
           return { out: {}, version: 0 };
         }
         visiting.add(id);
-        const values = {};
-        const parts = [sig.get(id)];
-        for (const input of def.inputs) {
+        const got = Array.from({ length: def.inputs.length });
+        for (const k of order(def.inputs.length)) {
+          const input = def.inputs[k];
           const e = incoming.get(`${id}:${input.key}`);
           if (e && byId.has(e.from)) {
             const up = evalNode(e.from);
             const v = up.out[e.fromPort];
-            values[input.key] = v === undefined ? input.value : v;
-            parts.push(`${e.from}@${up.version}`);
+            got[k] = [v === undefined ? input.value : v, `${e.from}@${up.version}`];
           } else {
             const param = exposedBy.get(`${id}:${input.key}`);
             const fromLayer = param !== undefined ? env.params?.[param] : undefined;
-            if (fromLayer !== undefined) {
-              values[input.key] = fromLayer;
-              parts.push(`${input.key}=${JSON.stringify(fromLayer)}`);
-            } else {
+            if (fromLayer !== undefined) got[k] = [fromLayer, `${input.key}=${JSON.stringify(fromLayer)}`];
+            else {
               const own = node.values?.[input.key];
-              values[input.key] = own === undefined ? input.value : own;
+              got[k] = [own === undefined ? input.value : own, null];
             }
           }
         }
+        // Values and the cache key in the inputs' own order, whatever order they were evaluated in.
+        const values = {};
+        const parts = [sig.get(id)];
+        def.inputs.forEach((input, k) => {
+          values[input.key] = got[k][0];
+          if (got[k][1] !== null) parts.push(got[k][1]);
+        });
         visiting.delete(id);
         if (timeful.has(id)) parts.push(`f${env.frame}`);
         const key = parts.join('/');
