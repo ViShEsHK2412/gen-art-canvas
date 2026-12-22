@@ -9,10 +9,10 @@ test('pan and zoom: frame time, main-thread work, long frames and React commits'
   test.setTimeout(300_000);
   await page.goto('/');
   await waitForHooks(page);
-  const doc = loadDoc('l') as { layers: { id: string; runtime: string }[]; tracks?: { layerId?: string }[] };
-  const keep = doc.layers.filter(l => l.runtime !== 'pixi').slice(0, 4);
-  const ids = new Set(keep.map(l => l.id));
-  await page.evaluate(d => window.__gac.openProject(d), { ...doc, layers: keep, tracks: (doc.tracks ?? []).filter(t => !t.layerId || ids.has(t.layerId)) });
+  // The first four canvas or p5 sketches of L, as in Phase 0 (L's Shapes are left out: this measures the camera).
+  const doc = loadDoc('l') as { root: string[]; objects: Record<string, { kind: string; runtime?: string }> };
+  const keep = doc.root.filter(id => doc.objects[id]!.kind === 'sketch' && doc.objects[id]!.runtime !== 'pixi').slice(0, 4);
+  await page.evaluate(d => window.__gac.openProject(d), { ...doc, root: keep, objects: Object.fromEntries(keep.map(id => [id, doc.objects[id]])) });
   await waitForPictures(page, 240_000);
   // Paused, so the only frames drawn are the camera's.
   await page.evaluate(() => window.__gac.transport.pause());

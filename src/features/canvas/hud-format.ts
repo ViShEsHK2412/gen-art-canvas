@@ -14,6 +14,8 @@ export interface HudInput {
   /** The layers' colour under the cursor (0–255, unpremultiplied), or null. */
   rgba: readonly number[] | null;
   contexts: number;
+  /** The evaluator's slowest object in its last answer, or null with no vector objects. */
+  evaluator?: { name: string; ms: number } | null;
   bitmapBytes: number;
   cacheBytes: number;
 }
@@ -48,6 +50,7 @@ export function hudLines(h: HudInput): HudLine[] {
     { label: 'Density', value: formatDensity(h.density) },
     { label: 'Cursor', value: formatCursor(h.cursor) },
     { label: 'RGBA', value: formatRgba(h.rgba) },
+    { label: 'Evaluator', value: h.evaluator ? `${formatMs(h.evaluator.ms)} · ${h.evaluator.name}` : '—' },
     { label: 'Contexts', value: String(h.contexts), warn: h.contexts > CONTEXT_WARN },
     { label: 'Bitmaps', value: formatMb(h.bitmapBytes) },
     { label: 'Cache', value: formatMb(h.cacheBytes) },
