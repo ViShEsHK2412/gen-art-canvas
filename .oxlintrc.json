@@ -2,7 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "extends": ["./node_modules/outtrue/configs/all.json"],
   "plugins": ["typescript", "react", "oxc", "import"],
-  "ignorePatterns": ["dist/**", "public/**", "design-system/**", "src/states/**", "src/design-system/icon-names.ts", "tests/fixtures/**"],
+  "ignorePatterns": ["dist/**", "public/**", "design-system/**", "src/states/**", "src/design-system/icon-names.ts", "tests/fixtures/**", "vendor/**"],
   "settings": {
     "design-system": { "primitives": "src/design-system/components" }
   },

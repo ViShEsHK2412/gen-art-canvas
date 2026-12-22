@@ -57,6 +57,8 @@
       "id": "clipper-legacy",
       "name": "Clipper 6 (legacy)",
       "package": "clipper-lib",
+      "version": "6.4.2",
+      "source": "vendor/clipper-lib@6.4.2",
       "file": "clipper.js",
       "license": "BSL-1.0",
       "licenseFile": "clipper.js",

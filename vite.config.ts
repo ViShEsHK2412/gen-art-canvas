@@ -13,8 +13,8 @@ const p5V1Version = versionOf('p5-v1');
 const pixiVersion = versionOf('pixi.js');
 const q5Version = versionOf('q5');
 // Add-on library versions, so their vendored URLs (/vendor/<package>@<version>/) are known at build time.
-const libraries = (JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')) as { libraries: { package: string }[] }).libraries;
-const libraryVersions = Object.fromEntries(libraries.map(l => [l.package, versionOf(l.package)]));
+const libraries = (JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')) as { libraries: { package: string; version?: string }[] }).libraries;
+const libraryVersions = Object.fromEntries(libraries.map(l => [l.package, l.version ?? versionOf(l.package)]));
 
 /**
  * Preloads the upright Inter (the UI font) from index.html, so text never waits on CSS to ask for

@@ -19,11 +19,12 @@ const GUESTS = [
   // Add-on libraries a layer can switch on (src/lib/libraries.json), each with its licence beside it.
   // A library with `build` ships only as an ES module; sketch workers load classic scripts, so its
   // entry is built into one (an IIFE that sets the global) instead of copied. Only its licence is copied.
-  ...JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')).libraries.map(l => ({ dir: l.package, name: l.package, files: l.build ? [l.licenseFile] : [l.file, l.licenseFile], rename: l.as ? { [l.file]: l.as } : {}, build: l.build && { ...l.build, file: l.file } })),
+  ...JSON.parse(readFileSync('src/lib/libraries.json', 'utf8')).libraries.map(l => ({ dir: l.package, name: l.package, source: l.source, version: l.version, files: l.build ? [l.licenseFile] : [l.file, l.licenseFile], rename: l.as ? { [l.file]: l.as } : {}, build: l.build && { ...l.build, file: l.file } })),
 ];
-for (const { dir: pkg, name, files, rename = {}, build } of GUESTS) {
-  const dir = join('node_modules', pkg);
-  const { version } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+for (const { dir: pkg, name, files, rename = {}, build, source, version: kept } of GUESTS) {
+  // A library kept in this repo (`source`, with its version) instead of node_modules: Clipper 6, decision 1-B.
+  const dir = source ?? join('node_modules', pkg);
+  const version = kept ?? JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version;
   const out = join('public', 'vendor', `${name}@${version}`);
   mkdirSync(out, { recursive: true });
   // Built once per version: the output's folder carries the version, so an existing file is current.

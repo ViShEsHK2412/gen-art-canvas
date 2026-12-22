@@ -46,7 +46,7 @@ const doc = {
 // live layer instead of the run, never both (a half-transparent shape would show doubled alpha).
 test('vector runs show on the canvas, and a live shape is never drawn twice', async ({ page }) => {
   await page.goto('/');
-  await page.waitForFunction(() => !!window.__gac?.openProject);
+  await page.waitForFunction(() => !!window.__gac?.openProject && !!window.__gac.camera);
   await page.evaluate(d => (window.__gac as unknown as Gac).openProject(d), doc);
   await page.waitForFunction(() => ((window.__gac as unknown as Gac).evaluator?.settled().runs.length ?? 0) === 1);
   const probe = (wx: number, wy: number) =>

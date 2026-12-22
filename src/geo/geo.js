@@ -337,74 +337,53 @@ export function createGeo(seed = 1, { loadNoise } = {}) {
   }
 
   // ---- booleans and offsets (use Clipper: turn it on in the layer's Libraries) -------------------
-  // Clipper2 (globalThis.Clipper2) since Phase 1; the old Clipper 6 (globalThis.ClipperLib) still works
-  // while both exist. Both get the same integer scale, fill rule, joins and arc tolerance.
+  // Clipper2 (globalThis.Clipper2), on integers at 1/1000 with the nonzero fill rule and a 0.25 arc
+  // tolerance, as geo used Clipper 6 before Phase 1.
   const CLIP_SCALE = 1000;
   function needClipper() {
-    const C2 = globalThis.Clipper2;
-    if (C2 && C2.booleanOp) return { v: 2, C: C2 };
-    const C = globalThis.ClipperLib;
-    if (C && C.Clipper) return { v: 1, C };
-    throw new Error('geo.union, difference, intersection, xor, offset and outline need Clipper: turn it on in the Inspector, Libraries.');
+    const C = globalThis.Clipper2;
+    if (!C || !C.booleanOp) throw new Error('geo.union, difference, intersection, xor, offset and outline need Clipper: turn it on in the Inspector, Libraries.');
+    return C;
   }
   const many = shapes => (shapes.length && typeof shapes[0][0] === 'number' ? [shapes] : shapes);
-  const toClip = shapes => many(shapes).map(p => p.map(q => ({ X: Math.round(q[0] * CLIP_SCALE), Y: Math.round(q[1] * CLIP_SCALE) })));
-  const fromClip = paths => paths.map(p => p.map(q => [q.X / CLIP_SCALE, q.Y / CLIP_SCALE]));
-  const toClip2 = shapes => many(shapes).map(p => p.map(q => ({ x: Math.round(q[0] * CLIP_SCALE), y: Math.round(q[1] * CLIP_SCALE) })));
-  const fromClip2 = paths => paths.map(p => p.map(q => [q.x / CLIP_SCALE, q.y / CLIP_SCALE]));
-  const CLIP2_TYPE = { ctUnion: 'Union', ctDifference: 'Difference', ctIntersection: 'Intersection', ctXor: 'Xor' };
+  const toClip = shapes => many(shapes).map(p => p.map(q => ({ x: Math.round(q[0] * CLIP_SCALE), y: Math.round(q[1] * CLIP_SCALE) })));
+  const fromClip = paths => paths.map(p => p.map(q => [q.x / CLIP_SCALE, q.y / CLIP_SCALE]));
   function boolean(kind, a, b) {
-    const { v, C } = needClipper();
-    if (v === 2) return fromClip2(C.booleanOp(C.ClipType[CLIP2_TYPE[kind]], toClip2(a), b ? toClip2(b) : null, C.FillRule.NonZero));
-    const c = new C.Clipper();
-    c.AddPaths(toClip(a), C.PolyType.ptSubject, true);
-    if (b) c.AddPaths(toClip(b), C.PolyType.ptClip, true);
-    const out = new C.Paths();
-    c.Execute(C.ClipType[kind], out, C.PolyFillType.pftNonZero, C.PolyFillType.pftNonZero);
-    return fromClip(out);
+    const C = needClipper();
+    return fromClip(C.booleanOp(C.ClipType[kind], toClip(a), b ? toClip(b) : null, C.FillRule.NonZero));
   }
   /** Shapes merged into one outline (all of `a`, plus `b` when given). */
-  const union = (a, b) => boolean('ctUnion', a, b);
+  const union = (a, b) => boolean('Union', a, b);
   /** `a` with `b` cut away. */
-  const difference = (a, b) => boolean('ctDifference', a, b);
+  const difference = (a, b) => boolean('Difference', a, b);
   /** Where `a` and `b` overlap. */
-  const intersection = (a, b) => boolean('ctIntersection', a, b);
+  const intersection = (a, b) => boolean('Intersection', a, b);
   /** Where exactly one of `a` and `b` is. */
-  const xor = (a, b) => boolean('ctXor', a, b);
-  const JOIN = { round: 'jtRound', miter: 'jtMiter', square: 'jtSquare' };
-  const END = { round: 'etOpenRound', butt: 'etOpenButt', square: 'etOpenSquare' };
-  const JOIN2 = { jtRound: 'Round', jtMiter: 'Miter', jtSquare: 'Square' };
-  const END2 = { etClosedPolygon: 'Polygon', etOpenRound: 'Round', etOpenButt: 'Butt', etOpenSquare: 'Square' };
+  const xor = (a, b) => boolean('Xor', a, b);
+  const JOIN = { round: 'Round', miter: 'Miter', square: 'Square' };
+  const END = { round: 'Round', butt: 'Butt', square: 'Square' };
   function offsetPaths(shapes, d, join, end, miterLimit) {
-    const { v, C } = needClipper();
-    const jt = JOIN[join] ?? 'jtRound';
-    if (v === 2) {
-      // Clipper 6 cleans each path first (ClipperOffset.AddPath): repeated points in a row go, a closed
-      // ring's end that repeats its start goes, and a closed ring left with under 3 points is skipped.
-      // Clipper2 would grow such a ring into a disc or a capsule, so the same cleaning runs here.
-      const closed = end === 'etClosedPolygon';
-      const paths = toClip2(shapes)
-        .map(p => {
-          const q = p.filter((pt, i) => i === 0 || pt.x !== p[i - 1].x || pt.y !== p[i - 1].y);
-          if (closed) while (q.length > 1 && q[q.length - 1].x === q[0].x && q[q.length - 1].y === q[0].y) q.pop();
-          return q;
-        })
-        .filter(q => q.length >= (closed ? 3 : 1))
-        // Shrinking a ring with no inside (a line out and back) gives nothing in Clipper 6; Clipper2
-        // takes it for a hole and grows it instead.
-        .filter(q => !(closed && d < 0 && C.area(q) === 0));
-      return fromClip2(C.inflatePaths(paths, d * CLIP_SCALE, C.JoinType[JOIN2[jt]], C.EndType[END2[end]], miterLimit, 0.25 * CLIP_SCALE));
-    }
-    const co = new C.ClipperOffset(miterLimit, 0.25 * CLIP_SCALE);
-    co.AddPaths(toClip(shapes), C.JoinType[jt], C.EndType[end]);
-    const out = new C.Paths();
-    co.Execute(out, d * CLIP_SCALE);
-    return fromClip(out);
+    const C = needClipper();
+    // Each path is cleaned first, as Clipper 6 did (ClipperOffset.AddPath): repeated points in a row
+    // go, a closed ring's end that repeats its start goes, and a closed ring left with under 3 points
+    // is skipped. Clipper2 would grow such a ring into a disc or a capsule.
+    const closed = end === 'Polygon';
+    const paths = toClip(shapes)
+      .map(p => {
+        const q = p.filter((pt, i) => i === 0 || pt.x !== p[i - 1].x || pt.y !== p[i - 1].y);
+        if (closed) while (q.length > 1 && q[q.length - 1].x === q[0].x && q[q.length - 1].y === q[0].y) q.pop();
+        return q;
+      })
+      .filter(q => q.length >= (closed ? 3 : 1))
+      // Shrinking a ring with no inside (a line out and back) gives nothing, as in Clipper 6; Clipper2
+      // takes it for a hole and grows it instead.
+      .filter(q => !(closed && d < 0 && C.area(q) === 0));
+    return fromClip(C.inflatePaths(paths, d * CLIP_SCALE, C.JoinType[JOIN[join] ?? 'Round'], C.EndType[end], miterLimit, 0.25 * CLIP_SCALE));
   }
   /** Closed shapes grown by d (shrunk when negative), any shape, holes included. */
-  const offset = (shapes, d, { join = 'round', miterLimit = 2 } = {}) => offsetPaths(shapes, d, join, 'etClosedPolygon', miterLimit);
+  const offset = (shapes, d, { join = 'round', miterLimit = 2 } = {}) => offsetPaths(shapes, d, join, 'Polygon', miterLimit);
   /** Open paths turned into filled outlines `width` wide, like a stroke made into shapes. */
-  const outline = (paths, width, { join = 'round', end = 'round', miterLimit = 2 } = {}) => offsetPaths(paths, width / 2, join, END[end] ?? 'etOpenRound', miterLimit);
+  const outline = (paths, width, { join = 'round', end = 'round', miterLimit = 2 } = {}) => offsetPaths(paths, width / 2, join, END[end] ?? 'Round', miterLimit);
 
   // ---- fields and growth -----------------------------------------------------------------------
   /** Traces lines through an angle field: field(x, y) returns an angle in radians. Lines keep `gap` apart. */
