@@ -721,8 +721,19 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   if (RECORD) recordPath2D();
   // geo: the geometry toolkit (src/geo/geo.js), a global in every sketch, its noise seeded per layer.
   // nodes: the node graph engine (src/nodes/nodes.js) that node layers run, built on that geo.
-  if (m.geo) {
-    const [createGeo, createNodes] = new Function(`${m.geo}
+  // Fetched at once (a worker may), from the browser's cache after the first worker; their module
+  // `export` is dropped so they run as plain script.
+  const geoSource = (m.geoUrls ?? [])
+    .map(url => {
+      const x = new XMLHttpRequest();
+      x.open('GET', url, false);
+      x.send();
+      if (x.status !== 200) throw new Error(`Could not load ${url} (${x.status})`);
+      return x.responseText.replace(/\bexport function (create\w+)/, 'function $1');
+    })
+    .join('\n');
+  if (geoSource) {
+    const [createGeo, createNodes] = new Function(`${geoSource}
 return [createGeo, createNodes];`)();
     // FastNoiseLite (geo.fnl, and new node layers' noise), fetched the first time a sketch asks for it:
     // synchronously, as geo.fnl() answers at once (a worker may), and from the browser's cache after.

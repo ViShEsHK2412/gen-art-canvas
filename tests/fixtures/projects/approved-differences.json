@@ -1,1 +1,56 @@
-[]
+[
+  {
+    "fixture": "preset-geo-offset-rings",
+    "frame": 0,
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "frame": 30,
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "frame": 60,
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "frame": 119,
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "format": "gif",
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "format": "mp4",
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "format": "webm",
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "format": "svg",
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  },
+  {
+    "fixture": "preset-geo-offset-rings",
+    "format": "html",
+    "reason": "Clipper2 (step 1.10) starts each offset ring at another point and spaces round-join points differently, so the dashes shift along the same rings; approved by the user 2026-12-23",
+    "step": "1.10"
+  }
+]
