@@ -849,12 +849,14 @@ function ExportHost({ store, open, ...rest }: Omit<ComponentProps<typeof ExportD
   return <ExportDialog open={open} doc={doc} {...rest} />;
 }
 
+/** Live objects, read by the canvas itself each pointer frame (1.15). */
+const LIVE = { get: () => settledRuns.get().live, subscribe: settledRuns.subscribe };
+
 /** The canvas, with the refining mark it follows itself (a paused scrub sets it without the editor). */
 function ViewportHost({ pool, layers, ...rest }: Omit<ComponentProps<typeof SketchViewport>, 'refining'> & { pool: HostPool }) {
   const refining = useRefining(pool);
   const hosts = useHosts(pool);
   const withFrames = useMemo(() => layers.map(l => ({ ...l, frames: hosts.get(l.id) ?? null })), [layers, hosts]);
   const runs = useSyncExternalStore(settledRuns.subscribe, () => settledRuns.get().views);
-  const live = useSyncExternalStore(settledRuns.subscribe, () => settledRuns.get().live);
-  return <SketchViewport {...rest} layers={withFrames} runs={runs} liveObjects={live} refining={refining} />;
+  return <SketchViewport {...rest} layers={withFrames} runs={runs} live={LIVE} refining={refining} />;
 }

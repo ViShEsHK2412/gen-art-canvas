@@ -8,7 +8,9 @@ import type { Ask, EvaluatorClient } from '@/features/evaluator/client';
 
 /** The same idle wait as the client's final request (client.ts), kept here so the client loads lazily. */
 const FINAL_AFTER_MS = 150;
-import type { EvalResult, Rect } from '@/features/evaluator/protocol';
+import { runId, type EvalResult, type Rect } from '@/features/evaluator/protocol';
+import { placementMatrix } from '@/features/evaluator/matrix';
+import type { Param } from '@/features/document/types';
 import { pictureCache, runKey } from '@/features/canvas/picture-cache';
 import type { Camera } from '@/features/canvas/camera';
 import { display, visibleRect } from '@/features/canvas/display';
@@ -22,10 +24,21 @@ interface Clock {
   getState(): { frame: number; playing: boolean };
 }
 
-const hasShapes = (doc: DocumentV2) => Object.values(doc.objects).some(o => o.kind === 'shape');
+/**
+ * Whether the document holds a Shape. Asked on every store change: a scan of L's 10,000 objects on each
+ * drag frame cost 2 ms, so the last Shape found answers first, and the scan runs only when it is gone.
+ */
+let witness: string | undefined;
+const hasShapes = (doc: DocumentV2) => {
+  if (witness && doc.objects[witness]?.kind === 'shape') return true;
+  witness = Object.keys(doc.objects).find(id => doc.objects[id]!.kind === 'shape');
+  return witness !== undefined;
+};
 
 /** The latest answer's runs, as the settled layer reads them (1.15). */
 export interface SettledRun {
+  /** The run picture's identity (`runId`), sent back as `have` so the worker skips it. */
+  id: string;
   cacheKey: string;
   below: string;
   above: string;
@@ -43,12 +56,23 @@ export const settledRuns = {
   },
 };
 
-function take(result: EvalResult, doc: DocumentV2) {
+/** Returns false when a picture the worker skipped is no longer cached (the next ask must send `have` again). */
+function take(result: EvalResult, doc: DocumentV2): boolean {
   const runs: SettledRun[] = [];
+  let whole = true;
+  // The cache key covers the rect: a run seen over another rect is another picture.
+  const keyOf = (run: EvalResult['runs'][number]) => `${runKey(run.key, run.scale)}@${run.rect.x},${run.rect.y},${run.rect.w},${run.rect.h}`;
+  // Pinned before storing, so storing one picture never evicts another of this answer.
+  pictureCache.pin(result.runs.map(keyOf), true);
   for (const run of result.runs) {
-    const cacheKey = runKey(run.key, run.scale);
-    pictureCache.set(cacheKey, run.bitmap, { rect: run.rect, scale: run.scale });
-    runs.push({ cacheKey, below: run.below, above: run.above, rect: run.rect, scale: run.scale });
+    const id = runId(run.key, run.rect, run.scale);
+    const cacheKey = keyOf(run);
+    if (run.bitmap) {
+      // The same picture again: keep the one on screen (a sprite holds it), drop the copy.
+      if (pictureCache.has(cacheKey)) run.bitmap.close();
+      else pictureCache.set(cacheKey, run.bitmap, { rect: run.rect, scale: run.scale });
+    } else if (!pictureCache.has(cacheKey)) whole = false;
+    runs.push({ id, cacheKey, below: run.below, above: run.above, rect: run.rect, scale: run.scale });
   }
   pictureCache.pin(runs.map(r => r.cacheKey));
   // Each run sits directly above the nearest drawn object below it that is not a Shape (a sketch layer).
@@ -72,6 +96,39 @@ function take(result: EvalResult, doc: DocumentV2) {
   evaluated.objects = Object.keys(result.timings).length;
   const live: LiveDraw[] = result.live.map(l => ({ id: l.id, items: l.style, matrix: l.matrix, opacity: l.placement.opacity }));
   settled = { frame: result.frame, runs, views, live, result };
+  // The answer is for the document as it was asked about; a drag has moved on since. Its live objects
+  // are placed where the document has them now, never a frame back.
+  moveLive(doc);
+  for (const fn of listeners) fn();
+  return whole;
+}
+
+const plain = (p: Param<number>) => p.main.kind === 'fixed' && p.extras.length === 0;
+
+/**
+ * A live object follows its transform on the main thread, in the frame it changes: a move, turn or
+ * resize changes only its matrix, so the drawing the worker last sent is placed again here. Waiting for
+ * the worker instead, a drag on L showed nothing until release: each frame's request superseded the
+ * last before it was answered. A transform with keys, links or extras keeps the worker's placement.
+ */
+function moveLive(doc: DocumentV2): void {
+  const result = settled.result;
+  if (!result || !settled.live.length) return;
+  let changed = false;
+  const live = settled.live.map(l => {
+    const src = result.live.find(x => x.id === l.id);
+    const o = doc.objects[l.id];
+    if (!src || o?.kind !== 'shape') return l;
+    const t = o.transform;
+    const at = (p: Param<number>, was: number) => (plain(p) ? p.value : was);
+    const p = src.placement;
+    const matrix = placementMatrix({ ...p, x: at(t.x, p.x), y: at(t.y, p.y), scale: at(t.scale, p.scale), rotation: at(t.rotation, p.rotation), scaleX: at(t.scaleX, p.scaleX), scaleY: at(t.scaleY, p.scaleY) });
+    if (matrix.every((v, i) => v === l.matrix[i])) return l;
+    changed = true;
+    return { ...l, matrix };
+  });
+  if (!changed) return;
+  settled = { ...settled, live };
   for (const fn of listeners) fn();
 }
 
@@ -79,11 +136,11 @@ function take(result: EvalResult, doc: DocumentV2) {
  * What to ask for: the world rect on screen at the camera's zoom (1.15), or, before the canvas has a
  * size, the whole artboard at the zoom that fits it in the window. The live ids come from the display.
  */
-function askFor(doc: DocumentV2, frame: number, camera?: Pick<Camera, 'get'>): Ask {
+function askFor(doc: DocumentV2, frame: number, camera?: Pick<Camera, 'get'>, full = false): Ask {
   const { width, height } = doc.artboard === 'auto' ? { width: 1080, height: 1080 } : doc.artboard;
   const dpr = globalThis.devicePixelRatio || 1;
   const { w, h } = display.viewport;
-  const base = { docVersion: 0, frame, live: [...display.live], previews: [] };
+  const base = { docVersion: 0, frame, live: [...display.live], previews: [], have: full ? [] : settled.runs.map(r => r.id) };
   if (camera && w > 0 && h > 0) {
     const t = camera.get();
     return { ...base, view: { rect: visibleRect(t, w, h), zoom: t.k, dpr, density: 1 } };
@@ -101,10 +158,13 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
     let gone = false;
     void import('@/features/evaluator/client').then(m => {
       if (gone) return;
-      client = m.createEvaluatorClient(store, r => take(r, store.getState().doc));
+      client = m.createEvaluatorClient(store, r => {
+        // A skipped picture was evicted meanwhile: ask again for every picture.
+        if (!take(r, store.getState().doc)) ask(false, true);
+      });
       ask();
     });
-    const ask = (draft = false) => client?.request(askFor(store.getState().doc, clock.getState().frame, camera), { draft });
+    const ask = (draft = false, full = false) => client?.request(askFor(store.getState().doc, clock.getState().frame, camera, full), { draft });
     let frame = clock.getState().frame;
     const offClock = clock.subscribe(() => {
       const s = clock.getState();
@@ -113,7 +173,10 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
       // A scrub (paused) is a draft until it rests; playing asks for each frame in full.
       ask(!s.playing);
     });
-    const offDoc = store.onPatches(() => ask());
+    const offDoc = store.onPatches(() => {
+      moveLive(store.getState().doc);
+      ask();
+    });
     // Panning and zooming move the run sprites already shown (the GPU scales them); the worker is asked
     // once the camera has rested 150 ms. Asking on every camera frame kept the worker re-drawing all of
     // L's runs while the canvas fitted itself on open, and starved sketch layers booting beside it.

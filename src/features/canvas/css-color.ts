@@ -1,8 +1,11 @@
 // Design tokens as colours Pixi can read.
 
-/** A colour token as #rrggbb: Pixi cannot read oklch(), so the browser converts it on a 1 px canvas. */
-export function cssColor(name: string): string {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+/**
+ * A colour token as #rrggbb: Pixi cannot read oklch(), so the browser converts it on a 1 px canvas. Read
+ * on `el` for tokens a container sets (the canvas frame's ink follows its ground).
+ */
+export function cssColor(name: string, el: Element = document.documentElement): string {
+  const raw = getComputedStyle(el).getPropertyValue(name).trim();
   const c = new OffscreenCanvas(1, 1).getContext('2d');
   if (!c || !raw) return '#000000';
   c.fillStyle = raw;

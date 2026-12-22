@@ -1194,6 +1194,10 @@ html[data-resizing] * { user-select: none; }
 .artboard-label .button__label { display: flex; gap: var(--space-4); min-width: 0; }
 @media (hover: hover) { .artboard-label .button:hover { color: var(--_ink, var(--color-fg-primary)); } }
 /* Canvas pointer modes: Space held (drag pans) and Z held (click zooms) override every cursor inside. */
+/* What the pointer would grab on the transform handles (1.15); panning's cursors below win. */
+.canvas-host[data-grip="move"] { cursor: move; }
+.canvas-host[data-grip="scale"] { cursor: nwse-resize; }
+.canvas-host[data-grip="rotate"] { cursor: grab; }
 .canvas-host[data-pan] { cursor: grab; }
 .canvas-host[data-pan="dragging"] { cursor: grabbing; }
 .canvas-host[data-zoom="in"] { cursor: zoom-in; }
@@ -1219,18 +1223,10 @@ html[data-resizing] * { user-select: none; }
 .hud__list dd { margin: 0; color: var(--color-fg-primary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* Monochrome: a value over its limit is shown inverted. */
 .hud__list dd[data-warn] { justify-self: start; padding: 0 var(--space-2); color: var(--color-fg-inverse); background: var(--color-surface-inverse); font-weight: var(--font-weight-semibold); }
-/* The canvas camera layer: its transform is set by the camera (--_cam), never by React. */
-.camera-layer { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; transform: var(--_cam, none); }
-.transform-handles { position: absolute; top: 0; left: 0; max-width: none; overflow: visible; pointer-events: none; outline: none; }
-/* Each mark sits at a point in artboard units and is scaled back to screen size, so handles stay 8 px. */
-.transform-handles__mark { transform: translate(var(--_tx), var(--_ty)) rotate(var(--_rot)) scale(var(--_inv-k, 1)); }
-.transform-handles__box { fill: transparent; stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: all; cursor: move; }
-.transform-handles[data-locked] .transform-handles__box { cursor: default; stroke-dasharray: 3 3; }
-.transform-handles:focus-visible .transform-handles__box { stroke-width: 2; }
-.transform-handles__corner { fill: var(--_ink-fill, var(--color-surface-base)); stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; pointer-events: all; cursor: nwse-resize; }
-.transform-handles__rotate { fill: var(--_ink-fill, var(--color-surface-base)); stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; pointer-events: all; cursor: grab; }
-.transform-handles__stem { stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; }
-.transform-handles__anchor { stroke: var(--_ink, var(--color-fg-primary)); stroke-width: 1; opacity: 0.6; }
+
+/* The transform handles' keyboard focus, laid over the selected box (the Pixi overlay draws the handles). */
+.transform-focus { position: absolute; top: 0; left: 0; pointer-events: none; outline: none; }
+.transform-focus:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 2px; }
 
 /* Layer groups: the fold chevron turns when the group is open. */
 .layer-group__fold { display: grid; color: var(--color-icon-muted); transition: rotate var(--duration-micro) var(--ease-out); }

@@ -54,7 +54,9 @@ export function note(name: string, value: number, unit: 'ms' | 'count'): void {
   writeFileSync(`${RESULTS}/${name.replace(/[^a-z0-9@.-]+/gi, '_')}.json`, JSON.stringify({ name, value, unit, at: new Date().toISOString() }));
 }
 
-export function record(name: string, value: number, unit: 'ms' | 'MB' | '%' | 'count', budget?: number, fixedIn?: string): void {
+export function record(metric: string, value: number, unit: 'ms' | 'MB' | '%' | 'count', budget?: number, fixedIn?: string): void {
+  // The real-GPU run (perf/gpu.config.ts) keeps its own results and baselines.
+  const name = process.env.PERF_GPU === '1' ? `${metric}@gpu` : metric;
   mkdirSync(RESULTS, { recursive: true });
   const line = `${name}: ${value.toFixed(unit === 'count' ? 0 : 2)} ${unit}${budget !== undefined ? ` (budget ${budget} ${unit})` : ''}`;
   console.log(`[perf] ${line}`);

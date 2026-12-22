@@ -85,9 +85,13 @@ export class PictureCache {
     this.changed();
   }
 
-  /** The keys the frame on screen uses: these stay, whatever the cap. */
-  pin(keys: Iterable<string>): void {
-    this.pinned = new Set(keys);
+  /**
+   * The keys the frame on screen uses: these stay, whatever the cap. `also` adds to the pinned keys
+   * instead: an answer pins its keys before storing its pictures, so storing one never evicts another
+   * of the same answer (51 full-screen runs of L are more than the default cap).
+   */
+  pin(keys: Iterable<string>, also = false): void {
+    this.pinned = also ? new Set([...this.pinned, ...keys]) : new Set(keys);
     this.evict();
   }
 

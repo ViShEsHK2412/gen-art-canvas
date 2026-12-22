@@ -59,15 +59,13 @@ test('the camera comes back after a reload', async ({ page }) => {
 
 test('handles stay 8 px on screen at any zoom', async ({ page }) => {
   await openStarter(page);
-  const size = async () => (await page.locator('.transform-handles__corner').first().boundingBox())!;
   for (const k of [0.1, 1, 8, 64]) {
     await page.evaluate(k => window.__gac.camera.set({ x: 200, y: 200, k }), k);
     await page.waitForTimeout(100);
-    const b = await size();
-    // 7 px square plus its 1 px stroke.
-    expect(b.width, `at ${k * 100}%`).toBeCloseTo(8, 0);
-    // The box itself is drawn at the artboard's size on screen (a zero-size box draws nothing).
-    const box = (await page.locator('.transform-handles').boundingBox())!;
-    expect(box.width).toBeCloseTo(1080 * k, 0);
+    const l = (await page.evaluate(() => window.__gac.handles()))!;
+    // Whole device pixels, 8 CSS px at DPR 1.
+    expect(l.corners[0]!.size, `at ${k * 100}%`).toBeCloseTo(8, 1);
+    // The box itself is the artboard's size on screen.
+    expect(l.box[1]![0] - l.box[0]![0]).toBeCloseTo(1080 * k, 0);
   }
 });

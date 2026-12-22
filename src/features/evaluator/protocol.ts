@@ -26,7 +26,15 @@ export interface EvalRequest {
   /** Hole-punched: left out of the settled art, their geometry returned to draw live. */
   live: Id[];
   previews: Id[];
+  /**
+   * Run pictures the client still holds (`runId`s): one of these the worker does not draw again, it
+   * answers with no bitmap. Dragging one Shape on L redrew and re-uploaded all 51 runs every frame.
+   */
+  have?: string[];
 }
+
+/** A run picture's identity: its members and versions, the world rect it covers, and its scale. */
+export const runId = (key: string, rect: Rect, scale: number) => `${key}@${rect.x},${rect.y},${rect.w},${rect.h}x${scale}`;
 
 /** Where an object sits: what the placed stage resolved. */
 export interface Placement {
@@ -48,7 +56,8 @@ export interface RunPicture {
   above: Id;
   rect: Rect;
   scale: number;
-  bitmap: ImageBitmap;
+  /** Null: the client said it holds this picture (`EvalRequest.have`). */
+  bitmap: ImageBitmap | null;
 }
 
 export interface LiveObject {
