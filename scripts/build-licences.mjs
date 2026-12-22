@@ -13,7 +13,8 @@ const { entries } = JSON.parse(read('src/lib/licences.json'));
 const libraries = existsSync(join(root, 'src/lib/libraries.json')) ? JSON.parse(read('src/lib/libraries.json')).libraries : [];
 
 const covered = new Set(entries.flatMap(e => [e.package, ...(e.covers ?? [])]).filter(Boolean));
-const vendored = libraries.map(l => ({ package: l.package, name: l.name, url: l.url ?? `https://www.npmjs.com/package/${l.package}`, shipped: 'vendor', license: l.license, licenseFile: l.licenseFile, notice: 'Shipped as a separate, unmodified file (public/vendor), loaded by layers that switch it on.' }));
+// A library kept in this repo (`source`) has no node_modules folder: its version and licence come from there.
+const vendored = libraries.map(l => ({ package: l.source ? undefined : l.package, version: l.version, licenseFrom: l.source && join(l.source, l.licenseFile), name: l.name, url: l.url ?? `https://www.npmjs.com/package/${l.package}`, shipped: 'vendor', license: l.license, licenseFile: l.licenseFile, notice: 'Shipped as a separate, unmodified file (public/vendor), loaded by layers that switch it on.' }));
 for (const v of vendored) covered.add(v.package);
 
 const missing = Object.keys(pkg.dependencies ?? {}).filter(d => !covered.has(d));
@@ -26,13 +27,14 @@ if (check) process.exit(0);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 function licenceText(e) {
-  if (e.licenseFrom) return read(e.licenseFrom);
+  // A licence inside a source file (clipper.js): keep only its leading comment.
+  const lead = (file, text) => (file.endsWith('.js') ? (text.match(/^\s*\/\*[\s\S]*?\*\//)?.[0] ?? '') : text);
+  if (e.licenseFrom) return lead(e.licenseFrom, read(e.licenseFrom));
   const dir = join(root, 'node_modules', e.package);
   const file = e.licenseFile ?? readdirSync(dir).find(f => /^(licen[cs]e|copying)(\.|$)/i.test(f));
   if (!file) return '';
   const text = readFileSync(join(dir, file), 'utf8');
-  // A licence inside a source file (clipper.js): keep only its leading comment.
-  return file.endsWith('.js') ? (text.match(/^\s*\/\*[\s\S]*?\*\//)?.[0] ?? '') : text;
+  return lead(file, text);
 }
 const noticeText = e => {
   if (!e.package) return '';

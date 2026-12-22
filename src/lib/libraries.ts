@@ -17,6 +17,9 @@ export interface Library {
   /** Regular expression source that finds the library's use in a sketch. */
   detect: string;
   runtimes: Runtime[];
+  /** For a library kept in this repo rather than installed (Clipper 6, decision 1-B): its folder and version. */
+  source?: string;
+  version?: string;
   /** Built from the package's ES module entry into a classic script (scripts/vendor.mjs), not copied. */
   build?: { entry: string; global: string };
   /** p5 majors it works with; all when absent. */
