@@ -4,9 +4,7 @@ This file collects every "DECISION NEEDED" the phase planners raise. Each has a 
 
 ## Open (raised after Phase 0, 2026-12-15)
 
-| # | Question | Recommendation |
-|---|---|---|
-| 1-J | The first-load budget during Phase 1 (Phase 0 ended at 302 KB against an approved 332 KB, and Phase 1 adds startup code) | Keep the check at 332 KB through Phase 1, so Phase 1 absorbs its own additions; in 1.21 try to cut toward 250 KB (culori loaded with the Generate tab, acorn into the evaluator worker if it doesn't delay the first picture), and lower the budget to the result + 10%; never raise it without asking |
+_None._
 
 ## All approved
 
@@ -144,6 +142,8 @@ This file collects every "DECISION NEEDED" the phase planners raise. Each has a 
 ## Decided
 | # | Decision | Date |
 |---|---|---|
+| 1-J | Keep the first-load check at 332 KB through Phase 1; in 1.21 cut toward 250 KB and lower the budget to the result + 10%; never raise it without asking (the recommendation, as written) | 2026-12-23 |
+| 1-B | Offset rings' dashes shift with Clipper2 (step 1.10): approved, listed in tests/fixtures/projects/approved-differences.json, preset golden re-recorded | 2026-12-23 |
 | — | "Controller" is the name; "Drive with…" is the menu action | 2026-12-09 |
 | — | dagre for node auto layout and Tidy (L), Phase 7 | 2026-12-09 |
 | — | D1: one main controller + up to 3 extras | 2026-12-09 |

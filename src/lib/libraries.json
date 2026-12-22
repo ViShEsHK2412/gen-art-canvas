@@ -40,13 +40,29 @@
     {
       "id": "clipper",
       "name": "Clipper",
+      "package": "clipper2-ts",
+      "file": "clipper2.iife.js",
+      "build": {
+        "entry": "dist/index.js",
+        "global": "Clipper2"
+      },
+      "license": "BSL-1.0",
+      "licenseFile": "LICENSE",
+      "global": "Clipper2",
+      "description": "Polygon booleans (union, difference, intersection) and offsets (Clipper2); powers geo.union, geo.offset and geo.outline.",
+      "detect": "\\bClipper2\\.|\\bgeo\\.(union|difference|intersection|xor|offset|outline)\\(",
+      "runtimes": ["p5", "canvas", "pixi"]
+    },
+    {
+      "id": "clipper-legacy",
+      "name": "Clipper 6 (legacy)",
       "package": "clipper-lib",
       "file": "clipper.js",
       "license": "BSL-1.0",
       "licenseFile": "clipper.js",
       "global": "ClipperLib",
-      "description": "Polygon booleans (union, difference, intersection) and offsets; powers geo.union, geo.offset and geo.outline.",
-      "detect": "\\bClipperLib\\.|\\bgeo\\.(union|difference|intersection|xor|offset|outline)\\(",
+      "description": "The original Clipper 6 (clipper-lib), for sketches that call ClipperLib directly. geo uses Clipper2 (the Clipper library).",
+      "detect": "\\bClipperLib\\.",
       "runtimes": ["p5", "canvas", "pixi"]
     },
     {

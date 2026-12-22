@@ -22,8 +22,8 @@ export interface InitMessage {
   density?: number;
   /** Where 2D canvases draw (see raster.ts). Default 'gpu'. */
   raster?: 'gpu' | 'cpu';
-  /** Source of the geo toolkit (src/geo/geo.js, export removed), defined as the global `geo`. */
-  geo?: string;
+  /** Where geo.js and nodes.js are (src/geo/urls.ts): fetched and run as the globals `geo` and `nodes`. */
+  geoUrls?: readonly string[];
   /** URL of FastNoiseLite's source (/vendor), fetched the first time geo.fnl or node noise needs it. */
   noiseUrl?: string;
   /** Record drawing as SVG (export only). */
