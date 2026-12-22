@@ -28,6 +28,8 @@ export const crispKey = (id: string, frame: number, density: number) => `crisp:$
 export class PictureCache {
   private entries = new Map<string, Entry>();
   private pinned = new Set<string>();
+  /** Pictures a sprite shows outside the evaluator's frame (a crisp layer, 1.16): kept until released. */
+  private held = new Set<string>();
   private _bytes = 0;
   private _cap: number;
   private listeners = new Set<() => void>();
@@ -96,7 +98,16 @@ export class PictureCache {
   }
 
   isPinned(key: string): boolean {
-    return this.pinned.has(key);
+    return this.pinned.has(key) || this.held.has(key);
+  }
+
+  /** Keeps `key` whatever the cap until `release`: a sprite on screen borrows its bitmap. */
+  hold(key: string): void {
+    this.held.add(key);
+  }
+
+  release(key: string): void {
+    if (this.held.delete(key)) this.evict();
   }
 
   clear(): void {
@@ -115,7 +126,7 @@ export class PictureCache {
     if (this._bytes <= this._cap) return;
     for (const [key, e] of this.entries) {
       if (this._bytes <= this._cap) break;
-      if (this.pinned.has(key)) continue;
+      if (this.pinned.has(key) || this.held.has(key)) continue;
       this.entries.delete(key);
       this._bytes -= e.bytes;
       e.bitmap.close();

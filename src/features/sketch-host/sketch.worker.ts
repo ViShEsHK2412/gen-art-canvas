@@ -643,7 +643,7 @@ function startCanvas() {
   if (!size) return;
   const { width: w, height: h } = size;
   logical = size;
-  cv = deterministicCanvas(Math.min(16384, w * density), Math.min(16384, h * density));
+  cv = deterministicCanvas(Math.min(16384, Math.round(w * density)), Math.min(16384, Math.round(h * density)));
   ctx2d = cv.getContext('2d');
   if (ctx2d) scaleContext(ctx2d, density);
   try {
@@ -679,7 +679,7 @@ async function startPixi() {
   const size = sketchSize();
   if (!size) return;
   logical = size;
-  cv = new OffscreenCanvas(Math.min(16384, size.width * density), Math.min(16384, size.height * density));
+  cv = new OffscreenCanvas(Math.min(16384, Math.round(size.width * density)), Math.min(16384, Math.round(size.height * density)));
   try {
     // Pixi's browser adapter assumes a DOM canvas; in a worker, its scratch canvases (text, gradients)
     // are OffscreenCanvases with the worker's 2D context class.
@@ -713,7 +713,8 @@ async function init(m: Extract<HostToWorker, { type: 'init' }>) {
   runtime = m.runtime;
   GPU_2D = m.raster !== 'cpu';
   // p5 takes its pixel density from devicePixelRatio when it starts, so set it before the library loads.
-  density = Math.max(1, Math.min(8, Math.round(m.density ?? 1)));
+  // Halves allowed (1.16): Draft runs the preview at 0.5; crisp replays at 2 to 4.
+  density = Math.max(0.5, Math.min(8, Math.round((m.density ?? 1) * 2) / 2));
   g.devicePixelRatio = density;
   setParams(m.params);
   RECORD = m.record === true;

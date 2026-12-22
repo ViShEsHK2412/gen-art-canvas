@@ -45,6 +45,7 @@ import type { StoreState } from '@/features/document/store';
 import { settledRuns, useEvaluator } from './use-evaluator';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { createCamera } from '@/features/canvas/camera';
+import { previewDensity, quality } from '@/features/canvas/crisp';
 import { LIMITS, useLayout } from './use-layout';
 import { createThumbnailCache, encodeThumbnail, THUMB_SIZE, type RenderThumbnail } from '@/features/presets/thumbnails';
 import { renderFirstFrame } from '@/features/sketch-host/render-first-frame';
@@ -858,5 +859,10 @@ function ViewportHost({ pool, layers, ...rest }: Omit<ComponentProps<typeof Sket
   const hosts = useHosts(pool);
   const withFrames = useMemo(() => layers.map(l => ({ ...l, frames: hosts.get(l.id) ?? null })), [layers, hosts]);
   const runs = useSyncExternalStore(settledRuns.subscribe, () => settledRuns.get().views);
-  return <SketchViewport {...rest} layers={withFrames} runs={runs} live={LIVE} refining={refining} />;
+  // The replay code loads with the first crisp replay.
+  const onCrisp = useCallback(async (id: string, frame: number, density: number, signal: AbortSignal) => (await import('@/features/sketch-host/crisp-replay')).replayCrisp(pool, id, frame, density, signal), [pool]);
+  // Draft quality (View menu) runs the preview at half density; exports never change.
+  const q = useSyncExternalStore(quality.subscribe, quality.get);
+  useEffect(() => pool.setDensity(previewDensity(q)), [pool, q]);
+  return <SketchViewport {...rest} layers={withFrames} runs={runs} live={LIVE} refining={refining} onCrisp={onCrisp} />;
 }

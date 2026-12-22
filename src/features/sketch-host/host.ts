@@ -204,10 +204,16 @@ export class SketchHost implements FrameSource {
     this.kept = null;
   }
 
+  /** Canvas pixels to sketch units: a canvas at another density (Draft 0.5, crisp 2 to 4) is the same size. */
+  private units(w: number, h: number) {
+    const d = this.opts.density ?? 1;
+    return { width: Math.round(w / d), height: Math.round(h / d) };
+  }
+
   private receive(m: WorkerToHost) {
     switch (m.type) {
       case 'ready':
-        this.size = { width: m.width, height: m.height };
+        this.size = this.units(m.width, m.height);
         break;
       case 'frame': {
         clearTimeout(this.watchdog);
@@ -221,10 +227,10 @@ export class SketchHost implements FrameSource {
         this.sentAt = 0;
         this.frame += this.inFlight;
         this.inFlight = 0;
-        this.size = { width: m.width, height: m.height };
+        this.size = this.units(m.width, m.height);
         if (this._status.kind === 'booting') this.setStatus({ kind: 'ready' });
         if (m.bitmap) {
-          const info: FrameInfo = { frame: this.frame, timeMs: this.frame * this.opts.frameMs, width: m.width, height: m.height };
+          const info: FrameInfo = { frame: this.frame, timeMs: this.frame * this.opts.frameMs, width: this.size.width, height: this.size.height };
           const owner = [...this.frameListeners].at(-1); // one picture, one owner: the viewport closes it
           if (this.frame < this.hold) m.bitmap.close();
           else if (owner) owner(m.bitmap, info);

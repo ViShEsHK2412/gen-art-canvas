@@ -1,7 +1,8 @@
-import { useState, type ReactElement } from 'react';
+import { useState, useSyncExternalStore, type ReactElement } from 'react';
 import { Menu } from '@/design-system/components/menu';
 import { snapshotLabel, type Snapshot } from './snapshots';
 import { CACHE_SIZES, MB, pictureCache, setCacheCap } from './picture-cache';
+import { quality, type Quality } from './crisp';
 
 export type Ground = 'dark' | 'grey' | 'light';
 export type Outside = 'clip' | 'dim';
@@ -61,6 +62,7 @@ export interface CompareMenu {
 export function ViewMenu({ options, onChange, commands, compare, trigger }: { options: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void; commands: { readonly current: ViewCommands }; compare?: CompareMenu; trigger: ReactElement<Record<string, unknown>> }) {
   const active = compare?.snapshots.find(s => s.id === compare.activeId) ?? null;
   const [cap, setCap] = useState(pictureCache.cap);
+  const q = useSyncExternalStore(quality.subscribe, quality.get);
   return (
     <Menu>
       <Menu.Trigger render={trigger} />
@@ -92,6 +94,12 @@ export function ViewMenu({ options, onChange, commands, compare, trigger }: { op
           </Menu.RadioGroup>
         </Menu.Group>
         <Menu.Separator />
+        <Menu.Submenu label="Quality" hint="Draft draws the canvas at half resolution; exports are unchanged">
+          <Menu.RadioGroup value={q} onValueChange={v => quality.set(v as Quality)}>
+            <Menu.RadioItem value="full" label="Full" />
+            <Menu.RadioItem value="draft" label="Draft" />
+          </Menu.RadioGroup>
+        </Menu.Submenu>
         <Menu.Submenu label="Picture cache" hint="Memory for finished vector pictures on this computer">
           <Menu.RadioGroup
             value={String(cap)}

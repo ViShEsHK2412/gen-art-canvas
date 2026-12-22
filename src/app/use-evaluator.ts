@@ -14,6 +14,7 @@ import type { Param } from '@/features/document/types';
 import { pictureCache, runKey } from '@/features/canvas/picture-cache';
 import type { Camera } from '@/features/canvas/camera';
 import { display, visibleRect } from '@/features/canvas/display';
+import { previewDensity, quality } from '@/features/canvas/crisp';
 import type { RunView } from '@/features/canvas/settled-layer';
 import type { LiveDraw } from '@/features/canvas/live-layer';
 import { exposeForTests } from '@/lib/dev-hook';
@@ -143,10 +144,11 @@ function askFor(doc: DocumentV2, frame: number, camera?: Pick<Camera, 'get'>, fu
   const base = { docVersion: 0, frame, live: [...display.live], previews: [], have: full ? [] : settled.runs.map(r => r.id) };
   if (camera && w > 0 && h > 0) {
     const t = camera.get();
-    return { ...base, view: { rect: visibleRect(t, w, h), zoom: t.k, dpr, density: 1 } };
+    // Draft quality draws vector runs at half density too.
+    return { ...base, view: { rect: visibleRect(t, w, h), zoom: t.k, dpr, density: previewDensity(quality.get()) } };
   }
   const zoom = Math.min(1, (globalThis.innerWidth || width) / width, (globalThis.innerHeight || height) / height);
-  return { ...base, view: { rect: { x: 0, y: 0, w: width, h: height }, zoom, dpr, density: 1 } };
+  return { ...base, view: { rect: { x: 0, y: 0, w: width, h: height }, zoom, dpr, density: previewDensity(quality.get()) } };
 }
 
 export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe' | 'onPatches'>, clock: Clock, camera?: Pick<Camera, 'get' | 'subscribe'>): void {
@@ -190,6 +192,7 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
       offCameraSub?.();
     };
     const offDisplay = display.subscribe(() => ask());
+    const offQuality = quality.subscribe(() => ask());
     ask();
     exposeForTests('evaluator', { ask, settled: settledRuns.get, cache: pictureCache, display });
     return () => {
@@ -198,6 +201,7 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
       offDoc();
       offCamera();
       offDisplay();
+      offQuality();
       client?.dispose();
       client = null;
       evaluated.slowest = null;
