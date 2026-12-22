@@ -9,6 +9,8 @@ import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-type
 import { exposeForTests } from '@/lib/dev-hook';
 import { cached, contexts, evaluated, frameDeltas, frameWork, owned } from '@/lib/perf';
 import { pictureCache } from './picture-cache';
+import { CRISP_AFTER_MS } from './crisp';
+import type { CrispRun, crispPass } from './crisp-run';
 import { display } from './display';
 import type { RunView, SettledLayer } from './settled-layer';
 import type { LiveDraw, LiveLayer } from './live-layer';
@@ -51,6 +53,11 @@ export interface SketchViewportProps {
   selectedId: string | null;
   onRestart?: (id: string) => void;
   onNewLayer?: () => void;
+  /**
+   * A layer's picture at `frame`, drawn at `density` pixels per canvas unit (a crisp replay, 1.16).
+   * Paused, 150 ms after the zoom rests, layers shown above 1.25 screen pixels per pixel ask for one.
+   */
+  onCrisp?: (layerId: string, frame: number, density: number, signal: AbortSignal) => Promise<ImageBitmap>;
   /** A layer shows a quick redraw while its exact frame is replayed in the background. */
   refining?: boolean;
   /** Draws move, scale and rotate handles on the selected layer and reports drags. */
@@ -107,6 +114,18 @@ interface Slot {
   off: () => void;
   frames: FrameSource | null;
   transform: LayerTransform;
+  /** Picture pixels per canvas unit: 1, 0.5 in Draft, 2 to 4 for a crisp replay (1.16). */
+  density: number;
+  /** The bitmap's size in pixels (for the owned-memory count). */
+  pw: number;
+  ph: number;
+  /** The frame its live picture shows, and a count that changes with every live picture. */
+  frame: number;
+  version: number;
+  /** The crisp picture's cache key while one is shown: the cache owns that bitmap, not the slot. */
+  crisp: string | null;
+  /** The live picture, kept while a crisp one is shown: zoomed back out, it is shown again (exact at 100%). */
+  base: ImageBitmap | null;
 }
 
 /** The selected layer, as the handles see it. */
@@ -130,6 +149,15 @@ interface Scene {
   /** Redraws the artboard clip and outline for a new artboard size. */
   relayout: () => void;
   fit: (slot: Slot) => void;
+  /**
+   * Shows `bitmap` as the slot's picture on a new texture (its size or density changed). `crisp`: the
+   * picture cache's key when the cache owns the bitmap (a crisp replay), null when the slot owns it.
+   */
+  setPicture: (slot: Slot, bitmap: ImageBitmap, crisp: string | null) => void;
+  /** Shows the live picture kept under a crisp one again. */
+  showBase: (slot: Slot) => void;
+  /** One crisp pass over the layers (crisp-run.ts, loaded with Pixi). */
+  crispPass: typeof crispPass;
   /** Render on the next display frame; several pictures arriving in one frame cost one render. */
   requestRender: () => void;
   /** Render now, recording the frame's timing (for camera moves, which already arrive once per frame). */
@@ -211,8 +239,18 @@ function checkerTexture(): Texture {
 function closeSprite(slot: Slot) {
   clearTimeout(slot.settle);
   if (!slot.sprite) return;
-  (slot.sprite.texture.source.resource as ImageBitmap | undefined)?.close();
-  owned.remove(slot.w, slot.h);
+  if (slot.crisp) {
+    // The picture cache owns a crisp bitmap; the slot owns the live one kept under it.
+    slot.sprite.texture.source.resource = null as unknown as ImageBitmap;
+    pictureCache.release(slot.crisp);
+    slot.crisp = null;
+    if (slot.base) owned.remove(slot.base.width, slot.base.height);
+    slot.base?.close();
+    slot.base = null;
+  } else {
+    (slot.sprite.texture.source.resource as ImageBitmap | undefined)?.close();
+    owned.remove(slot.pw, slot.ph);
+  }
   slot.sprite.texture.destroy(true);
   slot.sprite.destroy();
   slot.sprite = null;
@@ -222,7 +260,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -389,6 +427,84 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     onTransform?.(tg.id, patch);
   };
 
+  // ---- Crisp replay (1.16): sharp again 150 ms after the zoom rests, while paused --------------------
+  const [crisping, setCrisping] = useState(false);
+  const crisp = useRef<{ timer: number; abort: AbortController | null; asked: number; log: CrispRun[] }>({ timer: 0, abort: null, asked: 0, log: [] });
+  const crispNow = useRef(() => {});
+  const playingRef = useRef(playing);
+  useLayoutEffect(() => {
+    playingRef.current = playing;
+    const c = crisp.current;
+    crispNow.current = () => {
+      const sc = scene.current;
+      c.timer = 0;
+      if (!sc || !onCrisp || playingRef.current || presentingRef.current === 'demo') return;
+      c.abort?.abort();
+      c.abort = null;
+      const ac = new AbortController();
+      const run = sc.crispPass(sc, { k: camera.get().k, dpr: window.devicePixelRatio || 1, asked: c.asked, replay: onCrisp, signal: ac.signal, current: () => scene.current === sc && !playingRef.current });
+      if (!run) return;
+      c.abort = ac;
+      setCrisping(true);
+      void run.then(r => {
+        if (c.abort !== ac) return;
+        c.abort = null;
+        c.log.push(r);
+        if (c.log.length > 20) c.log.shift();
+        setCrisping(false);
+      });
+    };
+  });
+  /** Waits for the zoom (or a new picture) to rest 150 ms; a playing canvas never replays. */
+  const scheduleCrisp = useRef(() => {
+    const c = crisp.current;
+    clearTimeout(c.timer);
+    c.asked = performance.now();
+    c.timer = window.setTimeout(() => crispNow.current(), CRISP_AFTER_MS);
+  });
+  useEffect(() => {
+    if (!ready) return;
+    const off = camera.subscribe(() => {
+      // A zoom step supersedes a replay under way: its density may be wrong now.
+      crisp.current.abort?.abort();
+      scheduleCrisp.current();
+    });
+    const c = crisp.current;
+    exposeForTests('crisp', {
+      log: () => c.log,
+      busy: () => !!c.abort,
+      // A layer's texture: its size in units and pixels, its density, and whether it is a crisp picture.
+      slot: (id: string) => {
+        const sl = scene.current?.slots.get(id);
+        return sl ? { w: sl.w, h: sl.h, pw: sl.pw, ph: sl.ph, density: sl.density, crisp: sl.crisp } : null;
+      },
+      // The crisp picture shown for a layer, as a PNG data URL.
+      picture: (id: string) => {
+        const key = scene.current?.slots.get(id)?.crisp;
+        const b = key ? pictureCache.get(key)?.bitmap : undefined;
+        if (!b) return null;
+        const cv = document.createElement('canvas');
+        cv.width = b.width;
+        cv.height = b.height;
+        cv.getContext('2d')!.drawImage(b, 0, 0);
+        return cv.toDataURL('image/png');
+      },
+    });
+    return () => {
+      off();
+      clearTimeout(c.timer);
+      c.abort?.abort();
+      c.abort = null;
+    };
+  }, [ready, camera]);
+  useEffect(() => {
+    if (!ready) return;
+    if (playing) {
+      crisp.current.abort?.abort();
+      clearTimeout(crisp.current.timer);
+    } else scheduleCrisp.current();
+  }, [playing, ready]);
+
   // The Pixi scene, created once per mount. Renders on demand: a new frame, a resize, a layer change.
   // Pixi is not part of the first download (0.26): the shell and panels draw first, the booting
   // state shows, and the scene is built once pixi.js has loaded.
@@ -433,7 +549,9 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         const { width: AW, height: AH } = art.current;
         // Each layer is fitted inside the artboard (contain) and centred, then moved, scaled and rotated.
         const m = placement(slot.w, slot.h, AW, AH, slot.transform);
-        slot.sprite.setFromMatrix(new Matrix(m[0], m[1], m[2], m[3], m[4], m[5]));
+        // The texture is `density` pixels per canvas unit: scaled back to the layer's size.
+        const d = slot.density;
+        slot.sprite.setFromMatrix(new Matrix(m[0] / d, m[1] / d, m[2] / d, m[3] / d, m[4], m[5]));
         quality(slot);
       };
 
@@ -613,7 +731,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           preference: 'webgl',
         });
         // Loaded with Pixi, not with the page: both only matter once the scene exists.
-        const [{ createSettledLayer }, { createLiveLayer }, { createOverlay }, handles] = await Promise.all([import('./settled-layer'), import('./live-layer'), import('./overlay'), import('./handles')]);
+        const [{ createSettledLayer }, { createLiveLayer }, { createOverlay }, handles, { crispPass, slotPictures }] = await Promise.all([import('./settled-layer'), import('./live-layer'), import('./overlay'), import('./handles'), import('./crisp-run')]);
         if (disposed) {
           // Not `true`: that also frees the batches every Pixi app shares, breaking the one still running.
           app.destroy({ removeView: true });
@@ -668,11 +786,12 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           if (board.isRenderGroup) board.disableRenderGroup();
         };
         const settled = createSettledLayer(pixi!, key => pictureCache.get(key)?.bitmap);
+        const { setPicture, showBase } = slotPictures<Slot>(pixi!, fit);
         const liveLayer = createLiveLayer(pixi!);
         // Last on the stage: above the artboard, its outline and the compare wipe.
         const overlay = createOverlay(pixi!);
         app.stage.addChild(overlay.container);
-        scene.current = { app, settled, liveLayer, overlay, handles, board, slots, relayout, fit, requestRender, paint, uploaded: (mips: boolean) => {
+        scene.current = { app, settled, liveLayer, overlay, handles, board, slots, relayout, fit, setPicture, showBase, crispPass, requestRender, paint, uploaded: (mips: boolean) => {
           uploads++;
           if (mips) mipUploads++;
         }, quality, applyView, applyCompare, capture: () => {
@@ -985,20 +1104,24 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           sc.quality(slot);
           sc.requestRender();
         }, PLAYING_MS + 50);
-        if (!slot.sprite || info.width !== slot.w || info.height !== slot.h) {
-          closeSprite(slot);
-          owned.add(info.width, info.height);
-          slot.mips = false;
-          const { Sprite, Texture, ImageSource } = pixi!;
-          slot.sprite = new Sprite(new Texture({ source: new ImageSource({ resource: bitmap, scaleMode: 'linear' }) }));
+        slot.frame = info.frame;
+        slot.version++;
+        // Paused, a new picture (a seek, a changed value) is sharpened again once pictures rest.
+        if (!playingRef.current) scheduleCrisp.current();
+        const resized = info.width !== slot.w || info.height !== slot.h;
+        // A new size or density, or a crisp picture to replace: a new texture. Otherwise the fast path below.
+        if (!slot.sprite || resized || slot.crisp || bitmap.width !== slot.pw || bitmap.height !== slot.ph) {
+          const fresh = !slot.sprite;
           slot.w = info.width;
           slot.h = info.height;
+          sc.setPicture(slot, bitmap, null);
           const id = [...sc.slots].find(([, x]) => x === slot)?.[0];
-          if (id) setSizes(s => (s[id]?.w === info.width && s[id]?.h === info.height ? s : { ...s, [id]: { w: info.width, h: info.height } }));
-          sc.fit(slot);
-          applyOrder();
+          if (id && resized) setSizes(s => (s[id]?.w === info.width && s[id]?.h === info.height ? s : { ...s, [id]: { w: info.width, h: info.height } }));
+          if (fresh) applyOrder();
+          sc.requestRender();
           return;
         }
+        if (!slot.sprite) return;
         sc.quality(slot);
         const src = slot.sprite.texture.source;
         const old = src.resource as ImageBitmap;
@@ -1020,7 +1143,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     for (const layer of layers) {
       const slot = sc.slots.get(layer.id);
       if (!slot) {
-        const fresh: Slot = { sprite: null, w: 0, h: 0, mips: false, lastFrameAt: 0, settle: undefined, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY };
+        const fresh: Slot = { sprite: null, w: 0, h: 0, mips: false, lastFrameAt: 0, settle: undefined, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY, density: 1, pw: 0, ph: 0, frame: 0, version: 0, crisp: null, base: null };
         // Registered first: a source with a picture ready delivers it during subscribe, and that
         // first picture is where the layer's size (and so its transform handles) comes from.
         sc.slots.set(layer.id, fresh);
@@ -1246,7 +1369,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
               {(active.artboard.width !== artboard.width || active.artboard.height !== artboard.height) && ' · Different size'}
             </Badge>
           )}
-          {refining && (
+          {(refining || crisping) && (
             <Badge solid>
               Refining<span className="visually-hidden">: showing a quick redraw while the exact frame is replayed</span>
             </Badge>

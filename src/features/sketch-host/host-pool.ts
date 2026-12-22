@@ -4,7 +4,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Track } from '@/lib/animation';
 import type { DocumentState, Layer } from '@/lib/document';
 import type { HostStatus } from '@/lib/sketch-types';
-import { SketchHost } from './host';
+import { SketchHost, type SketchHostOptions } from './host';
 import { BootQueue } from './boot-queue';
 import type { LogLine, NodeInfo, NodeReport } from './protocol';
 
@@ -41,7 +41,7 @@ import { libraryUrls } from '@/lib/libraries';
 export { FPS };
 
 /** Frames per message for a background replay: big steps, no pictures until the last. */
-const REPLAY_BATCH = 600;
+export const REPLAY_BATCH = 600;
 /** Wait this long after the last paused change before replaying, so a drag does not start one per move. */
 const REPLAY_DELAY_MS = 150;
 
@@ -87,6 +87,8 @@ export class HostPool {
   readonly transport = new Transport(1000 / FPS);
   /** New hosts start at most four at a time, top layer first (1.14). */
   private readonly boot = new BootQueue<SketchHost>();
+  /** The preview's pixels per canvas unit: 1, or 0.5 in Draft quality (1.16). Exports never use it. */
+  private density = 1;
 
   constructor() {
     // The startup probe found software drawing faster here: run every layer again in that mode,
@@ -193,7 +195,7 @@ export class HostPool {
     if (changed) this.publish();
   }
 
-  private createHost(entry: Entry): SketchHost {
+  private createHost(entry: Entry, over: Partial<SketchHostOptions> = {}): SketchHost {
     const { layer } = entry;
     const host: SketchHost = new SketchHost({
       runtime: layer.runtime,
@@ -203,7 +205,6 @@ export class HostPool {
       libraryUrl: guestUrl(layer),
       addonUrls: libraryUrls(layer.libraries, layer.runtime, layer.p5),
       frameMs: this.transport.frameMs,
-      spare: true,
       paramsAt: f => (entry.tracks.length ? resolveLegacyParams(entry.layer.params, entry.layer.values, entry.tracks, f) : null),
       onFrame: () => this.onHostFrame(entry, host),
       onNodes: (info, report) => {
@@ -217,8 +218,45 @@ export class HostPool {
       onLog: (lines, dropped) => {
         if (host === entry.host) this.onLog(entry.layer.id, lines, dropped);
       },
+      density: this.density,
+      // A warm spare was started at density 1.
+      spare: this.density === 1,
+      ...over,
     });
     return host;
+  }
+
+  /**
+   * The preview's density: Draft (0.5) halves each layer's backing size. Every layer runs again at the
+   * frame it was on, as when the raster mode changes.
+   */
+  setDensity(density: number): void {
+    if (density === this.density) return;
+    this.density = density;
+    const { frame } = this.transport.getState();
+    for (const e of this.entries.values()) {
+      this.cancelExact(e);
+      e.dirty = false;
+      const old = e.host;
+      e.off();
+      this.transport.remove(old);
+      this.boot.remove(old);
+      old.dispose();
+      this.adopt(e, this.createHost(e));
+      // Through the boot queue: 50 layers start four at a time, as on open.
+      this.boot.add(e.host, frame);
+    }
+    this.publish();
+  }
+
+  /**
+   * A host for a layer's crisp replay (1.16): its current values and keys, on a cold worker of its own
+   * (p5 reads the density when it loads, so a warm spare cannot be used). Null if the layer is gone.
+   * crisp-replay.ts drives it, loaded on first use.
+   */
+  crispHost(layerId: string, over: Partial<SketchHostOptions>): { host: SketchHost; name: string } | null {
+    const e = this.entries.get(layerId);
+    return e ? { host: this.createHost(e, { spare: false, onNodes: (_i, r) => Object.values(r.previews ?? {}).forEach(b => b.close()), onLog: () => {}, ...over }), name: e.layer.name } : null;
   }
 
   /** Make `host` the layer's live host: the transport steps it and the viewport shows it. */

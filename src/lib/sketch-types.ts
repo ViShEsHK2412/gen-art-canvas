@@ -37,6 +37,7 @@ export interface FrameInfo {
   frame: number;
   /** Document time in ms. */
   timeMs: number;
+  /** The sketch's size in its own units; the bitmap is this times the host's density (1.16). */
   width: number;
   height: number;
 }

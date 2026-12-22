@@ -60,6 +60,25 @@ describe('the picture cache', () => {
     expect(c.cap).toBe(CACHE_MAX);
   });
 
+  it('keeps a held picture over the cap until released (1.16), and an answer pins its keys before storing', () => {
+    const c = new PictureCache(CACHE_MIN);
+    const crisp = ofMb(100);
+    c.set('crisp', crisp);
+    c.hold('crisp');
+    // The evaluator's next frame pins other keys: the held one stays.
+    c.pin(['a']);
+    c.set('a', ofMb(100));
+    c.set('b', ofMb(100));
+    expect(c.has('crisp')).toBe(true);
+    expect(crisp.close).not.toHaveBeenCalled();
+    c.release('crisp');
+    expect(c.has('crisp')).toBe(false);
+    expect(crisp.close).toHaveBeenCalledOnce();
+    // pin(keys, true) adds to the pinned keys instead of replacing them.
+    c.pin(['x'], true);
+    expect(c.isPinned('a') && c.isPinned('x')).toBe(true);
+  });
+
   it('scales within √2 share a bucket', () => {
     expect(scaleBucket(1)).toBe(scaleBucket(1.1));
     expect(scaleBucket(1)).not.toBe(scaleBucket(2));
