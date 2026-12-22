@@ -14,6 +14,7 @@ import { HudPage } from './hud-page';
 import { ArtboardSettingsPage } from './artboard-settings-page';
 import { PaletteFieldPage } from './palette-field-page';
 import { PresetPickerPage } from './preset-picker-page';
+import { CanvasOverlayPage } from './canvas-overlay/page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
   'states/sketch-viewport': () => <SketchViewportStates />,
@@ -40,6 +41,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/preset-picker': () => <PresetPickerPage />,
   'states/popover': () => <PopoverPage />,
   'states/tooltip': () => <TooltipPage />,
+  'states/canvas-overlay': () => <CanvasOverlayPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

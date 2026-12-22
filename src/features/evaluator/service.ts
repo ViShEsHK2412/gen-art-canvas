@@ -8,7 +8,7 @@ import type { CompiledItem } from '@/features/style/compile';
 import { drawnObjects, type Box } from './demand';
 import { Evaluator, isSuperseded, type ObjectResult } from './core';
 import type { EvalRequest, EvalResult, EvaluatorApi, LiveObject, Placement, RunPicture } from './protocol';
-import { drawRun, runScale, runsOf, type RunMember } from './settled';
+import { drawRun, placementMatrix, runScale, runsOf, type RunMember } from './settled';
 
 interface PlacedValue {
   transform: { x: number; y: number; scale: number; rotation: number; anchorX: number; anchorY: number; scaleX: number; scaleY: number };
@@ -114,7 +114,7 @@ export class EvaluatorService implements EvaluatorApi {
       const res = e.results.get(id);
       const placement = res && placementOf(res);
       if (!res || !placement || doc.objects[id]?.kind !== 'shape') continue;
-      liveOut.push({ id, geometry: pack([res.geometry.value as PathData[]]), style: res.styled!.value as CompiledItem[], placement });
+      liveOut.push({ id, geometry: pack([res.geometry.value as PathData[]]), style: res.styled!.value as CompiledItem[], placement, matrix: placementMatrix(placement) });
     }
     return { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs, live: liveOut, bounds: bounds.slice(0, n * 5), order, timings, errors };
   }
