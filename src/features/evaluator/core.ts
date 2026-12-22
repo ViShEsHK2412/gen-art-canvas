@@ -8,9 +8,9 @@ import FastNoiseLite from 'fastnoise-lite';
 import { levels, referenceMap } from '@/features/document/order';
 import type { ParamMeta } from '@/features/document/meta';
 import { BUILT_IN_META } from '@/features/document/meta';
-import { STYLE_META } from '@/features/document/meta-registry';
 import { resolveParam, resolveTransform, type ResolveContext } from '@/features/document/resolve';
-import type { DocObject, DocumentV2, GeneratorObject, Id, Param, ParamValue, ShapeObject, StyleItem } from '@/features/document/types';
+import type { DocObject, DocumentV2, GeneratorObject, Id, Param, ParamValue, PathData, ShapeObject } from '@/features/document/types';
+import { compileStyle } from '@/features/style/compile';
 import { kernel } from '@/features/geometry/kernel';
 import { mulberry32 } from '@/features/geometry/noise';
 import { createGeo } from '@/geo/geo.js';
@@ -119,6 +119,19 @@ function pointsBounds(shapes: readonly { path: readonly (readonly number[])[] }[
   return x0 <= x1 ? [x0, y0, x1, y1] : null;
 }
 
+/** The box of packed coordinates (with control points: never smaller than the shape). */
+function packedBounds(xy: Float32Array): Box | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < xy.length; i += 2) {
+    const x = xy[i]!, y = xy[i + 1]!;
+    if (x < x0) x0 = x;
+    if (y < y0) y0 = y;
+    if (x > x1) x1 = x;
+    if (y > y1) y1 = y;
+  }
+  return x0 <= x1 ? [x0, y0, x1, y1] : null;
+}
+
 /** Bounds after a transform: its corners scaled and turned about the anchor, then moved. */
 function placeBounds(b: Box | null, t: { x: number; y: number; scale: number; rotation: number; anchorX: number; anchorY: number }, sx = 1, sy = 1): Box | null {
   if (!b) return null;
@@ -152,7 +165,7 @@ export interface EvaluatorOptions {
   docSeed?: number;
   /** A code object's declared params' metadata (the session's specs); by value type otherwise. */
   metas?: (id: Id) => Readonly<Record<string, ParamMeta>> | undefined;
-  /** The style step: 1.13 compiles strokes into fills here. By default the style's values, resolved. */
+  /** The style step, in place of the style compile (compileStyle) shapes use by default. */
   style?: (o: ShapeObject, geometry: StageResult, ctx: CopyContext) => { value: unknown; bounds: Box | null };
 }
 
@@ -260,18 +273,11 @@ export class Evaluator {
   private styledOf(o: DocObject, geometry: StageResult, ctx: CopyContext): { value: unknown; bounds: Box | null } | 'same' {
     if (o.kind !== 'shape') return 'same';
     if (this.options.style) return this.options.style(o, geometry, ctx);
-    const read = (path: string, p: Param) => resolveParam(p, STYLE_META[path]!, ctx);
-    let reach = 0;
-    const items = o.style.items
-      .filter(i => i.on) // an item that is off is never pulled
-      .map((i: StyleItem) => {
-        const base = { id: i.id, type: i.type, opacity: read('opacity', i.opacity), color: i.paint.kind === 'solid' ? read('paint/color', i.paint.color) : null };
-        if (i.type !== 'stroke') return base;
-        const width = read('width', i.width) as number;
-        reach = Math.max(reach, width / 2);
-        return { ...base, width, cap: i.cap, join: i.join, dash: i.dash ? { array: i.dash.array, offset: read('dash/offset', i.dash.offset) } : null };
-      });
-    return { value: { items, fillRule: o.style.fillRule }, bounds: grow(geometry.bounds, reach) };
+    // The style compile step (1.13): strokes renderers would draw differently become filled outlines.
+    const items = compileStyle(geometry.value as PathData[], o.style, ctx);
+    let bounds: Box | null = null;
+    for (const item of items) bounds = unionBox(bounds, grow(packedBounds(item.paths.xy), (item.stroke?.width ?? 0) / 2));
+    return { value: items, bounds };
   }
 
   private placedOf(o: DocObject, styled: StageResult, ctx: CopyContext): { value: unknown; bounds: Box | null } {
