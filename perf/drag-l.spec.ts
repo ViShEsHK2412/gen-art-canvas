@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cdp, loadDoc, record, waitForHooks, waitForPictures } from './lib';
+import { cdp, loadDoc, record, waitForCalm, waitForHooks, waitForPictures } from './lib';
 
 // S2 (1.15): dragging a vector object on doc L follows the pointer, with ≤ 8 ms of main-thread work per
 // frame. The whole of L opens (50 sketch layers and 10,000 Shapes), which is also the boot check that
@@ -43,19 +43,7 @@ test('S2: dragging a Shape on doc L, and L opening with no layer stopped', async
 
   // Paused sketch layers may still be delivering their last pictures (L's are 3840 × 2160 each): start
   // once 30 frames in a row are calm, so the drag is measured, not the end of opening.
-  await page.evaluate(
-    () =>
-      new Promise<void>(resolve => {
-        let calm = 0, last = 0;
-        const tick = (now: number) => {
-          calm = last && now - last < 20 ? calm + 1 : 0;
-          last = now;
-          if (calm >= 30) resolve();
-          else requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      }),
-  );
+  await waitForCalm(page);
   const t0 = await task();
   const out = await page.evaluate(
     id =>

@@ -106,3 +106,24 @@ export async function waitForPictures(page: Page, timeout = 120_000): Promise<vo
 }
 
 export const loadDoc = (name: 's' | 'm' | 'l') => JSON.parse(readFileSync(`tests/fixtures/reference-docs/${name}.json`, 'utf8')) as unknown;
+
+/**
+ * Resolves once 30 display frames in a row each took under 20 ms. Paused sketch layers can still be
+ * delivering their last pictures after opening (frames of up to a second on L): what follows is
+ * measured, not the end of opening.
+ */
+export async function waitForCalm(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>(resolve => {
+        let calm = 0, last = 0;
+        const tick = (now: number) => {
+          calm = last && now - last < 20 ? calm + 1 : 0;
+          last = now;
+          if (calm >= 30) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+}

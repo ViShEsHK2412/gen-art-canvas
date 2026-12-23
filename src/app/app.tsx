@@ -460,6 +460,13 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const onRestartLayer = useStableCallback((id: string) => dispatch({ type: 'restart', id }));
   // Artboard handles: on a keyframed value the drag sets the key at the playhead, as the inspector does.
   const onDragTransform = useStableCallback((id: string, patch: Partial<LayerTransform>) => dispatch({ type: 'transform', id, patch, frame: pool.transport.getState().frame }));
+  // A handle drag (1.17): one gesture, re-applied from its start each frame, one undo step on release.
+  const onTransformGesture = useStableCallback((id: string) => {
+    frames.flush();
+    const frame = pool.transport.getState().frame;
+    const g = store.gesture('transform');
+    return { update: (patch: Partial<LayerTransform>) => g.update({ type: 'transform', id, patch, frame }), commit: g.commit, cancel: g.cancel };
+  });
   const onDraft = useStableCallback((draft: string) => selected && dispatch({ type: 'draft', id: selected.id, draft }));
   const onRunCode = useStableCallback(() => selected && !selected.locked && dispatch({ type: 'run', id: selected.id }));
   const onRevertCode = useStableCallback(() => {
@@ -592,7 +599,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <ViewportHost pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} selectedLocked={!!selected && !editable(doc, selected)} />
+          <ViewportHost pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} onTransformGesture={onTransformGesture} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

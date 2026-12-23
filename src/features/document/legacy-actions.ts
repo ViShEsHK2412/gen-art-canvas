@@ -79,6 +79,18 @@ export interface LegacyStore extends V1Store {
   readonly doc: DocumentStore;
   /** Replaces the document with an opened v2 one (a v2 file, or a v1 file migrated), history cleared. */
   loadDocument(state: StoreState): void;
+  /**
+   * A v1 action applied as a gesture (1.17): each `update` runs the action on the state when the
+   * gesture began (D8), never on the last frame's result; `commit` makes one undo step, `cancel` goes
+   * back with none. Another change, or Undo, ends it first, as `DocumentStore.gesture` does.
+   */
+  gesture(label: string): LegacyGesture;
+}
+
+export interface LegacyGesture {
+  update(action: Action): void;
+  commit(): void;
+  cancel(): void;
 }
 
 /** A v1 document (converted) or a v2 document and session (as opened). */
@@ -108,6 +120,17 @@ export function createLegacyStore(initial: DocumentState | StoreState, name = ''
     return history;
   };
 
+  /** One recipe writing v1's result for `action` on `legacy` (the view of `before`) into the v2 state. */
+  const writeBack = (before: StoreState, legacy: DocumentState, action: Action) => {
+    const next = reduce(legacy, action);
+    if (next === legacy) return null;
+    const target = fromLegacy(next, before.doc.name);
+    return (s: Draft<StoreState>) => {
+      reconcile(s.doc as unknown as Draft<Record<string, unknown>>, before.doc as unknown as Record<string, unknown>, target.doc as unknown as Record<string, unknown>);
+      reconcile(s.session as unknown as Draft<Record<string, unknown>>, before.session as unknown as Record<string, unknown>, target.session as unknown as Record<string, unknown>);
+    };
+  };
+
   return {
     doc: store,
     getState,
@@ -123,17 +146,22 @@ export function createLegacyStore(initial: DocumentState | StoreState, name = ''
         store.load({ doc: m.doc, session: m.session });
         return;
       }
+      const recipe = writeBack(before, getState(), action);
+      if (recipe) store.apply(recipe, { mergeKey: mergeKeyOf(action), history: !isFoldOnly(action), label: action.type });
+    },
+    gesture(label) {
+      const g = store.gesture(label, { label });
+      // The start, and its legacy view: every update begins from these.
+      const base = store.getState();
       const legacy = getState();
-      const next = reduce(legacy, action);
-      if (next === legacy) return;
-      const target = fromLegacy(next, before.doc.name);
-      store.apply(
-        s => {
-          reconcile(s.doc as unknown as Draft<Record<string, unknown>>, before.doc as unknown as Record<string, unknown>, target.doc as unknown as Record<string, unknown>);
-          reconcile(s.session as unknown as Draft<Record<string, unknown>>, before.session as unknown as Record<string, unknown>, target.session as unknown as Record<string, unknown>);
+      return {
+        update(action) {
+          // An action that changes nothing from the start (back where it began) still replaces the last frame.
+          g.update(writeBack(base, legacy, action) ?? (() => {}));
         },
-        { mergeKey: mergeKeyOf(action), history: !isFoldOnly(action), label: action.type },
-      );
+        commit: g.commit,
+        cancel: g.cancel,
+      };
     },
   };
 }
