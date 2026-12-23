@@ -5,8 +5,11 @@
 // Import-free on purpose: the same source runs in the sketch worker and is inlined into exported pages.
 // Types: geo.d.ts.
 
-/** `loadNoise`: returns the FastNoiseLite class, for geo.fnl where it is not defined beside geo. */
-export function createGeo(seed = 1, { loadNoise } = {}) {
+/**
+ * `loadNoise`: returns the FastNoiseLite class, for geo.fnl where it is not defined beside geo.
+ * `working`: tells the host a long draw is still working (the sketch worker passes it; elsewhere none).
+ */
+export function createGeo(seed = 1, { loadNoise, working } = {}) {
   const TAU = Math.PI * 2;
   const rand = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
 
@@ -725,6 +728,9 @@ export function createGeo(seed = 1, { loadNoise } = {}) {
   return {
     // The layer's seed: a simulation rebuilt with withSeed(seed, ...) is the same however the frame was reached.
     seed,
+    // Call in a long loop inside one draw (replaying a simulation to the frame): the host then knows
+    // the sketch is working, not stuck. Cheap: it reports at most every 200 ms.
+    working: () => working?.(),
     TAU, rand, withSeed, pick, cellular,
     dist, length, area, centroid, bounds,
     circle, polygon, rect, grid,

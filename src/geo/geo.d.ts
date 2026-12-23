@@ -14,6 +14,12 @@ export interface Cell {
 export interface Geo {
   /** The layer's seed, for withSeed: work seeded from it repeats exactly at any frame. */
   readonly seed: number;
+  /**
+   * Says a long draw is still working. Call it inside a loop that can run for seconds in one draw,
+   * such as stepping a simulation to the frame shown after a setting changed, so it is not stopped as
+   * stuck. Cheap to call every step.
+   */
+  working(): void;
   TAU: number;
   rand(a?: number, b?: number): number;
   withSeed<T>(n: number, fn: () => T): T;

@@ -69,7 +69,7 @@ function open(layer: Layer) {
     if (s.kind === 'error' || s.kind === 'hung') {
       const w = waiting;
       waiting = null;
-      w?.reject(new Error(`${layer.name}: ${s.kind === 'error' ? s.message : 'stopped responding'}`));
+      w?.reject(new Error(`${layer.name}: ${s.kind === 'error' ? s.message : `stopped responding during ${s.phase} (over ${Math.round(s.afterMs / 1000)} s)`}`));
     }
   });
   const next = () => new Promise<number>((resolve, reject) => (waiting = { resolve, reject }));

@@ -749,7 +749,7 @@ return [createGeo, createNodes];`)();
 return FastNoiseLite;`)();
       return fnl;
     };
-    g.geo = createGeo(m.seed, { loadNoise });
+    g.geo = createGeo(m.seed, { loadNoise, working: beatIfDue });
     g.nodes = createNodes(g.geo);
     // Node layers report each node's result (a count, a value or an error) for the editor.
     g.__reportNodes = (info: NodeInfo, report: NodeReport) => post({ type: 'nodes', info, report }, Object.values(report.previews ?? {}));
@@ -814,6 +814,14 @@ async function drawOnce() {
 
 let beat = 0;
 
+/** Tells the host the current draw or batch is still working, at most every 200 ms. */
+function beatIfDue() {
+  if (realNow() - beat > 200) {
+    beat = realNow();
+    post({ type: 'progress' });
+  }
+}
+
 async function advance(frames: number, moveTime: boolean, perFrame?: Record<string, unknown>[], picture = true) {
   beat = realNow();
   try {
@@ -826,10 +834,7 @@ async function advance(frames: number, moveTime: boolean, perFrame?: Record<stri
       }
       await drawOnce();
       // A long batch of slow frames is work, not a hang: tell the host each time one finishes.
-      if (realNow() - beat > 200) {
-        beat = realNow();
-        post({ type: 'progress' });
-      }
+      beatIfDue();
     }
   } catch (err) {
     fail('draw', err);
