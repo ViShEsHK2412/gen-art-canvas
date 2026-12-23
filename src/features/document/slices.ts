@@ -1,7 +1,7 @@
 // The slices panels subscribe to (Phase 1, 1.5). A layer's shell is everything about it except what a
 // slider or the code editor changes many times a second (its values, code and draft), so the panels
 // that show layers as rows or pictures do not re-render while a parameter is scrubbed.
-import type { DocumentState, Layer, LayerGroup } from '@/lib/document';
+import type { DocView as DocumentState, GroupView as LayerGroup, LayerView as Layer } from './views';
 import { isTransformKey } from '@/lib/transform';
 import type { Track } from '@/lib/animation';
 import { isNodeLayer } from '@/nodes/node-layer';

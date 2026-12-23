@@ -2,7 +2,7 @@ import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document
 import { isTransformKey } from '@/lib/transform';
 import { libraryUrls } from '@/lib/libraries';
 import { compose, type ComposeItem } from '@/lib/compose';
-import type { Layer } from '@/lib/document';
+import type { LayerView as Layer } from '@/features/document/views';
 import { RenderCancelled, RenderError, renderLayers, renderStack, type RenderOptions } from '@/lib/render-types';
 import { FPS, type HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';

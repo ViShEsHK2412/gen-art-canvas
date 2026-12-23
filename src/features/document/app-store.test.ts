@@ -2,20 +2,22 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentState } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
 import { TEMPLATES } from '@/test/v1-arbitrary';
-import { createLegacyStore } from './legacy-actions';
-import { toLegacy } from './legacy-view';
+import { createAppStore } from './app-store';
 import { fromLegacy } from './migrate';
 
-// The bridge's behaviour is the actions' own (actions.test.ts checks them against v1); these tests
-// cover what the bridge adds: loading a v1 state, the identity of unchanged layers, and gestures.
+// The store's behaviour is the actions' own (actions.test.ts checks them against v1); these tests
+// cover what the store adds: loading, the identity of unchanged layers, and gestures.
 
-describe('the legacy action bridge', () => {
+/** A v1 state as the store opens it (migrated). */
+const createLegacyStore = (s: DocumentState) => createAppStore(fromLegacy(s, ''));
+
+describe('the app store', () => {
   it('loads a document whole, with an empty history', () => {
-    const bridge = createLegacyStore(toLegacy(fromLegacy({ layers: [], groups: [], selectedId: null, artboard: 'auto', tracks: [], duration: 600, loop: true }, '').doc, { selectedId: null, objects: {} }));
+    const bridge = createLegacyStore({ layers: [], groups: [], selectedId: null, artboard: 'auto', tracks: [], duration: 600, loop: true });
     bridge.dispatch({ type: 'add', preset: PRESETS[0]!, seed: 1 });
     expect(bridge.getHistory().canUndo).toBe(true);
     const other: DocumentState = { layers: [], groups: [], selectedId: null, artboard: { width: 800, height: 600 }, tracks: [], duration: 120, loop: false };
-    bridge.dispatch({ type: 'load', state: other });
+    bridge.load(fromLegacy(other, ''));
     expect(bridge.getState()).toEqual(other);
     expect(bridge.getHistory()).toMatchObject({ canUndo: false, canRedo: false });
   });
@@ -41,7 +43,7 @@ function v1StateSample(): DocumentState {
   return { layers, groups: [], selectedId: null, artboard: 'auto', tracks: [], duration: 600, loop: true };
 }
 
-describe('legacy gestures (1.17)', () => {
+describe('gestures (1.17)', () => {
   const start = () =>
     createLegacyStore({
       layers: [{ id: 'a', name: 'A', runtime: 'p5', code: '', params: [], values: {}, visible: true, locked: false, seed: 1, transform: { x: 0, y: 0, scale: 1, rotation: 0 } } as never],

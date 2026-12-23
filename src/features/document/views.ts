@@ -1,13 +1,17 @@
-// Document v2 seen as v1's DocumentState, so today's panels, the host pool and the exports keep
-// working while Phase 1 moves them over (the strangler rule). Removed in 1.21.
+// The panels' view models (1.21): the v2 document as rows of layers in groups one level deep, with
+// their keys as tracks. This is what the layer list, the inspector, the timeline, the host pool and
+// the exports read; they change the document only through the actions (actions.ts).
 // Memoised per object: an object that did not change (same object, session entry and group) gives
-// the same Layer, so React and the host pool see no change for it.
+// the same LayerView, so React and the host pool see no change for it.
 import type { Track } from '@/lib/animation';
-import type { DocumentState, Layer, LayerGroup } from '@/lib/document';
+import type { DocView, GroupView, LayerView } from '@/lib/doc-view';
 import type { ParamValues } from '@/lib/params';
 import type { ObjectSession, Session } from './session';
 import { codeOf } from './session';
 import type { DocObject, DocumentV2, GeneratorObject, GroupObject, Id, Param, SketchObject } from './types';
+
+export type { DocView, GroupView, LayerView } from '@/lib/doc-view';
+
 
 type CodeObject = SketchObject | GeneratorObject;
 
@@ -19,12 +23,12 @@ const TRANSFORM_TRACKS = [
   ['rotation', '@rotation'],
 ] as const;
 
-const layerCache = new WeakMap<DocObject, { session: ObjectSession; group: Id | null; layer: Layer }>();
+const layerCache = new WeakMap<DocObject, { session: ObjectSession; group: Id | null; layer: LayerView }>();
 const tracksCache = new WeakMap<DocObject, Track[]>();
 const trackCache = new WeakMap<Param, Track>();
-const groupCache = new WeakMap<GroupObject, LayerGroup>();
+const groupCache = new WeakMap<GroupObject, GroupView>();
 
-function toLayer(o: CodeObject, session: ObjectSession, group: Id | null): Layer {
+function toLayer(o: CodeObject, session: ObjectSession, group: Id | null): LayerView {
   const hit = layerCache.get(o);
   if (hit && hit.session === session && hit.group === group) return hit.layer;
   // Values are the declared params' values (v1 dropped the rest); a generator's graph goes back as JSON.
@@ -34,7 +38,7 @@ function toLayer(o: CodeObject, session: ObjectSession, group: Id | null): Layer
     else if (Object.hasOwn(o.params, spec.key)) values[spec.key] = o.params[spec.key]!.value as ParamValues[string];
   }
   const t = o.transform;
-  const layer: Layer = {
+  const layer: LayerView = {
     id: o.id,
     name: o.name,
     runtime: o.kind === 'generator' ? 'canvas' : o.runtime,
@@ -60,7 +64,7 @@ function toLayer(o: CodeObject, session: ObjectSession, group: Id | null): Layer
   return layer;
 }
 
-/** The v1 tracks of one object: transform first, then params in their order. Switched-off keys are not tracks. */
+/** The tracks of one object: transform first, then params in their order. Switched-off keys are not tracks. */
 function tracksOf(o: CodeObject): Track[] {
   const hit = tracksCache.get(o);
   if (hit) return hit;
@@ -80,21 +84,21 @@ function tracksOf(o: CodeObject): Track[] {
   return out;
 }
 
-function toGroup(g: GroupObject): LayerGroup {
+function toGroup(g: GroupObject): GroupView {
   const hit = groupCache.get(g);
   if (hit) return hit;
-  const out: LayerGroup = { id: g.id, name: g.name, visible: g.visible, locked: g.locked, opacity: g.opacity.value, collapsed: g.ui?.collapsed ?? false };
+  const out: GroupView = { id: g.id, name: g.name, visible: g.visible, locked: g.locked, opacity: g.opacity.value, collapsed: g.ui?.collapsed ?? false };
   groupCache.set(g, out);
   return out;
 }
 
 /**
- * The v1 view of a v2 document. v1 has only layers in groups one level deep: a shape (Phase 2) has
- * no v1 layer, and a group inside a group shows its layers in the outer group.
+ * The panels' view of a document: layers in groups one level deep. A shape has no row yet (Phase 2
+ * gives it one), and a group inside a group shows its layers in the outer group.
  */
-export function toLegacy(doc: DocumentV2, session: Session): DocumentState {
-  const layers: Layer[] = [];
-  const groups: LayerGroup[] = [];
+export function docView(doc: DocumentV2, session: Session): DocView {
+  const layers: LayerView[] = [];
+  const groups: GroupView[] = [];
   const tracks: Track[] = [];
   const visit = (ids: Id[], group: Id | null) => {
     for (const id of ids) {

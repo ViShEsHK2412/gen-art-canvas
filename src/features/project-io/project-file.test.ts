@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createDocumentStore, emptyDocument, reduce, type DocumentState } from '@/lib/document';
+import { emptyDocument, type DocumentState } from '@/lib/document';
+import { reduce } from '@/test/v1-reduce';
+import { createAppStore } from '@/features/document/app-store';
+import { fromLegacy } from '@/features/document/migrate';
 import { PRESETS } from '@/lib/presets';
 import { fromProjectFile, ProjectError, toProjectFile } from './project-file';
 
@@ -64,7 +67,7 @@ describe('document', () => {
   });
 
   it('undoes and redoes one step at a time', () => {
-    const store = createDocumentStore(emptyDocument());
+    const store = createAppStore(fromLegacy(emptyDocument(), ''));
     store.dispatch({ type: 'add', preset: PRESETS[0]! });
     store.dispatch({ type: 'artboard', size: { width: 500, height: 500 } });
     store.undo();

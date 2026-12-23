@@ -9,7 +9,8 @@ import { Panel, PanelBody, PanelHeader, PanelTitle } from '@/design-system/compo
 import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
-import { BLEND_MODES, type BlendMode, type Layer, type LayerGroup } from '@/lib/document';
+import { BLEND_MODES, type BlendMode } from '@/lib/document';
+import type { GroupView as LayerGroup, LayerView as Layer } from '@/lib/doc-view';
 import type { ParamSpec, ParamValue, ParamValues } from '@/lib/params';
 import { detectLibraries, LIBRARIES, libraryBlocker, libraryById, type Library } from '@/lib/libraries';
 import type { P5Major } from '@/lib/presets';

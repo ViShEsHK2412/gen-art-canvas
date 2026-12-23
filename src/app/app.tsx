@@ -15,11 +15,13 @@ import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dial
 import { LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
-import { createLegacyStore, type LegacyStore } from '@/features/document/legacy-actions';
+import { createAppStore, type AppStore } from '@/features/document/app-store';
+import type { DocAction, GroupFields } from '@/features/document/actions';
+import type { DocView, LayerView } from '@/features/document/views';
 import { createFrameDispatch, type FrameDispatch } from '@/features/document/frame-dispatch';
 import { createShells, selectedSlice, transformTracksOf, type LayerShell } from '@/features/document/slices';
 import { shallowEqual, useDoc, useSlice } from '@/features/document/use-doc';
-import { emptyDocument, layerFromPreset, editable, randomSeed, stackOf, type Action, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
+import { emptyDocument, layerFromPreset, editable, randomSeed, stackOf, type DocumentState } from '@/lib/document';
 import type { Track } from '@/lib/animation';
 import type { LayerTransform } from '@/lib/transform';
 import { PRESET_SEED, PRESETS } from '@/lib/presets';
@@ -118,8 +120,8 @@ function Counted({ id, children }: { id: string; children: ReactNode }) {
 const SLOW_FPS = 55;
 
 function Editor({ initial, initialName }: { initial: StoreState; initialName: string }) {
-  // The v2 store, behind v1's actions and v1's view of the document until the panels move over (1.21).
-  const [store] = useState<LegacyStore>(() => createLegacyStore(initial, initialName));
+  // The v2 store: panels read its view and change it through the actions.
+  const [store] = useState<AppStore>(() => createAppStore(initial));
   // Scrubs apply once a frame, the latest value per field; any other change applies what waits first.
   const [frames] = useState(() => createFrameDispatch());
   // The canvas camera: outside the document (never in undo) and outside React state.
@@ -128,7 +130,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const [shells] = useState(createShells);
   const doc = useDoc(store, s => editorSlice(s, shells), shallowEqual);
   const history = useSlice(store.subscribe, store.getHistory, h => ({ canUndo: h.canUndo, canRedo: h.canRedo }), shallowEqual);
-  const dispatch = useStableCallback((action: Action) => {
+  const dispatch = useStableCallback((action: DocAction) => {
     frames.flush();
     store.dispatch(action);
   });
@@ -146,7 +148,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     return store.doc.getState().doc;
   });
   /** The document now, with any waiting scrub applied: what saving and exporting read. */
-  const current = useStableCallback((): DocumentState => {
+  const current = useStableCallback((): DocView => {
     frames.flush();
     return store.getState();
   });
@@ -274,7 +276,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const loaded = (r: Opened, where: string) => {
     pool.transport.seek(0);
     frames.cancel(); // a scrub still waiting belongs to the old document
-    store.loadDocument({ doc: r.doc, session: r.session });
+    store.load({ doc: r.doc, session: r.session });
     setName(r.name);
     setSavedRevision(store.getHistory().revision);
     setNote(r.problems.length ? { tone: 'error', text: `Opened "${r.name}" with problems. ${r.problems.join(' ')}` } : { tone: 'info', text: `Opened "${r.name}" from ${where}.` });
@@ -309,7 +311,8 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     folder.current = null;
     setFolderName(null);
     frames.cancel();
-    dispatch({ type: 'load', state: starterDocument() });
+    frames.flush();
+    store.load(fromLegacy(starterDocument(), UNTITLED));
     setName(UNTITLED);
     setSavedRevision(store.getHistory().revision);
     setNote(null);
@@ -456,7 +459,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const onMoveLayer = useStableCallback((id: string, to: number, group?: string | null) => dispatch({ type: 'move', id, to, group }));
   const onGroupLayer = useStableCallback((id: string) => dispatch({ type: 'group', ids: [id] }));
   const onUngroup = useStableCallback((group: string) => dispatch({ type: 'ungroup', group }));
-  const onGroupSet = useStableCallback((group: string, patch: Partial<Omit<LayerGroup, 'id'>>) => dispatch({ type: 'setGroup', group, patch }));
+  const onGroupSet = useStableCallback((group: string, patch: Partial<GroupFields>) => dispatch({ type: 'setGroup', group, patch }));
   const onToggleLayer = useStableCallback((id: string, field: 'visible' | 'locked') => {
     const l = current().layers.find(x => x.id === id);
     if (l) dispatch({ type: 'set', id, patch: { [field]: !l[field] } });
@@ -744,7 +747,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
 const EMPTY_GRAPH_DEF: GraphDef = { nodes: [], edges: [] };
 
 /** What the editor itself shows: compared item by item, so a parameter scrub changes none of it. */
-function editorSlice(s: DocumentState, shells: (layers: readonly Layer[]) => LayerShell[]) {
+function editorSlice(s: DocView, shells: (layers: readonly LayerView[]) => LayerShell[]) {
   const layers = shells(s.layers);
   const selected = layers.find(l => l.id === s.selectedId);
   return {
@@ -760,12 +763,12 @@ function editorSlice(s: DocumentState, shells: (layers: readonly Layer[]) => Lay
 }
 
 type InspectorHostProps = Pick<InspectorProps, 'nodes'> & {
-  store: LegacyStore;
+  store: AppStore;
   frames: FrameDispatch;
   frame: number;
   artboardSize: { width: number; height: number };
-  dispatch: (a: Action) => void;
-  onGroupSet: (group: string, patch: Partial<Omit<LayerGroup, 'id'>>) => void;
+  dispatch: (a: DocAction) => void;
+  onGroupSet: (group: string, patch: Partial<GroupFields>) => void;
   onUngroup: (group: string) => void;
   onDelete: (id: string) => void;
 };
@@ -789,7 +792,7 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
   const onTransform = useStableCallback((patch: Partial<LayerTransform>) => id && dispatch({ type: 'transform', id, patch }));
   const onResetTransform = useStableCallback(() => id && dispatch({ type: 'resetTransform', id }));
   const onResetParams = useStableCallback(() => id && dispatch({ type: 'resetParams', id }));
-  const onGroup = useStableCallback((patch: Partial<Omit<LayerGroup, 'id'>>) => group && onGroupSet(group, patch));
+  const onGroup = useStableCallback((patch: Partial<GroupFields>) => group && onGroupSet(group, patch));
   const onUngroupThis = useStableCallback(() => group && onUngroup(group));
   const onDeleteThis = useStableCallback(() => id && onDelete(id));
   const onNewSeed = useStableCallback((given?: number) => {
@@ -799,7 +802,7 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
     dispatch({ type: 'seeds', seeds: { [id]: seed } });
     return seed;
   });
-  const onArtboard = useStableCallback((size: DocumentState['artboard']) => dispatch({ type: 'artboard', size }));
+  const onArtboard = useStableCallback((size: DocView['artboard']) => dispatch({ type: 'artboard', size }));
   return (
     <Inspector
       layer={s.layer}
@@ -827,10 +830,10 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
 }
 
 /** The fields the code panel shows: a scrub changes none of them. */
-const CODE_FIELDS = ['id', 'name', 'runtime', 'locked', 'code', 'draft', 'problem', 'runnable'] as const satisfies readonly (keyof Layer)[];
-const sameCode = (a: Layer | null, b: Layer | null) => a === b || (!!a && !!b && CODE_FIELDS.every(k => a[k] === b[k]));
+const CODE_FIELDS = ['id', 'name', 'runtime', 'locked', 'code', 'draft', 'problem', 'runnable'] as const satisfies readonly (keyof LayerView)[];
+const sameCode = (a: LayerView | null, b: LayerView | null) => a === b || (!!a && !!b && CODE_FIELDS.every(k => a[k] === b[k]));
 
-function CodePanelHost({ store, layerId, ...rest }: Omit<ComponentProps<typeof CodePanel>, 'layer'> & { store: LegacyStore; layerId: string | null }) {
+function CodePanelHost({ store, layerId, ...rest }: Omit<ComponentProps<typeof CodePanel>, 'layer'> & { store: AppStore; layerId: string | null }) {
   const layer = useDoc(store, s => (layerId ? (s.layers.find(l => l.id === layerId) ?? null) : null), sameCode);
   return <CodePanel layer={layer} {...rest} />;
 }
@@ -838,7 +841,7 @@ function CodePanelHost({ store, layerId, ...rest }: Omit<ComponentProps<typeof C
 const NO_TRACKS: readonly Track[] = [];
 
 /** The node editor, with what its exposed inputs are set to at the playhead (keyframes included). */
-function NodeEditorHost({ store, frame, ...rest }: Omit<ComponentProps<typeof NodeEditor>, 'layerValues'> & { store: LegacyStore; frame: number }) {
+function NodeEditorHost({ store, frame, ...rest }: Omit<ComponentProps<typeof NodeEditor>, 'layerValues'> & { store: AppStore; frame: number }) {
   const { layerId, graph } = rest;
   // As JSON text, so the editor redraws when one of them changes, not on every frame of playback.
   const exposedJson = useDoc(store, s => {
@@ -853,14 +856,14 @@ function NodeEditorHost({ store, frame, ...rest }: Omit<ComponentProps<typeof No
 }
 
 /** The timeline on its own slice: layer names and params, tracks, duration and loop. */
-function TimelineHost({ store, ...rest }: Omit<ComponentProps<typeof Timeline>, 'layers' | 'tracks' | 'duration' | 'loop'> & { store: LegacyStore }) {
+function TimelineHost({ store, ...rest }: Omit<ComponentProps<typeof Timeline>, 'layers' | 'tracks' | 'duration' | 'loop'> & { store: AppStore }) {
   const [shells] = useState(createShells);
   const s = useDoc(store, d => ({ layers: shells(d.layers), tracks: d.tracks, duration: d.duration, loop: d.loop }), shallowEqual);
   return <Timeline layers={s.layers} tracks={s.tracks} duration={s.duration} loop={s.loop} {...rest} />;
 }
 
 /** The export dialog follows the document only while it is open. */
-function ExportHost({ store, open, ...rest }: Omit<ComponentProps<typeof ExportDialog>, 'doc'> & { store: LegacyStore }) {
+function ExportHost({ store, open, ...rest }: Omit<ComponentProps<typeof ExportDialog>, 'doc'> & { store: AppStore }) {
   const doc = useDoc(
     store,
     s => s,

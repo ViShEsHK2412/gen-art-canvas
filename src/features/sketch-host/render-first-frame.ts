@@ -1,5 +1,5 @@
 import { libraryUrls } from '@/lib/libraries';
-import type { Layer } from '@/lib/document';
+import type { LayerView as Layer } from '@/features/document/views';
 import { RenderCancelled, RenderError } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 import { SketchHost } from './host';
