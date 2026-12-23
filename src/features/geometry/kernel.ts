@@ -86,7 +86,16 @@ const fromPathD = (p: readonly { x: number; y: number }[]) => {
 };
 
 /** Polygons of paths at a tolerance (an open path fills as if closed, as a canvas fill does). */
-const polys = (paths: readonly PathData[], tolerance: number): PathsD => flatten(paths, tolerance).map(l => toPathD(l.xy)).filter(p => p.length >= 3);
+/**
+ * Polygons of paths for Clipper2 checks. Each path is flattened at least as finely as its own size
+ * asks: a small circle far from the others would otherwise be flattened at the whole set's tolerance
+ * and lose area (a radius-1 circle 150 units from another lost 0.1%, past the guard's 1e-3).
+ */
+const polys = (paths: readonly PathData[], tolerance: number): PathsD =>
+  paths
+    .flatMap(p => flatten([p], Math.min(tolerance, checkTolerance(extent([p]).diag))))
+    .map(l => toPathD(l.xy))
+    .filter(p => p.length >= 3);
 
 const RULE: Record<FillRule, ClipperRule> = { nonzero: ClipperRule.NonZero, evenodd: ClipperRule.EvenOdd };
 const JOIN: Record<Join, JoinType> = { miter: JoinType.Miter, round: JoinType.Round, bevel: JoinType.Bevel };

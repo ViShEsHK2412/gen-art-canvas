@@ -67,8 +67,14 @@ describe('areas', () => {
         const union = kernel.area(kernel.boolean('unite', a, b, 'nonzero').paths);
         expect(Math.abs(union - (areaA + areaB - overlap))).toBeLessThanOrEqual(1e-3 * Math.max(areaA, areaB));
       }),
-      { numRuns: 120 },
+      { numRuns: Number(process.env.KERNEL_RUNS ?? 120) },
     );
+  });
+
+  it('the area of small shapes far apart is each shape’s, however far (was flattened at the pair’s size)', () => {
+    const a = [circle(0, 0, 1)], b = [circle(0, 151, 1)];
+    const both = kernel.area(kernel.boolean('unite', a, b, 'nonzero').paths);
+    expect(Math.abs(both - kernel.area(a) - kernel.area(b))).toBeLessThanOrEqual(1e-4 * kernel.area(a));
   });
 
   it('a rectangle’s area is exact, and a circle’s is πr² to the accuracy of four cubics', () => {
