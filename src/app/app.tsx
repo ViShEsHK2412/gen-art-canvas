@@ -163,7 +163,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     // Exports the current document exactly as the export dialog would, returned as a data URL.
     // Loaded on call, so the hooks add nothing to the app's own loading.
     exposeForTests('exportFile', async (format: ExportFormat, s: Partial<ExportSettings> & { width: number; height: number }) => {
-      const [{ runExport }, { renderFrames }] = await Promise.all([import('@/features/export/encode'), import('@/features/sketch-host/render-frames')]);
+      const [{ runExport }, { renderFrames }] = await Promise.all([import('@/features/export/export-client'), import('@/features/sketch-host/render-frames')]);
       const handle = await (await navigator.storage.getDirectory()).getFileHandle(`test-export.${format}`, { create: true });
       const settings: ExportSettings = { format, density: 1, background: 'black', from: 0, to: 0, fps: format === 'gif' ? 20 : 30, quality: 'high', ...s };
       await runExport(renderFrames, current(), settings, { kind: 'file', handle }, new AbortController().signal, () => {});
@@ -174,6 +174,8 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         reader.readAsDataURL(file);
       });
     });
+    // How many export workers were made (one, on the first export, then kept). Importing the client makes none.
+    exposeForTests('exportWorkers', async () => (await import('@/features/export/export-client')).exportWorkers.created);
     // A video's first frame as a PNG data URL, decoded with mediabunny (a <video> element is not exact).
     exposeForTests('firstVideoFrame', async (url: string) => {
       const m = await import('mediabunny');

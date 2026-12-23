@@ -9,7 +9,8 @@ import type { Background } from '@/lib/compose';
 import { RenderCancelled, RenderError, renderLayers, type RenderDocument, type RenderFrames, type RenderSvg } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 import { slug } from '@/lib/text';
-import { FORMATS, RATES, checkSupport, formatInfo, isAnimated, isVideo, runExport, save, type Destination, type ExportFormat, type ExportResult, type VideoQuality } from './encode';
+import { FORMATS, RATES, checkSupport, formatInfo, isAnimated, isVideo, save, type Destination, type ExportFormat, type ExportResult, type VideoQuality } from './encode';
+import { runExport } from './export-client';
 import { buildHtmlPage } from './html-page';
 
 /** Largest side we render; bigger canvases fail or exhaust memory in most browsers. */

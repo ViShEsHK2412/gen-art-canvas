@@ -1,6 +1,6 @@
 import type { Quality } from 'mediabunny';
 import type { Background } from '@/lib/compose';
-import { RenderCancelled, RenderError, type RenderDocument, type RenderFrames } from '@/lib/render-types';
+import { RenderError } from '@/lib/render-types';
 import { FPS } from '@/lib/sketch-types';
 
 export type ExportFormat = 'mp4' | 'webm' | 'gif' | 'png' | 'png-sequence' | 'svg' | 'html';
@@ -26,8 +26,11 @@ const quality = async (q: VideoQuality): Promise<Quality> => {
   return { medium: m.QUALITY_MEDIUM, high: m.QUALITY_HIGH, best: m.QUALITY_VERY_HIGH }[q];
 };
 
-/** Loads the encoders (mediabunny for video, gifenc) ahead of an export, so it starts at once. */
-export const preloadEncoders = () => Promise.all([media(), import('gifenc')]);
+/**
+ * Loads mediabunny ahead of an export, for the dialog's codec check. The encoders themselves run in
+ * the export worker (export-client.ts), which is made on the first export.
+ */
+export const preloadEncoders = () => media();
 
 export const isVideo = (f: ExportFormat) => f === 'mp4' || f === 'webm';
 /** Formats rendered frame by frame (not one frame, an SVG or the live web page). */
@@ -129,134 +132,4 @@ export async function save(dest: Destination, blob: Blob): Promise<string> {
     return dest.name;
   }
   throw new RenderError('A single file cannot be saved into a folder.');
-}
-
-/** Renders and encodes one export. Rejects with ExportCancelled when the signal aborts. */
-export async function runExport(renderFrames: RenderFrames, doc: RenderDocument, s: ExportSettings, dest: Destination, signal: AbortSignal, onProgress: (p: ExportProgress) => void): Promise<ExportResult> {
-  const frames = s.format === 'png' ? [s.from] : sampleFrames(s.from, s.to, s.fps);
-  const total = frames.length;
-  const render = (onFrame: (c: OffscreenCanvas, i: number) => Promise<void> | void) =>
-    renderFrames({
-      doc,
-      width: s.width,
-      height: s.height,
-      artboard: s.artboard,
-      density: s.density,
-      background: s.background,
-      frames,
-      signal,
-      onFrame: async (c, i) => {
-        await onFrame(c, i);
-        onProgress({ done: i + 1, total });
-      },
-    });
-  onProgress({ done: 0, total });
-
-  if (s.format === 'png') {
-    let blob: Blob | null = null;
-    await render(async c => {
-      blob = await c.convertToBlob({ type: 'image/png' });
-    });
-    const name = await save(dest, blob!);
-    return { name, bytes: (blob as Blob | null)?.size ?? 0, frames: 1 };
-  }
-
-  if (s.format === 'png-sequence') {
-    if (dest.kind !== 'folder') throw new RenderError('A PNG sequence needs a folder.');
-    let bytes = 0;
-    const digits = Math.max(4, String(total).length);
-    await render(async (c, i) => {
-      const blob = await c.convertToBlob({ type: 'image/png' });
-      const file = await dest.handle.getFileHandle(`frame-${String(i + 1).padStart(digits, '0')}.png`, { create: true });
-      const w = await file.createWritable();
-      await w.write(blob);
-      await w.close();
-      bytes += blob.size;
-    });
-    return { name: dest.handle.name, bytes, frames: total };
-  }
-
-  if (s.format === 'gif') {
-    const { GIFEncoder, nearestColorIndex, quantize } = await import('gifenc');
-    const gif = GIFEncoder();
-    const delay = Math.round(1000 / s.fps);
-    // One palette for every frame, so colours don't flicker from frame to frame. A palette needs to
-    // see the frames before any is written, and a second render pass costs nearly a whole export
-    // (sketches that build up over time simulate from frame 0 each pass), so frames are rendered once
-    // and kept as lossless PNGs, which are small, while every frame lends a sample of its pixels to
-    // the palette. Then each PNG is decoded, mapped to the palette and written, in order.
-    const stride = 4 * Math.max(1, Math.ceil(total / GIF_SAMPLES)); // about 16 frames' worth of every 4th pixel
-    const pngs: Blob[] = [];
-    const parts: Uint8ClampedArray[] = [];
-    await render(async c => {
-      const data = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-      const part = new Uint8ClampedArray(Math.ceil(data.length / (stride * 4)) * 4);
-      for (let p = 0, j = 0; p < data.length; p += stride * 4, j += 4) part.set(data.subarray(p, p + 4), j);
-      parts.push(part);
-      pngs.push(await c.convertToBlob({ type: 'image/png' }));
-    });
-    const sample = new Uint8ClampedArray(parts.reduce((n, p) => n + p.length, 0));
-    parts.reduce((at, p) => (sample.set(p, at), at + p.length), 0);
-    const palette = quantize(sample, 256);
-    const toIndices = paletteIndexer(palette, nearestColorIndex);
-    // The palette goes with the first frame only: it becomes the global colour table, and later
-    // frames, written without one, have no local table.
-    onProgress({ done: 0, total, stage: 'colours' });
-    for (let i = 0; i < pngs.length; i++) {
-      if (signal.aborted) throw new RenderCancelled();
-      const bitmap = await createImageBitmap(pngs[i]!, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      gif.writeFrame(toIndices(data), canvas.width, canvas.height, i === 0 ? { palette, delay, repeat: 0 } : { delay });
-      pngs[i] = new Blob(); // let the PNG go
-      onProgress({ done: i + 1, total, stage: 'colours' });
-    }
-    gif.finish();
-    const blob = new Blob([gif.bytes() as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
-    const name = await save(dest, blob);
-    return { name, bytes: blob.size, frames: total };
-  }
-
-  // Video: frames are composed on a canvas and encoded as they arrive.
-  const problem = await checkSupport(s.format, s.width, s.height, s.quality);
-  if (problem) throw new RenderError(problem);
-  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, StreamTarget, WebMOutputFormat } = await media();
-  const q = await quality(s.quality);
-  type Source = InstanceType<typeof CanvasSource>;
-  // With a file to write to, the video streams straight into it, so a long export never has to fit
-  // in memory. A download has to be built in memory first.
-  const writable = dest.kind === 'file' ? await dest.handle.createWritable() : null;
-  const buffer = writable ? null : new BufferTarget();
-  const target = writable ? new StreamTarget(writable as unknown as WritableStream, { chunked: true }) : buffer!;
-  const output = new Output({ format: s.format === 'mp4' ? new Mp4OutputFormat({ fastStart: writable ? 'reserve' : 'in-memory' }) : new WebMOutputFormat(), target });
-  let source: Source | null = null;
-  let started = false;
-  try {
-    await render(async (c, i) => {
-      if (!source) {
-        source = new CanvasSource(c, { codec: s.format === 'mp4' ? 'avc' : 'vp9', quality: q, keyFrameInterval: 2 });
-        output.addVideoTrack(source, { frameRate: s.fps, maximumPacketCount: total });
-        await output.start();
-        started = true;
-      }
-      await source.add(i / s.fps, 1 / s.fps);
-    });
-    await output.finalize();
-  } catch (err) {
-    if (started) await output.cancel().catch(() => {});
-    await writable?.abort().catch(() => {});
-    // Leave nothing half-made behind (remove() is in Chromium; elsewhere the file stays empty).
-    if (dest.kind === 'file') await (dest.handle as FileSystemFileHandle & { remove?: () => Promise<void> }).remove?.().catch(() => {});
-    throw err;
-  }
-  if (writable && dest.kind === 'file') {
-    const file = await dest.handle.getFile();
-    return { name: dest.handle.name, bytes: file.size, frames: total };
-  }
-  const blob = new Blob([buffer!.buffer!], { type: formatInfo(s.format).mime });
-  const name = await save(dest, blob);
-  return { name, bytes: blob.size, frames: total };
 }

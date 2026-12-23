@@ -29,6 +29,18 @@ test('startup loads no CodeMirror, xyflow or mediabunny; the idle prefetch loads
   }
 });
 
+test('the export worker is made on the first export, not before, and kept for the next', async ({ page }) => {
+  await openStarter(page);
+  // The idle prefetch has loaded the export panel by now; it makes no worker.
+  await expect.poll(async () => (await resources(page)).some(r => HEAVY.mediabunny.test(r.name)), { timeout: 3_000 }).toBe(true);
+  expect(await page.evaluate(() => window.__gac.exportWorkers())).toBe(0);
+  const png = await page.evaluate(() => window.__gac.exportFile('png', { width: 64, height: 64 }));
+  expect(png.startsWith('data:image/png')).toBe(true);
+  expect(await page.evaluate(() => window.__gac.exportWorkers())).toBe(1);
+  await page.evaluate(() => window.__gac.exportFile('gif', { width: 64, height: 64, to: 6 }));
+  expect(await page.evaluate(() => window.__gac.exportWorkers())).toBe(1);
+});
+
 test('a lazy panel keeps its panel and tabs while it loads, then shows the panel', async ({ page }) => {
   // Loading held back, so the fallback can be seen: the node editor's code waits until released.
   let release = () => {};
