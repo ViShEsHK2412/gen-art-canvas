@@ -15,6 +15,7 @@ import { ArtboardSettingsPage } from './artboard-settings-page';
 import { PaletteFieldPage } from './palette-field-page';
 import { PresetPickerPage } from './preset-picker-page';
 import { CanvasOverlayPage } from './canvas-overlay/page';
+import { CommandSearchPage } from './command-search/page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
   'states/sketch-viewport': () => <SketchViewportStates />,
@@ -42,6 +43,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/popover': () => <PopoverPage />,
   'states/tooltip': () => <TooltipPage />,
   'states/canvas-overlay': () => <CanvasOverlayPage />,
+  'states/command-search': () => <CommandSearchPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

@@ -231,6 +231,24 @@
       "name": "Earcut",
       "url": "https://github.com/mapbox/earcut",
       "shipped": "bundle"
+    },
+    {
+      "package": "tinykeys",
+      "name": "tinykeys",
+      "url": "https://github.com/jamiebuilds/tinykeys",
+      "shipped": "bundle"
+    },
+    {
+      "package": "cmdk",
+      "name": "cmdk",
+      "url": "https://cmdk.paco.me",
+      "shipped": "bundle"
+    },
+    {
+      "package": "@radix-ui/react-dialog",
+      "name": "Radix UI primitives (used inside cmdk)",
+      "url": "https://www.radix-ui.com/primitives",
+      "shipped": "bundle"
     }
   ]
 }

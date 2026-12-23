@@ -1,6 +1,8 @@
 {
   "autosave.m.main-thread": 0.4,
   "autosave.m.main-thread@4x": 1.2,
+  "command-search.open": 142.9,
+  "command-search.open@gpu": 36.4,
   "contexts.l.peak": 3,
   "drag.l.frame.p95@gpu": 7,
   "drag.l.lag.p95@gpu": 0,

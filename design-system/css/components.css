@@ -1309,3 +1309,22 @@ html[data-resizing] * { user-select: none; }
 .preset-card__name { font-size: var(--font-size-ui); color: var(--color-fg-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preset-card__shows { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .preset-card__dice { position: absolute; top: var(--space-3); right: var(--space-3); visibility: hidden; }
+
+/* Command search (src/features/input/command-search.tsx): a dialog holding cmdk's list, its rows the menu's. */
+/* The list runs to the dialog's edges, as menu rows do: the body's side padding is taken back here. */
+.command-search { display: grid; gap: var(--space-4); margin: 0 calc(var(--space-6) * -1) calc(var(--space-4) * -1); }
+.command-search .input-wrap { margin-inline: var(--space-6); }
+.command-search__list { max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.command-search__group [cmdk-group-heading] { padding: var(--space-3) var(--space-6) var(--space-2); font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
+.command-search__item { padding-inline: var(--space-6); cursor: default; }
+.command-search__item[data-selected="true"] { background: var(--color-solid-rest); color: var(--color-fg-inverse); }
+.command-search__item[data-selected="true"] .icon,
+.command-search__item[data-selected="true"] .kbd { color: var(--color-fg-inverse); }
+.command-search__item[data-selected="true"] .kbd > kbd { border-color: currentColor; }
+/* cmdk writes data-disabled="false" on enabled rows, which the menu's [data-disabled] rule would grey out. */
+.command-search__item[data-disabled="false"]:not([data-selected="true"]) { color: var(--color-fg-primary); }
+.command-search__item[data-disabled="false"]:not([data-selected="true"]) .icon { color: var(--color-icon-default); }
+.command-search__item[data-disabled="true"] { color: var(--color-fg-disabled); }
+.command-search__item[data-disabled="true"] .icon { color: var(--color-icon-disabled); }
+.command-search__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-search__empty { padding: var(--space-6); color: var(--color-fg-tertiary); font-size: var(--font-size-ui); overflow-wrap: anywhere; }

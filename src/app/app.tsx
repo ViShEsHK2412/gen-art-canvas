@@ -1,3 +1,5 @@
+import { commands, useCommands } from '@/features/input/commands';
+import { bindKeys } from '@/features/input/keymap';
 import { LEGACY_RESOLVE, resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
 import { Profiler, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
@@ -27,7 +29,7 @@ import { NodeProperties } from '@/components/node-properties';
 import { graphOf, isCodeNode, NODE_PRESET } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { useStableCallback } from './use-stable-callback';
-import { CodePanel, ExportDialog, NodeCodePanel, NodeEditor, prefetch, prefetchAllWhenIdle, prefetchTimes, Timeline } from './lazy-panels';
+import { CodePanel, CommandSearch, ExportDialog, loadCommandSearch, NodeCodePanel, NodeEditor, prefetch, prefetchAllWhenIdle, prefetchTimes, Timeline } from './lazy-panels';
 import { PanelLoading } from '@/components/panel-loading';
 import { paceNote, StatusBar } from '@/components/status-bar';
 import type { ExportFormat, ExportSettings } from '@/features/export/encode';
@@ -394,39 +396,36 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   });
   // Stable, so the memoized canvas does not re-render when play state changes.
   const togglePlay = useCallback(() => actions.current.toggle(), []);
+  const [searching, setSearching] = useState(false);
+  // Shortcuts and command search (1.18): every command here, the canvas's in the canvas. Save, Open,
+  // Export and focus mode work while typing in a field, as they always did; Undo and Redo leave a
+  // field its own.
+  useCommands([
+    { id: 'file.save', label: 'Save', group: 'File', keys: ['$mod+KeyS'], inFields: true, run: () => void actions.current.save(false) },
+    { id: 'file.save-as', label: 'Save as…', group: 'File', keywords: ['copy', 'folder'], keys: ['$mod+Shift+KeyS'], inFields: true, run: () => void actions.current.save(true) },
+    { id: 'file.open', label: 'Open…', group: 'File', keywords: ['project', 'file'], keys: ['$mod+KeyO'], inFields: true, run: () => void actions.current.open() },
+    { id: 'file.export', label: 'Export…', group: 'File', keywords: ['png', 'gif', 'video', 'svg', 'web page'], keys: ['$mod+Shift+KeyE'], inFields: true, when: () => doc.layers.length > 0, run: () => actions.current.exportOpen() },
+    { id: 'edit.undo', label: 'Undo', group: 'Edit', keys: ['$mod+KeyZ'], repeat: true, when: () => history.canUndo, run: undo },
+    { id: 'edit.redo', label: 'Redo', group: 'Edit', keys: ['$mod+Shift+KeyZ', '$mod+KeyY'], repeat: true, when: () => history.canRedo, run: redo },
+    { id: 'layer.add', label: 'Add from preset…', group: 'Layer', keywords: ['new', 'sketch', 'preset', 'layer'], run: () => openAdd() },
+    { id: 'layer.restart', label: 'Restart layer', group: 'Layer', keywords: ['reset', 'run again', 'frame 0'], when: () => !!selected, run: () => selected && onRestartLayer(selected.id) },
+    {
+      id: 'layer.new-seed',
+      label: 'New seed',
+      group: 'Layer',
+      keywords: ['random', 'reseed', 'variation'],
+      when: () => !!selected && editable(current(), selected),
+      run: () => selected && dispatch({ type: 'seeds', seeds: { [selected.id]: randomSeed() } }),
+    },
+    { id: 'playback.toggle', label: 'Play / pause', group: 'Playback', shownKeys: ['Space'], run: togglePlay },
+    { id: 'search.open', label: 'Search commands', group: 'Help', keywords: ['command palette', 'find', 'shortcuts'], keys: ['$mod+KeyK', 'F3'], inFields: true, run: () => void loadCommandSearch().then(() => setSearching(true)) },
+    { id: 'view.focus', label: 'Focus mode', group: 'View', keywords: ['hide panels', 'fullscreen'], keys: ['$mod+Backslash'], inFields: true, run: () => actions.current.focus() },
+  ]);
   useEffect(() => {
-    const typing = (t: Element | null) => !!t?.closest('input, textarea, select, [contenteditable="true"], .cm-editor');
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const t = e.target instanceof Element ? e.target : null;
-      const mod = e.ctrlKey || e.metaKey;
-      const k = e.key.toLowerCase();
-      const a = actions.current;
-      if (mod && k === 's') {
-        e.preventDefault();
-        void a.save(e.shiftKey);
-      } else if (mod && e.shiftKey && k === 'e') {
-        e.preventDefault();
-        a.exportOpen();
-      } else if (mod && k === 'o') {
-        e.preventDefault();
-        void a.open();
-      } else if (mod && !typing(t) && k === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-      } else if (mod && !typing(t) && k === 'y') {
-        e.preventDefault();
-        redo();
-      } else if (mod && e.code === 'Backslash') {
-        // Focus mode: every panel hidden. Esc does not leave it; Ctrl+\ again does.
-        e.preventDefault();
-        a.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
+    const k = bindKeys(commands);
+    exposeForTests('commands', { registry: commands, runs: k.runs, dry: k.dry });
+    return k.dispose;
+  }, []);
 
   // Ctrl+V outside a text field: treat the clipboard text as a sketch to add.
   useEffect(() => {
@@ -681,6 +680,11 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
 
       <StatusBar status={overall} pace={pace} note={note} artboard={artboard} layerCount={doc.layers.length} />
 
+      {searching && (
+        <Suspense fallback={null}>
+          <CommandSearch open onClose={() => setSearching(false)} />
+        </Suspense>
+      )}
       {/* Mounted from its first open on, so closing keeps its settings. */}
       {exportMounted && (
         <Suspense fallback={null}>
