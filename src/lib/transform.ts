@@ -1,6 +1,5 @@
 // Where a layer sits on the artboard: moved, scaled and rotated around an anchor, keyframeable.
 // Every surface that places layers (viewport, video and PNG export, SVG, the web page) uses placement().
-import { valueAt, type Track } from './animation';
 import type { ParamSpec } from './params';
 
 export interface LayerTransform {
@@ -39,17 +38,6 @@ export function clampTransform(key: TransformKey, v: number): number {
   const s = transformSpec(key)!;
   if (!Number.isFinite(v)) return s.value;
   return Math.max(s.min!, Math.min(s.max!, v));
-}
-
-/** The layer's transform at a frame: animated values from their tracks, the rest as set. */
-export function transformAt(t: LayerTransform, tracks: readonly Track[], frame: number): LayerTransform {
-  let out = t;
-  for (const track of tracks) {
-    if (!isTransformKey(track.param) || !track.keys.length) continue;
-    const v = valueAt(track, frame, transformSpec(track.param)!);
-    if (typeof v === 'number') out = { ...out, [TRANSFORM_KEYS[track.param]]: v };
-  }
-  return out;
 }
 
 /** A 2D affine matrix [a, b, c, d, e, f], as canvas setTransform and SVG matrix() take it. */

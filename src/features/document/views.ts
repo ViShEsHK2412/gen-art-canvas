@@ -6,6 +6,9 @@
 import type { Track } from '@/lib/animation';
 import type { DocView, GroupView, LayerView } from '@/lib/doc-view';
 import type { ParamValues } from '@/lib/params';
+import type { LayerTransform } from '@/lib/transform';
+import { metaFromSpec } from './meta-registry';
+import { contextAt, resolveParam, resolveTransform } from './resolve';
 import type { ObjectSession, Session } from './session';
 import { codeOf } from './session';
 import type { DocObject, DocumentV2, GeneratorObject, GroupObject, Id, Param, SketchObject } from './types';
@@ -23,6 +26,14 @@ const TRANSFORM_TRACKS = [
   ['rotation', '@rotation'],
 ] as const;
 
+/** The v2 object each view came from, so surfaces resolve its real Params (keys, later controllers). */
+const objectOf = new WeakMap<object, CodeObject>();
+
+/** A slimmer view of a layer (a shell) reads the same object's values. */
+export function linkView(to: object, from: LayerView): void {
+  const o = objectOf.get(from);
+  if (o) objectOf.set(to, o);
+}
 const layerCache = new WeakMap<DocObject, { session: ObjectSession; group: Id | null; layer: LayerView }>();
 const tracksCache = new WeakMap<DocObject, Track[]>();
 const trackCache = new WeakMap<Param, Track>();
@@ -61,6 +72,7 @@ function toLayer(o: CodeObject, session: ObjectSession, group: Id | null): Layer
     group,
   };
   layerCache.set(o, { session, group, layer });
+  objectOf.set(layer, o);
   return layer;
 }
 
@@ -116,3 +128,85 @@ export function docView(doc: DocumentV2, session: Session): DocView {
   visit(doc.root, null);
   return { layers, groups, selectedId: session.selectedId, artboard: doc.artboard, tracks, duration: doc.duration, loop: doc.loop };
 }
+
+// ---- Animated values ----------------------------------------------------------------------------------
+
+/** A Param that changes over time: keys, another controller, or an extra switched on. */
+const moving = (p: Param) => (p.main.kind === 'fixed' ? p.extras.some(x => x.on) : p.main.kind !== 'keys' || !!p.keys?.length);
+
+/** Keys from a track as a Param: for a layer made outside a document (a preset, a state page). */
+const keyedParam = (value: unknown, track: Track): Param => ({ value: value as Param['value'], main: { kind: 'keys' }, keys: track.keys as Param['keys'], extras: [] });
+
+/**
+ * The layer's Params by key: its object's, or, for a layer made outside a document, its values with
+ * `tracks` (its keys) as Params.
+ */
+function paramsOf(l: LayerView, tracks: readonly Track[] | undefined): Readonly<Record<string, Param>> | null {
+  const o = objectOf.get(l);
+  if (o) return o.params;
+  if (!tracks?.length) return null;
+  const out: Record<string, Param> = {};
+  for (const t of tracks) if (t.layerId === l.id && t.keys.length) out[t.param] = keyedParam(l.values[t.param], t);
+  return out;
+}
+
+/** Whether any parameter the layer's code declares changes over time. */
+export function paramsAnimated(l: LayerView, tracks?: readonly Track[]): boolean {
+  const ps = paramsOf(l, tracks);
+  return !!ps && l.params.some(sp => Object.hasOwn(ps, sp.key) && moving(ps[sp.key]!));
+}
+
+/**
+ * The layer's parameter values at `frame`: its own values when nothing is animated (the same object).
+ * `tracks` is read only for a layer made outside a document.
+ */
+export function layerParamsAt(l: LayerView, frame: number, tracks?: readonly Track[]): ParamValues {
+  const ps = paramsOf(l, tracks);
+  if (!ps || !l.params.some(sp => Object.hasOwn(ps, sp.key) && moving(ps[sp.key]!))) return l.values;
+  const o = objectOf.get(l);
+  const ctx = contextAt(frame, o?.id ?? '', o?.seed ?? 0);
+  const out: ParamValues = { ...l.values };
+  for (const sp of l.params) {
+    const p = Object.hasOwn(ps, sp.key) ? ps[sp.key]! : null;
+    if (p && moving(p)) out[sp.key] = resolveParam(p.value === undefined ? { ...p, value: sp.value as Param['value'] } : p, metaFromSpec(sp), ctx) as ParamValues[string];
+  }
+  return out;
+}
+
+const TRANSFORM_FIELDS = ['x', 'y', 'scale', 'rotation'] as const;
+
+/** A layer, or a slimmer view of one (a shell): what reading its transform needs. */
+type TransformHolder = Pick<LayerView, 'id' | 'transform'>;
+
+/** The layer's transform as Params: its object's, or its transform with `tracks` as keys. */
+function transformOf(l: TransformHolder, tracks: readonly Track[] | undefined): Readonly<Record<(typeof TRANSFORM_FIELDS)[number], Param<number>>> | null {
+  const o = objectOf.get(l);
+  if (o) return o.transform;
+  if (!tracks?.length) return null;
+  const out = {} as Record<(typeof TRANSFORM_FIELDS)[number], Param<number>>;
+  for (const k of TRANSFORM_FIELDS) {
+    const t = tracks.find(x => x.layerId === l.id && x.param === `@${k}` && x.keys.length);
+    out[k] = (t ? keyedParam(l.transform[k], t) : { value: l.transform[k], main: { kind: 'fixed' }, extras: [] }) as Param<number>;
+  }
+  return out;
+}
+
+/** Whether the layer's position, scale or rotation changes over time. */
+export function transformAnimated(l: TransformHolder, tracks?: readonly Track[]): boolean {
+  const t = transformOf(l, tracks);
+  return !!t && TRANSFORM_FIELDS.some(k => moving(t[k]));
+}
+
+/** The layer's transform at `frame`: its own when nothing is animated (the same object). */
+export function layerTransformAt(l: TransformHolder, frame: number, tracks?: readonly Track[]): LayerTransform {
+  const t = transformOf(l, tracks);
+  if (!t || !TRANSFORM_FIELDS.some(k => moving(t[k]))) return l.transform;
+  const o = objectOf.get(l);
+  const r = resolveTransform({ ...t, scaleX: FIXED_ONE, scaleY: FIXED_ONE, anchorX: l.transform.anchorX, anchorY: l.transform.anchorY }, contextAt(frame, o?.id ?? '', o?.seed ?? 0));
+  return r;
+}
+
+const FIXED_ONE: Param<number> = { value: 1, main: { kind: 'fixed' }, extras: [] };
+
+/** The two readers together, as the inspector takes them. */
+export const VIEW_RESOLVE = { params: layerParamsAt, transform: layerTransformAt } as const;

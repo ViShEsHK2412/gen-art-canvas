@@ -4,7 +4,8 @@ import { reduce } from '@/test/v1-reduce';
 import { createAppStore } from '@/features/document/app-store';
 import { fromLegacy } from '@/features/document/migrate';
 import { PRESETS } from '@/lib/presets';
-import { fromProjectFile, ProjectError, toProjectFile } from './project-file';
+import { fromProjectFile, ProjectError } from './project-file';
+import { toProjectFile } from '@/test/v1-writer';
 
 const withoutTime = (f: ReturnType<typeof toProjectFile>) => ({ ...f, savedAt: '' });
 

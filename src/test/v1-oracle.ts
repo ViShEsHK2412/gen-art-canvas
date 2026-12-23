@@ -112,7 +112,11 @@ export function v1Store(initial: DocumentState, clock: { now(): number }) {
       if (!next) return;
       future = future.slice(1);
       past = [...past, state];
-      state = keepSelection(next);
+      // Decision 1-H: v2 redoes the recorded change, and a fold is never recorded, so a group that redo
+      // makes again (redoing its creation) comes back unfolded, as it was made.
+      const before = new Set(state.groups.map(g => g.id));
+      const made = next.groups.some(g => !before.has(g.id) && g.collapsed);
+      state = keepSelection(made ? { ...next, groups: next.groups.map(g => (before.has(g.id) ? g : { ...g, collapsed: false })) } : next);
       lastMerge = null;
     },
   };

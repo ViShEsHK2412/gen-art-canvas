@@ -1,6 +1,5 @@
 import { commands, useCommands } from '@/features/input/commands';
 import { bindKeys } from '@/features/input/keymap';
-import { LEGACY_RESOLVE, resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
 import { Profiler, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
@@ -17,7 +16,7 @@ import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
 import { createAppStore, type AppStore } from '@/features/document/app-store';
 import type { DocAction, GroupFields } from '@/features/document/actions';
-import type { DocView, LayerView } from '@/features/document/views';
+import { layerParamsAt, layerTransformAt, VIEW_RESOLVE, type DocView, type LayerView } from '@/features/document/views';
 import { createFrameDispatch, type FrameDispatch } from '@/features/document/frame-dispatch';
 import { createShells, selectedSlice, transformTracksOf, type LayerShell } from '@/features/document/slices';
 import { shallowEqual, useDoc, useSlice } from '@/features/document/use-doc';
@@ -383,7 +382,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         blend: l.blend,
         status: statuses[l.id] ?? { kind: 'empty' },
         frames: null, // filled in by the canvas from the live hosts (ViewportHost)
-        transform: transformTracks.some(t => t.layerId === l.id) ? resolveLegacyTransform(l.transform, transformTracks.filter(t => t.layerId === l.id), transformFrame) : l.transform,
+        transform: transformTracks.length ? layerTransformAt(l, transformFrame) : l.transform,
         maskedBy: s?.mask ? { id: s.mask.layer.id, inverted: s.mask.inverted } : null,
         isMask: maskOf.has(l.id),
       };
@@ -806,7 +805,7 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
   return (
     <Inspector
       layer={s.layer}
-      resolve={LEGACY_RESOLVE}
+      resolve={VIEW_RESOLVE}
       empty={<ArtboardSettings artboard={s.artboard} size={artboardSize} onChange={onArtboard} />}
       tracks={s.tracks}
       frame={frame}
@@ -848,7 +847,7 @@ function NodeEditorHost({ store, frame, ...rest }: Omit<ComponentProps<typeof No
     const l = layerId && graph.exposed?.length ? s.layers.find(x => x.id === layerId) : undefined;
     if (!l) return null;
     const tracks = s.tracks.some(t => t.layerId === l.id) ? s.tracks.filter(t => t.layerId === l.id) : NO_TRACKS;
-    const at = resolveLegacyParams(l.params, l.values, tracks, frame);
+    const at = layerParamsAt(l, frame, tracks);
     return JSON.stringify(Object.fromEntries(graph.exposed!.map(x => [x.key, at[x.key]])));
   });
   const layerValues = useMemo(() => (exposedJson ? (JSON.parse(exposedJson) as Record<string, unknown>) : undefined), [exposedJson]);

@@ -1,6 +1,6 @@
 // State-machine + break-ui workbenches for the Phase 1 components. Each state feeds the real component
 // through its props; handlers keep local state so selection, rename and toggles can be tried by hand.
-import { LEGACY_RESOLVE } from '@/features/document/resolve';
+import { VIEW_RESOLVE } from '@/features/document/views';
 import { useState } from 'react';
 import { CodePanel } from '@/components/code-panel';
 import { Inspector } from '@/components/inspector';
@@ -72,7 +72,7 @@ export function LiveInspector({ initial, canMask = true, group }: { initial: Lay
   const [g, setG] = useState(group);
   const d = (a: DocAction) => setL(cur => (cur ? (applyDocAction({ layers: [cur], groups: [], selectedId: cur.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, a).layers[0] ?? cur) : cur));
   return (
-    <Inspector resolve={LEGACY_RESOLVE}
+    <Inspector resolve={VIEW_RESOLVE}
       layer={l}
       tracks={[]}
       frame={0}

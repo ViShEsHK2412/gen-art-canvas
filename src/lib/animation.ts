@@ -1,4 +1,4 @@
-import { clampNumber, type ParamSpec, type ParamValue, type ParamValues } from './params';
+import { clampNumber, type ParamSpec, type ParamValue } from './params';
 
 /** linear: straight line. smooth: eases in and out. hold: keeps the value until the next key. */
 export type Ease = 'linear' | 'smooth' | 'hold';
@@ -71,17 +71,6 @@ export function valueAt(track: Track, frame: number, spec: ParamSpec): ParamValu
     if (x && y) return toHex(x.map((v, k) => v + (y[k]! - v) * t));
   }
   return a.value;
-}
-
-/** A layer's parameter values at a frame: animated ones from their tracks, the rest as set. */
-export function paramsAt(specs: readonly ParamSpec[], values: ParamValues, tracks: readonly Track[], frame: number): ParamValues {
-  if (tracks.length === 0) return values;
-  const out: ParamValues = { ...values };
-  for (const t of tracks) {
-    const spec = specs.find(s => s.key === t.param);
-    if (spec && t.keys.length) out[t.param] = valueAt(t, frame, spec);
-  }
-  return out;
 }
 
 /** Insert or replace the key at `frame`, keeping keys sorted and one per frame. */
