@@ -126,8 +126,15 @@ export function docView(doc: DocumentV2, session: Session): DocView {
     }
   };
   visit(doc.root, null);
-  return { layers, groups, selectedId: session.selectedId, artboard: doc.artboard, tracks, duration: doc.duration, loop: doc.loop };
+  const view: DocView = { layers, groups, selectedId: session.selectedId, artboard: doc.artboard, tracks, duration: doc.duration, loop: doc.loop };
+  documentOf.set(view, doc);
+  return view;
 }
+
+const documentOf = new WeakMap<object, DocumentV2>();
+
+/** The v2 document a view was made from: the export reads its Shapes (the view lists code objects only). */
+export const sourceDocument = (view: object): DocumentV2 | undefined => documentOf.get(view);
 
 // ---- Animated values ----------------------------------------------------------------------------------
 

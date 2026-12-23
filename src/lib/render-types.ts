@@ -43,7 +43,9 @@ export interface RenderOptions {
    * Instead of `onFrame`: called with each frame's layer pictures, bottom to top, uncomposed. The
    * pictures are the callee's from then on (to transfer to the export worker, then close).
    */
-  onLayers?: (items: ComposeItem[], index: number) => Promise<void> | void;
+  onLayers?: (items: ComposeItem[], index: number, ids: string[]) => Promise<void> | void;
+  /** Vector objects are drawn elsewhere (the export worker): a stack with no sketch layers is fine. */
+  shapes?: boolean;
 }
 
 /** Renders document frames offline, separate from the preview (provided by the sketch host). */

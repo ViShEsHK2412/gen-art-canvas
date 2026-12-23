@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { sourceDocument } from '@/features/document/views';
 import { Button } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Message, Progress } from '@/design-system/components/feedback';
@@ -112,6 +113,10 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
 
   const seconds = doc.duration / FPS;
   const layers = renderLayers(doc);
+  // Shapes are drawn by the export worker (PNG, video, GIF); the SVG and the web page record sketches only.
+  const v2 = sourceDocument(doc);
+  const shapesDrawn = format !== 'svg' && format !== 'html' && !!v2 && Object.values(v2.objects).some(o => o.kind === 'shape' && o.visible);
+  const empty = !layers.length && !shapesDrawn;
   const animated = isAnimated(format);
   const rates = RATES[format === 'gif' ? 'gif' : 'video'];
   const rate = rates.includes(fps) ? fps : rates[0]!;
@@ -255,7 +260,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
     ) : (
       <>
         <Button onClick={close}>Cancel</Button>
-        <Button variant="primary" icon="export" disabled={!layers.length || !!support || webgl.length > 0} onClick={() => void start_()}>
+        <Button variant="primary" icon="export" disabled={empty || !!support || webgl.length > 0} onClick={() => void start_()}>
           Export {format === 'html' ? 'page' : format === 'png' ? 'PNG' : format === 'png-sequence' ? `${count(frameCount)} PNGs` : formatInfo(format).ext.toUpperCase()}
         </Button>
       </>
@@ -285,7 +290,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
         </Message>
       ) : (
         <div className="grid gap-4">
-          {!layers.length && (
+          {empty && (
             <Message tone="error" title="Nothing to export">
               Every layer is hidden or has no code that runs. Show a layer or fix its code first.
             </Message>

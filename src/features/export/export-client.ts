@@ -1,6 +1,7 @@
 // The page's side of an export (1.19): the sketch hosts are stepped here (render-frames.ts) and each
 // frame's layer pictures are handed to the export worker, which composes and writes them. At most two
 // frames are in flight: the next is rendered while the worker writes the last.
+import { sourceDocument } from '@/features/document/views';
 import type { ComposeItem } from '@/lib/compose';
 import { RenderCancelled, RenderError, type RenderDocument, type RenderFrames } from '@/lib/render-types';
 import { save, sampleFrames, type Destination, type ExportProgress, type ExportResult, type ExportSettings } from './encode';
@@ -69,7 +70,10 @@ export async function runExport(renderFrames: RenderFrames, doc: RenderDocument,
   w.addEventListener('message', onMessage);
 
   onProgress({ done: 0, total });
-  send({ type: 'start', job, settings: s, dest: coreDestination(dest), total, name: dest.kind === 'download' ? dest.name : '' });
+  // The document's Shapes are drawn by the worker itself, at the export's scale.
+  const v2 = sourceDocument(doc);
+  const shapes = v2 && Object.values(v2.objects).some(o => o.kind === 'shape') ? v2 : null;
+  send({ type: 'start', job, settings: s, dest: coreDestination(dest), total, name: dest.kind === 'download' ? dest.name : '', shapes });
   let sent = 0;
   try {
     await renderFrames({
@@ -81,9 +85,10 @@ export async function runExport(renderFrames: RenderFrames, doc: RenderDocument,
       background: s.background,
       frames,
       signal: stop.signal,
-      onLayers: async (items: ComposeItem[], index: number) => {
+      shapes: !!shapes,
+      onLayers: async (items: ComposeItem[], index: number, ids: string[]) => {
         if (failure) throw failure;
-        send({ type: 'frame', job, index, items }, transfersOf(items));
+        send({ type: 'frame', job, index, frame: frames[index]!, items, ids }, transfersOf(items));
         sent = index + 1;
         while (!failure && sent - written >= IN_FLIGHT) await new Promise<void>(resolve => (waiting = resolve));
         if (failure) throw failure;
