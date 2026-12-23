@@ -4,6 +4,7 @@
 import { RenderCancelled, RenderError } from '@/lib/render-types';
 import { createSink, type FrameSink } from './encode-core';
 import type { FromWorker, ToWorker } from './export-protocol';
+import { mergeRuns, ShapeRuns } from './shape-runs';
 
 const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m, transfer);
 const release = (items: ToWorker & { type: 'frame' }) => {
@@ -20,6 +21,11 @@ interface Job {
   queue: Promise<unknown>;
   abort: AbortController;
   failed: boolean;
+  /** Draws the document's Shapes per frame; null when it has none. */
+  shapes: ShapeRuns | null;
+  /** The artboard in world units, and the output's pixels per unit. */
+  artboard: { width: number; height: number };
+  scale: number;
 }
 let job: Job | null = null;
 
@@ -48,7 +54,8 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.type === 'start') {
     const abort = new AbortController();
-    const j: Job = { id: m.job, abort, failed: false, queue: Promise.resolve(), sink: createSink(m.settings, m.dest, m.total, m.name, abort.signal, progress => post({ type: 'progress', job: m.job, progress })) };
+    const artboard = m.settings.artboard ?? { width: m.settings.width, height: m.settings.height };
+    const j: Job = { id: m.job, abort, failed: false, shapes: m.shapes ? new ShapeRuns(m.shapes) : null, artboard, scale: m.settings.width / artboard.width, queue: Promise.resolve(), sink: createSink(m.settings, m.dest, m.total, m.name, abort.signal, progress => post({ type: 'progress', job: m.job, progress })) };
     job = j;
     then(j, async () => post({ type: 'started', job: j.id }));
     return;
@@ -63,7 +70,12 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   if (m.type === 'frame') {
     if (j.failed) return release(m);
     then(j, async s => {
-      await s.frame(m.items, m.index);
+      let items = m.items;
+      if (j.shapes) {
+        const { runs, order } = await j.shapes.at(m.frame, j.artboard, j.scale);
+        items = mergeRuns(m.items, m.ids, runs, order);
+      }
+      await s.frame(items, m.index);
       post({ type: 'ack', job: j.id, index: m.index });
     });
   } else if (m.type === 'end')

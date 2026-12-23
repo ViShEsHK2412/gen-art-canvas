@@ -32,7 +32,7 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
   const { doc, width, height, density, background, frames, signal } = opts;
   const layers = renderLayers(doc);
   const stack = renderStack(doc);
-  if (!stack.length) throw new RenderError('Nothing to export: every layer is hidden or has no code that runs.');
+  if (!stack.length && !opts.shapes) throw new RenderError('Nothing to export: every layer is hidden or has no code that runs.');
   // With onLayers the pictures are handed over uncomposed (to the export worker), and no canvas is made here.
   const canvas = opts.onLayers ? null : new OffscreenCanvas(width, height);
   const ctx = canvas?.getContext('2d', { willReadFrequently: true });
@@ -130,7 +130,7 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
         };
         const list = await items(take);
         for (const r of given) r.bitmap = null;
-        await opts.onLayers(list, i);
+        await opts.onLayers(list, i, stack.map(s => s.layer.id));
       } else {
         compose(ctx!, await items(r => r.bitmap!), background, opts.artboard);
         await opts.onFrame?.(canvas!, i);

@@ -71,12 +71,33 @@ test('no leaks from panels, dialogs and layers', async ({ page }) => {
   expect(await page.evaluate(() => window.__gac.perf.contexts.live()), 'WebGL contexts back to the start').toBe(ctx0);
   expect(await workerCount(page), 'workers back to the start').toBe(workers0);
 
-  // Open and close (replace) the project 10 times: the heap may grow at most 10%.
-  for (let i = 0; i < 10; i++) {
+  // An export of M, Shapes included (1.21: the export worker draws them with an evaluator of its
+  // own), so its worker, kept for the next export, is in the baseline the reopens are held to.
+  const exportM = () => page.evaluate(() => window.__gac.exportFile('png', { width: 960, height: 540, artboard: { width: 1920, height: 1080 } }).then(u => u.length));
+  // Warm-up, as above: the first exports load and compile the export's code (measured: ~9% of the
+  // heap in the first rounds, then 0.04 MB over 10 exports and 0.3 MB over 10 reopens).
+  for (let i = 0; i < 3; i++) {
+    expect(await exportM()).toBeGreaterThan(1000);
     await page.evaluate(d => window.__gac.openProject(d), loadDoc('m'));
     await waitForPictures(page);
   }
   await page.waitForTimeout(1500);
+  const textures1 = await page.evaluate(() => window.__gac.snapshots.gpuTextures());
+  const workers1 = await workerCount(page);
+  const heap1b = await heapUsed(s);
+
+  // Open and close (replace) the project 10 times, exporting each time: the heap may grow at most
+  // 10%, and WebGL contexts, workers and GPU textures come back to where they were (1.21).
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(d => window.__gac.openProject(d), loadDoc('m'));
+    await waitForPictures(page);
+    await exportM();
+  }
+  await page.waitForTimeout(1500);
   const heap2 = await heapUsed(s);
-  record('leak.m.reopen-x10-growth', Math.max(0, ((heap2 - heap1) / heap1) * 100), '%', 10);
+  record('leak.m.reopen-x10-growth', Math.max(0, ((heap2 - heap1b) / heap1b) * 100), '%', 10);
+  expect(await page.evaluate(() => window.__gac.perf.contexts.live()), 'WebGL contexts back after 10 reopens').toBe(ctx0);
+  expect(await workerCount(page), 'workers back after 10 reopens').toBe(workers1);
+  expect(await page.evaluate(() => window.__gac.snapshots.leakedGpu()), 'no dropped snapshot holds a GPU texture').toBe(0);
+  expect(await page.evaluate(() => window.__gac.snapshots.gpuTextures()), 'GPU textures back after 10 reopens').toBeLessThanOrEqual(textures1);
 });
