@@ -2,7 +2,7 @@ import { lazy, useState, type ComponentType } from 'react';
 import type { ExportDialogProps } from '@/features/export/export-dialog';
 import { whenIdle } from '@/lib/idle';
 
-// The heavy panels (CodeMirror, xyflow, the timeline, the export pipeline with mediabunny) load on
+// The heavy panels (CodeMirror, xyflow, the timeline, the export pipeline with mediabunny, command search) load on
 // demand, so they are not part of the first download. Each loader is also a prefetch: calling it
 // early (on idle, or when a tab or the Export button is pointed at) means the panel is ready when opened.
 
@@ -28,6 +28,7 @@ const code1 = lazyPanel(() => code().then(([m]) => m.CodePanel));
 const code2 = lazyPanel(() => code().then(([, m]) => m.NodeCodePanel));
 const nodes = lazyPanel(() => import('@/components/node-editor').then(m => m.NodeEditor));
 const timeline = lazyPanel(() => import('@/components/timeline').then(m => m.Timeline));
+const search = lazyPanel(() => import('@/features/input/command-search').then(m => m.default));
 /** The export dialog with the offline renderers it is given, all loaded together. */
 const exporter = lazyPanel(() =>
   Promise.all([import('@/features/export/export-dialog'), import('@/features/sketch-host/render-frames'), import('@/features/sketch-host/render-svg')]).then(([d, f, s]) => {
@@ -43,6 +44,9 @@ export const NodeCodePanel = code2.Panel;
 export const NodeEditor = nodes.Panel;
 export const Timeline = timeline.Panel;
 export const ExportDialog = exporter.Panel;
+export const CommandSearch = search.Panel;
+/** Loads command search's code; open it after, so it renders without suspending (no reveal throttle). */
+export const loadCommandSearch = search.load;
 
 /** What a prefetch loads: a panel's code, and for export also the encoders it will need. */
 const prefetchers = {
@@ -50,6 +54,7 @@ const prefetchers = {
   timeline: () => timeline.load(),
   code: () => Promise.all([code1.load(), code2.load()]),
   nodes: () => nodes.load(),
+  search: () => search.load(),
 };
 export type LazyPanel = keyof typeof prefetchers;
 
@@ -64,7 +69,8 @@ export const prefetchTimes: { requested?: number; started?: number } = {};
 /** After startup, on idle, loads every panel in turn, the most likely first. Returns a cancel. */
 export function prefetchAllWhenIdle(): () => void {
   prefetchTimes.requested = performance.now();
-  const order: LazyPanel[] = ['export', 'timeline', 'code', 'nodes'];
+  // Command search first: small, and opened with a key at any moment (≤ 150 ms after first load).
+  const order: LazyPanel[] = ['search', 'export', 'timeline', 'code', 'nodes'];
   let cancel = () => {};
   let stopped = false;
   const next = (i: number) => {

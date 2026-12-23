@@ -1,3 +1,4 @@
+import { useCommands } from '@/features/input/commands';
 import { GestureMachine, type GesturePoint } from '@/features/input/gesture';
 import { modifierKeys } from '@/features/input/modifiers-keys';
 import { followPointer } from '@/features/input/pointer';
@@ -12,7 +13,7 @@ import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-type
 import { exposeForTests } from '@/lib/dev-hook';
 import { cached, contexts, evaluated, frameDeltas, frameWork, owned } from '@/lib/perf';
 import { pictureCache } from './picture-cache';
-import { CRISP_AFTER_MS } from './crisp';
+import { CRISP_AFTER_MS, quality } from './crisp';
 import type { CrispRun, crispPass } from './crisp-run';
 import { display } from './display';
 import type { RunView, SettledLayer } from './settled-layer';
@@ -1305,6 +1306,24 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     if (presentingRef.current === 'fullscreen' && document.fullscreenElement) void document.exitFullscreen(); // fullscreenchange finishes
     else finishPresent();
   };
+  // The canvas's commands (1.18). Holding F5 (show the snapshot while held) keeps its own key code below.
+  useCommands([
+    {
+      id: 'view.present',
+      label: presenting && presenting !== 'demo' ? 'Stop presenting' : 'Present',
+      group: 'View',
+      keywords: ['fullscreen', 'show', 'presentation'],
+      keys: ['KeyF'],
+      run: () => (presentingRef.current && presentingRef.current !== 'demo' ? presentKeys.current.exitPresent() : presentKeys.current.enterPresent()),
+    },
+    { id: 'view.snapshot', label: 'Take snapshot', group: 'Compare', keywords: ['compare', 'before', 'after', 'hold F5 to show it'], keys: ['Shift+F5'], run: () => takeRef.current() },
+    { id: 'view.split', label: 'Split view', group: 'Compare', keywords: ['compare', 'snapshot'], checked: () => splitAt !== null, when: () => !!active, run: () => setSplitAt(splitAt === null ? 0.5 : null) },
+    { id: 'view.checkerboard', label: 'Checkerboard', group: 'View', keywords: ['transparency', 'background'], checked: () => view.checkerboard, run: () => changeView({ checkerboard: !view.checkerboard }) },
+    ...(['dark', 'grey', 'light'] as const).map(g => ({ id: `view.ground-${g}`, label: `Canvas ground: ${g[0]!.toUpperCase()}${g.slice(1)}`, group: 'View', keywords: ['background', 'colour', 'color'], checked: () => view.ground === g, run: () => changeView({ ground: g }) })),
+    { id: 'view.outside-clip', label: 'Outside the artboard: Clip', group: 'View', keywords: ['bleed', 'overflow'], checked: () => view.outside === 'clip', run: () => changeView({ outside: 'clip' }) },
+    { id: 'view.outside-dim', label: 'Outside the artboard: Dim', group: 'View', keywords: ['bleed', 'overflow'], checked: () => view.outside === 'dim', run: () => changeView({ outside: 'dim' }) },
+    { id: 'view.draft', label: 'Draft quality', group: 'View', keywords: ['half resolution', 'faster', 'quality', 'preview'], checked: () => quality.get() === 'draft', run: () => quality.set(quality.get() === 'draft' ? 'full' : 'draft') },
+  ]);
   const presentKeys = useRef({ enterPresent, exitPresent, finishPresent, onReseed });
   useEffect(() => {
     presentKeys.current = { enterPresent, exitPresent, finishPresent, onReseed };
@@ -1314,20 +1333,17 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     const onKey = (e: KeyboardEvent) => {
       // F5 never reloads (work would be lost); Ctrl+F5 still does.
       if (e.key === 'F5' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // Shift+F5 is the Take snapshot command (the keymap stops the reload for it).
+        if (e.shiftKey) return;
         e.preventDefault();
-        if (e.repeat) return;
-        if (e.shiftKey) takeRef.current();
-        else setHolding(true);
+        if (!e.repeat) setHolding(true);
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing(e.target)) return;
       const k = presentKeys.current;
       const on = presentingRef.current && presentingRef.current !== 'demo';
-      if (e.code === 'KeyF') {
-        e.preventDefault();
-        if (on) k.exitPresent();
-        else k.enterPresent();
-      } else if (on && e.key === 'Escape') {
+      // F is the Present command (below); Esc and R belong to presenting.
+      if (on && e.key === 'Escape') {
         e.preventDefault();
         k.exitPresent();
       } else if (on && e.code === 'KeyR' && !e.shiftKey) {

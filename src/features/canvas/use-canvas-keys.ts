@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { useCommands } from '@/features/input/commands';
 import { centredAt, fit, nextPreset, zoomAt, type Camera, type CameraState } from './camera';
 import { animateCamera } from './use-camera-input';
 import type { ViewCommands } from './view-menu';
@@ -87,7 +88,6 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
         go(sel ? fit(sel, view(), SELECTION_PAD, SELECTION_MAX_K) : fit(artRect(), view(), FIT_PAD));
       },
     };
-    const c = commands.current;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
@@ -103,31 +103,9 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
         setMode();
         return;
       }
-      if (e.altKey && !mod && e.code === 'KeyH' && !typing(e.target)) {
-        e.preventDefault();
-        latest.current.onToggleHud?.();
-        return;
-      }
-      if (typing(e.target) || (e.altKey && e.code !== 'KeyZ' && e.key !== 'Alt')) return;
-      const plus = e.code === 'Equal' || e.code === 'NumpadAdd';
-      const minus = e.code === 'Minus' || e.code === 'NumpadSubtract';
-      // Ctrl/Cmd or Shift with = and −: the next preset around the centre (never the browser's zoom).
-      if ((plus || minus) && (mod || e.shiftKey)) {
-        e.preventDefault();
-        zoomBy(plus ? 1 : -1);
-        return;
-      }
-      if (mod) return;
-      if (e.shiftKey && e.code === 'Digit0') {
-        e.preventDefault();
-        c.actual();
-      } else if (e.shiftKey && e.code === 'Digit1') {
-        e.preventDefault();
-        c.fitArtboard();
-      } else if (e.shiftKey && e.code === 'Digit2') {
-        e.preventDefault();
-        c.fitSelection();
-      } else if (e.code === 'KeyZ' && !e.shiftKey) {
+      // Zoom, 100%, the fits and the HUD are commands (registered below); Z held is a mode, kept here.
+      if (typing(e.target) || mod || (e.altKey && e.code !== 'KeyZ' && e.key !== 'Alt')) return;
+      if (e.code === 'KeyZ' && !e.shiftKey) {
         g.zoom = e.altKey ? 'out' : 'in';
         setMode();
       } else if (e.key === 'Alt' && g.zoom) {
@@ -205,6 +183,19 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
       el.removeEventListener('pointerdown', onDown, { capture: true });
     };
   }, [host, camera]);
+
+  // As commands (1.18): Ctrl/Cmd or Shift with = and − step through the zoom presets around the centre
+  // (never the browser's own zoom), and hold to keep stepping.
+  const view = (fn: (c: ViewCommands) => void) => () => fn(commands.current);
+  const zoomKeys = (code: string) => [`$mod+${code}`, `Shift+${code}`, `$mod+Shift+${code}`];
+  useCommands([
+    { id: 'view.zoom-in', label: 'Zoom in', group: 'View', keys: [...zoomKeys('Equal'), ...zoomKeys('NumpadAdd')], repeat: true, run: view(c => c.zoomIn()) },
+    { id: 'view.zoom-out', label: 'Zoom out', group: 'View', keys: [...zoomKeys('Minus'), ...zoomKeys('NumpadSubtract')], repeat: true, run: view(c => c.zoomOut()) },
+    { id: 'view.actual', label: 'Zoom to 100%', group: 'View', keywords: ['actual size', 'one to one'], keys: ['Shift+Digit0'], run: view(c => c.actual()) },
+    { id: 'view.fit-artboard', label: 'Fit artboard', group: 'View', keywords: ['zoom to fit', 'whole'], keys: ['Shift+Digit1'], run: view(c => c.fitArtboard()) },
+    { id: 'view.fit-selection', label: 'Fit selection', group: 'View', keywords: ['zoom to layer'], keys: ['Shift+Digit2'], run: view(c => c.fitSelection()) },
+    { id: 'view.hud', label: 'HUD', group: 'View', keywords: ['frame rate', 'fps', 'stats', 'heads-up'], keys: ['Alt+KeyH'], run: () => latest.current.onToggleHud?.() },
+  ]);
 
   return { gesture, commands };
 }
