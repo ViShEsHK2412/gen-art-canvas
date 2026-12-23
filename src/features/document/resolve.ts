@@ -8,10 +8,10 @@
 import { valueAt, type Track } from '@/lib/animation';
 import type { ParamSpec, ParamValues } from '@/lib/params';
 import { FPS } from '@/lib/sketch-types';
-import { TRANSFORM_KEYS, type LayerTransform, type TransformKey } from '@/lib/transform';
+import type { LayerTransform } from '@/lib/transform';
 import type { ParamMeta } from './meta';
 import { BUILT_IN_META } from './meta';
-import { metaFromSpec, specOf, TRANSFORM_META } from './meta-registry';
+import { specOf } from './meta-registry';
 import type { Extra, Id, Param, ParamValue, Transform } from './types';
 
 /** Where a value is read: the 1.12 copy context, plus the object. */
@@ -100,36 +100,3 @@ export function resolveTransform(t: Transform, ctx: ResolveContext): LayerTransf
   const n = (path: string, p: Param<number>) => resolveParam(p, BUILT_IN_META[path]!, ctx) as number;
   return { x: n('transform/x', t.x), y: n('transform/y', t.y), scale: n('transform/scale', t.scale), rotation: n('transform/rotation', t.rotation), anchorX: t.anchorX, anchorY: t.anchorY };
 }
-
-// ---- The v1 view's adapters (until 1.21 moves the surfaces onto the v2 document) --------------------
-
-const keyed = (value: ParamValue, track: Track): Param => ({ value, main: { kind: 'keys' }, keys: track.keys as Param['keys'], extras: [] });
-
-/** paramsAt's contract on the resolver: a v1 layer's values with its keyed params read at `frame`. */
-export function resolveLegacyParams(params: readonly ParamSpec[], values: ParamValues, tracks: readonly Track[], frame: number): ParamValues {
-  if (tracks.length === 0) return values;
-  const out: ParamValues = { ...values };
-  const ctx = contextAt(frame);
-  for (const t of tracks) {
-    const spec = params.find(s => s.key === t.param);
-    if (spec && t.keys.length) out[t.param] = resolveParam(keyed(values[t.param] ?? spec.value, t), metaFromSpec(spec), ctx) as ParamValues[string];
-  }
-  return out;
-}
-
-/** transformAt's contract on the resolver. */
-export function resolveLegacyTransform(t: LayerTransform, tracks: readonly Track[], frame: number): LayerTransform {
-  let out = t;
-  const ctx = contextAt(frame);
-  for (const track of tracks) {
-    const meta = TRANSFORM_META[track.param as TransformKey];
-    if (!meta || !track.keys.length) continue;
-    const field = TRANSFORM_KEYS[track.param as TransformKey];
-    const v = resolveParam(keyed(t[field], track), meta, ctx);
-    if (typeof v === 'number') out = { ...out, [field]: v };
-  }
-  return out;
-}
-
-/** The two v1-view readers together, as the inspector takes them. */
-export const LEGACY_RESOLVE = { params: resolveLegacyParams, transform: resolveLegacyTransform } as const;

@@ -1,4 +1,4 @@
-import { resolveLegacyParams } from '@/features/document/resolve';
+import { layerParamsAt, paramsAnimated } from '@/features/document/views';
 import { isTransformKey } from '@/lib/transform';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Track } from '@/lib/animation';
@@ -153,7 +153,7 @@ export class HostPool {
       if (existing && existing.key === key) {
         existing.layer = layer;
         existing.tracks = tracks;
-        const now = resolveLegacyParams(layer.params, layer.values, tracks, frame);
+        const now = layerParamsAt(layer, frame, tracks);
         const json = JSON.stringify(now);
         if (json !== existing.sent) {
           existing.sent = json;
@@ -179,7 +179,7 @@ export class HostPool {
         key,
         layer,
         tracks,
-        sent: JSON.stringify(resolveLegacyParams(layer.params, layer.values, tracks, frame)),
+        sent: JSON.stringify(layerParamsAt(layer, frame, tracks)),
         dirty: false,
         exact: null,
         exactAt: 0,
@@ -205,7 +205,7 @@ export class HostPool {
       libraryUrl: guestUrl(layer),
       addonUrls: libraryUrls(layer.libraries, layer.runtime, layer.p5),
       frameMs: this.transport.frameMs,
-      paramsAt: f => (entry.tracks.length ? resolveLegacyParams(entry.layer.params, entry.layer.values, entry.tracks, f) : null),
+      paramsAt: f => (paramsAnimated(entry.layer, entry.tracks) ? layerParamsAt(entry.layer, f, entry.tracks) : null),
       onFrame: () => this.onHostFrame(entry, host),
       onNodes: (info, report) => {
         if (host !== entry.host) {

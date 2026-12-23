@@ -1,4 +1,4 @@
-import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
+import { layerParamsAt, layerTransformAt, paramsAnimated } from '@/features/document/views';
 import { isTransformKey } from '@/lib/transform';
 import { libraryUrls } from '@/lib/libraries';
 import { RenderCancelled, RenderError, renderLayers, renderStack, type RenderSvg } from '@/lib/render-types';
@@ -76,7 +76,7 @@ export const renderSvg: RenderSvg = async ({ doc, width, height, background, fra
       watchdogMs: 30_000,
       bootMs: 30_000,
       record: true,
-      paramsAt: tracks.length ? f => resolveLegacyParams(layer.params, layer.values, tracks, f) : undefined,
+      paramsAt: paramsAnimated(layer, tracks) ? f => layerParamsAt(layer, f, tracks) : undefined,
     });
     try {
       const r = await recordLayer(host, layer.name, frame, signal);
@@ -99,7 +99,7 @@ export const renderSvg: RenderSvg = async ({ doc, width, height, background, fra
   const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   const place = (l: (typeof layers)[number]) => {
     const r = recorded.get(l.id)!;
-    const m = placement(r.w, r.h, width, height, resolveLegacyTransform(l.transform, doc.tracks.filter(t => t.layerId === l.id), frame));
+    const m = placement(r.w, r.h, width, height, layerTransformAt(l, frame, doc.tracks));
     return `<g transform="matrix(${m.map(v => +v.toFixed(6)).join(' ')})">${r.body}</g>`;
   };
   const defs: string[] = [];

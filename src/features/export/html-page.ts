@@ -1,5 +1,5 @@
-import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
-import { invertMatrix, isTransformKey, placement, type LayerTransform } from '@/lib/transform';
+import { layerParamsAt, layerTransformAt, paramsAnimated, transformAnimated } from '@/features/document/views';
+import { invertMatrix, placement, type LayerTransform } from '@/lib/transform';
 import { applyMask } from '@/lib/compose';
 import { FNL_SCRIPT } from '@/geo/fnl-source';
 import { GEO_SCRIPT } from '@/geo/source';
@@ -129,8 +129,7 @@ async function layerDocument(layer: Layer, tracks: PageDocument['tracks'], durat
   const urls = [guestUrl(layer), ...libraryUrls(layer.libraries, layer.runtime, layer.p5)].filter(Boolean);
   const libs = await Promise.all(urls.map(load));
   // Animated values, one entry per frame, only when this layer has keys.
-  const own = tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && !isTransformKey(t.param));
-  const animation = own.length ? Array.from({ length: duration }, (_, f) => resolveLegacyParams(layer.params, layer.values, own, f)) : null;
+  const animation = paramsAnimated(layer, tracks) ? Array.from({ length: duration }, (_, f) => layerParamsAt(layer, f, tracks)) : null;
   // geo, the geometry toolkit, defined as in the sketch worker: a global with noise seeded per layer.
   const geo = `(function () {
 ${FNL_SCRIPT}
@@ -257,8 +256,7 @@ export async function buildHtmlPage(doc: PageDocument, artboard: { width: number
   ].filter(Boolean);
   // Transforms per frame when keyframed, else the one set.
   const transformsOf = (l: Layer): LayerTransform[] => {
-    const own = doc.tracks.filter(t => t.layerId === l.id && isTransformKey(t.param) && t.keys.length);
-    return own.length ? Array.from({ length: doc.duration }, (_, f) => resolveLegacyTransform(l.transform, own, f)) : [l.transform];
+    return transformAnimated(l, doc.tracks) ? Array.from({ length: doc.duration }, (_, f) => layerTransformAt(l, f, doc.tracks)) : [l.transform];
   };
   const index = new Map(layers.map((l, i) => [l.id, i]));
   const placements: PagePlacement[] = stack.map(s => ({ f: index.get(s.layer.id)!, t: transformsOf(s.layer), mask: s.mask ? { f: index.get(s.mask.layer.id)!, t: transformsOf(s.mask.layer), inverted: s.mask.inverted } : null }));

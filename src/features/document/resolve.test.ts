@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { paramsAt } from '@/lib/animation';
 import { analyzeSketch, type ParamSpec } from '@/lib/params';
 import { fromProjectFile } from '@/lib/project-file';
-import { transformAt } from '@/lib/transform';
+import { paramsAt, transformAt } from '@/test/v1-sample';
 import { canKey } from './meta';
 import { metaFromSpec, specOf } from './meta-registry';
 import { migrateV1 } from './migrate';
-import { contextAt, registerController, resolveLegacyParams, resolveLegacyTransform, resolveObjectParams, resolveParam, resolveTransform } from './resolve';
+import { contextAt, registerController, resolveObjectParams, resolveParam, resolveTransform } from './resolve';
 import type { GeneratorObject, Param, SketchObject } from './types';
+import { docView, layerParamsAt, layerTransformAt } from './views';
 
 type CodeObject = SketchObject | GeneratorObject;
 
@@ -27,15 +27,20 @@ describe('the shared resolver equals paramsAt and transformAt', () => {
       const { doc: v1 } = await fromProjectFile(raw, readCode);
       const { doc: v2, session } = await migrateV1(raw, readCode);
       let checked = 0;
+      const view = docView(v2, session);
       for (const l of v1.layers) {
+        const lv = view.layers.find(x => x.id === l.id)!;
         const tracks = v1.tracks.filter(t => t.layerId === l.id);
         const o = v2.objects[l.id] as CodeObject;
         const metas = Object.fromEntries((session.objects[l.id]?.specs ?? []).map(s => [s.key, metaFromSpec(s)]));
         for (let f = 0; f <= v1.duration; f += 7) {
           const want = paramsAt(l.params, l.values, tracks, f);
-          // The v1 view's adapters, which the surfaces use until 1.21.
-          expect(resolveLegacyParams(l.params, l.values, tracks, f)).toEqual(want);
-          expect(resolveLegacyTransform(l.transform, tracks, f)).toEqual(transformAt(l.transform, tracks, f));
+          // What the surfaces read: the view resolvers, through the layer's object.
+          expect(layerParamsAt(lv, f)).toEqual(want);
+          expect(layerTransformAt(lv, f)).toEqual(transformAt(l.transform, tracks, f));
+          // A layer made outside a document (a preset, a state page): its tracks as keys.
+          expect(layerParamsAt(l, f, tracks)).toEqual(want);
+          expect(layerTransformAt(l, f, tracks)).toEqual(transformAt(l.transform, tracks, f));
           // The v2 document's own Params, through the same resolver.
           const own = resolveObjectParams(o.params, metas, contextAt(f, o.id, o.seed));
           for (const spec of l.params) if (!(o.kind === 'generator' && spec.key === 'graph')) expect(own[spec.key], `${l.name}.${spec.key} at ${f}`).toEqual(want[spec.key]);

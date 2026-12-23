@@ -6,7 +6,7 @@ import type { Ease, Key, Track } from '@/lib/animation';
 import { analyzeSketch, mergeValues, type ParamValues } from '@/lib/params';
 import { normalizeLibraries } from '@/lib/libraries';
 import type { P5Major, Runtime } from '@/lib/presets';
-import { isIdentity, readTransform, type LayerTransform, type MaskMode } from '@/lib/transform';
+import { readTransform, type LayerTransform, type MaskMode } from '@/lib/transform';
 import type { LayerGroup } from '@/lib/document';
 
 export const FORMAT = 'gen-art-canvas';
@@ -52,38 +52,6 @@ export interface ProjectFile {
 /** File name for a layer's code: readable, unique, stable for the layer. */
 export function sketchPath(layer: Pick<Layer, 'id' | 'name'>): string {
   return `sketches/${slug(layer.name)}-${layer.id.slice(-6)}.js`;
-}
-
-/** The document as a project file. `inline` puts code in the file (autosave, single-file download). */
-export function toProjectFile(doc: DocumentState, name: string, inline: boolean): ProjectFile {
-  return {
-    format: FORMAT,
-    version: VERSION,
-    name,
-    savedAt: new Date().toISOString(),
-    artboard: doc.artboard,
-    duration: doc.duration,
-    loop: doc.loop,
-    layers: doc.layers.map(l => ({
-      id: l.id,
-      name: l.name,
-      runtime: l.runtime,
-      p5: l.p5,
-      ...(l.libraries.length ? { libraries: l.libraries } : {}),
-      ...(inline ? { code: l.code } : { file: sketchPath(l) }),
-      seed: l.seed,
-      visible: l.visible,
-      locked: l.locked,
-      opacity: l.opacity,
-      blend: l.blend,
-      values: l.values,
-      ...(isIdentity(l.transform) && l.transform.anchorX === 0.5 && l.transform.anchorY === 0.5 ? {} : { transform: l.transform }),
-      ...(l.mask !== 'off' ? { mask: l.mask } : {}),
-      ...(l.group ? { group: l.group } : {}),
-    })),
-    ...(doc.groups.length ? { groups: doc.groups } : {}),
-    tracks: doc.tracks,
-  };
 }
 
 export class ProjectError extends Error {}

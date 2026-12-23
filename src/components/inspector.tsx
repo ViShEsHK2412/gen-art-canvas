@@ -24,8 +24,9 @@ const P5_LABELS: Record<P5Major, string> = { '2': `p5 ${__P5_VERSION__}`, '1': `
 
 /** How values are read at a frame: the shared resolver (src/features/document/resolve.ts), passed in. */
 export interface InspectorResolve {
-  params: (specs: readonly ParamSpec[], values: ParamValues, tracks: readonly Track[], frame: number) => ParamValues;
-  transform: (t: LayerTransform, tracks: readonly Track[], frame: number) => LayerTransform;
+  /** The layer's values at a frame; `tracks` is read only for a layer made outside a document. */
+  params: (layer: Layer, frame: number, tracks?: readonly Track[]) => ParamValues;
+  transform: (layer: Layer, frame: number, tracks?: readonly Track[]) => LayerTransform;
 }
 
 export interface InspectorProps {
@@ -85,7 +86,7 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
   const id = useId();
   const locked = layer.locked || !!groupLocked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.
-  const shown = resolve.params(layer.params, layer.values, tracks, frame);
+  const shown = resolve.params(layer, frame, tracks);
   const at = `${Math.round((frame / fps) * 10) / 10} s`;
   // A node layer's graph is edited in the Nodes tab; its other parameters are the inputs it exposes.
   const params = nodes ? layer.params.filter(p => p.key !== 'graph') : layer.params;
@@ -187,7 +188,7 @@ const TransformSettings = memo(TransformSettingsView, (a, b) =>
 function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canMask, onToggleKey, onParam, onTransform, onResetTransform, onSet }: TransformSettingsProps) {
   const id = useId();
   const driver = (key: string, label: string) => <DriverMark state={driverState(tracks, key, frame)} label={driverLabel(driverState(tracks, key, frame), label, at)} disabled={locked} onToggle={() => onToggleKey(key)} />;
-  const t = resolve.transform(layer.transform, tracks, frame);
+  const t = resolve.transform(layer, frame, tracks);
   const moved = t.x !== 0 || t.y !== 0 || t.scale !== 1 || t.rotation !== 0 || tracks.some(k => isTransformKey(k.param) && k.keys.length);
   // Open at first when in use; after that the person decides (Reset must not fold it under the pointer).
   const [startOpen] = useState(() => moved || layer.mask !== 'off');

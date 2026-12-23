@@ -5,6 +5,7 @@ import type { DocView as DocumentState, GroupView as LayerGroup, LayerView as La
 import { isTransformKey } from '@/lib/transform';
 import type { Track } from '@/lib/animation';
 import { isNodeLayer } from '@/nodes/node-layer';
+import { linkView } from './views';
 
 export type LayerShell = Omit<Layer, 'values' | 'code' | 'draft'> & {
   /** A node layer (its code is the node template). */
@@ -25,6 +26,7 @@ export function createShells(): (layers: readonly Layer[]) => LayerShell[] {
       const was = last.get(l.id);
       const node = isNodeLayer(l);
       const shell = was && was.node === node && SHELL_KEYS.every(k => sameField(was[k], l[k])) ? was : ({ ...pick(l), node } as LayerShell);
+      linkView(shell, l); // always: a reused shell must read the newest object (its keys may have changed)
       next.set(l.id, shell);
       return shell;
     });

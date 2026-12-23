@@ -1,4 +1,4 @@
-import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
+import { layerParamsAt, layerTransformAt, paramsAnimated } from '@/features/document/views';
 import { isTransformKey } from '@/lib/transform';
 import { libraryUrls } from '@/lib/libraries';
 import { compose, type ComposeItem } from '@/lib/compose';
@@ -64,7 +64,7 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
         // Rendering is not live, so a slow frame is allowed far longer than in the preview.
         watchdogMs: 30_000,
         bootMs: 30_000,
-        paramsAt: tracks.length ? f => resolveLegacyParams(layer.params, layer.values, tracks, f) : undefined,
+        paramsAt: paramsAnimated(layer, tracks) ? f => layerParamsAt(layer, f, tracks) : undefined,
       });
       const r: Running = { layer, host, bitmap: null, next: null, off: () => {} };
       const offFrame = host.subscribe(bitmap => {
@@ -108,7 +108,7 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
         }),
       );
       const byId = new Map(running.map(r => [r.layer.id, r]));
-      const at = (l: Layer) => resolveLegacyTransform(l.transform, doc.tracks.filter(t => t.layerId === l.id), target);
+      const at = (l: Layer) => layerTransformAt(l, target, doc.tracks);
       const items = (picture: (r: Running) => ImageBitmap | Promise<ImageBitmap>) =>
         Promise.all(
           stack.map(async (s): Promise<ComposeItem> => ({
