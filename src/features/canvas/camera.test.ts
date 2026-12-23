@@ -1,6 +1,8 @@
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { createDocumentStore, emptyDocument } from '@/lib/document';
+import { createAppStore } from '@/features/document/app-store';
+import { fromLegacy } from '@/features/document/migrate';
+import { emptyDocument } from '@/lib/document';
 import { createCamera, fit, MAX_K, MIN_K, nextPreset, PRESETS_PCT, toScreen, toWorld, zoomAt } from './camera';
 import { readView, writeView } from './view-store';
 
@@ -90,7 +92,7 @@ describe('view-store', () => {
 describe('the camera and the document (V9)', () => {
   it('moving the camera never changes the document or its undo history', async () => {
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(performance.now()), 0));
-    const store = createDocumentStore(emptyDocument());
+    const store = createAppStore(fromLegacy(emptyDocument(), ''));
     const before = { state: store.getState(), history: store.getHistory() };
     let notified = 0;
     store.subscribe(() => notified++);

@@ -5,7 +5,7 @@ import { Button } from '@/design-system/components/button';
 import { CodeEditor } from '@/design-system/components/code-editor';
 import { EmptyState, Kbd, Message } from '@/design-system/components/feedback';
 import { Panel, PanelActions, PanelHeader, PanelTitle } from '@/design-system/components/panel';
-import type { Layer } from '@/lib/document';
+import type { LayerView as Layer } from '@/lib/doc-view';
 import type { SketchStatus } from '@/lib/sketch-types';
 
 export interface CodePanelProps {

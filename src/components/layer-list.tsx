@@ -5,7 +5,7 @@ import { Icon } from '@/design-system/components/icon';
 import { EmptyState } from '@/design-system/components/feedback';
 import { List, ListRow, type DropEdge } from '@/design-system/components/list';
 import { Panel, PanelActions, PanelBody, PanelHeader, PanelTitle } from '@/design-system/components/panel';
-import type { Layer, LayerGroup } from '@/lib/document';
+import type { GroupView as LayerGroup, LayerView as Layer } from '@/lib/doc-view';
 
 /** What a row shows of a layer (the editor passes a slim view of it, without its values or code). */
 export type LayerRow = Pick<Layer, 'id' | 'name' | 'locked' | 'visible' | 'group' | 'mask' | 'runtime' | 'p5'>;

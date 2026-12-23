@@ -6,7 +6,9 @@ import { CodePanel } from '@/components/code-panel';
 import { Inspector } from '@/components/inspector';
 import { LayerList } from '@/components/layer-list';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
-import { emptyDocument, reduce, tidyLayers, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
+import { emptyDocument, tidyLayers, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';
+import type { DocAction } from '@/features/document/actions';
+import { applyDocAction } from './doc-actions';
 import { IDENTITY } from '@/lib/transform';
 import { BLANK, PRESETS } from '@/lib/presets';
 import type { SketchStatus } from '@/lib/sketch-types';
@@ -17,7 +19,7 @@ import { WorkbenchPage, type DataSet, type WorkbenchState } from './workbench';
 // ---- Layers panel ---------------------------------------------------------------------------
 function LiveLayerList({ initial, statuses = {}, groups = [] }: { initial: Layer[]; statuses?: Record<string, SketchStatus>; groups?: LayerGroup[] }) {
   const [doc, setDoc] = useState<DocumentState>({ ...emptyDocument(), layers: tidyLayers(initial), groups, selectedId: initial.at(-1)?.id ?? null });
-  const d = (a: Parameters<typeof reduce>[1]) => setDoc(s => reduce(s, a));
+  const d = (a: DocAction) => setDoc(s => applyDocAction(s, a));
   return (
     <LayerList
       layers={doc.layers}
@@ -68,7 +70,7 @@ function layerListStates(data: DataSet): WorkbenchState[] {
 export function LiveInspector({ initial, canMask = true, group }: { initial: Layer | null; canMask?: boolean; group?: LayerGroup }) {
   const [l, setL] = useState(initial);
   const [g, setG] = useState(group);
-  const d = (a: Parameters<typeof reduce>[1]) => setL(cur => (cur ? (reduce({ layers: [cur], groups: [], selectedId: cur.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, a).layers[0] ?? cur) : cur));
+  const d = (a: DocAction) => setL(cur => (cur ? (applyDocAction({ layers: [cur], groups: [], selectedId: cur.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, a).layers[0] ?? cur) : cur));
   return (
     <Inspector resolve={LEGACY_RESOLVE}
       layer={l}
@@ -120,7 +122,7 @@ function inspectorStates(data: DataSet): WorkbenchState[] {
 // ---- Code panel -------------------------------------------------------------------------------
 function LiveCodePanel({ initial, status = null }: { initial: Layer | null; status?: SketchStatus | null }) {
   const [l, setL] = useState(initial);
-  const d = (a: Parameters<typeof reduce>[1]) => setL(cur => (cur ? (reduce({ layers: [cur], groups: [], selectedId: cur.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, a).layers[0] ?? cur) : cur));
+  const d = (a: DocAction) => setL(cur => (cur ? (applyDocAction({ layers: [cur], groups: [], selectedId: cur.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, a).layers[0] ?? cur) : cur));
   return (
     <CodePanel
       layer={l}
@@ -136,8 +138,8 @@ function codePanelStates(data: DataSet): WorkbenchState[] {
   const worst = data === 'worst';
   const base = layer(PRESETS[0]!, worst ? { name: 'flow-field-study-final-final-v12-with-trails-and-glow-approved-by-me-and-the-team' } : {});
   const edited = { ...base, draft: `${base.code}\n// tweak` };
-  const syntax = reduce({ layers: [{ ...base, draft: `${base.code}\nfunction broken( {` }], groups: [], selectedId: base.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, { type: 'run', id: base.id }).layers[0]!;
-  const worstSyntax = reduce({ layers: [{ ...base, draft: `${base.code}\n${'x'.repeat(400)} = = 1;` }], groups: [], selectedId: base.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, { type: 'run', id: base.id }).layers[0]!;
+  const syntax = applyDocAction({ layers: [{ ...base, draft: `${base.code}\nfunction broken( {` }], groups: [], selectedId: base.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, { type: 'run', id: base.id }).layers[0]!;
+  const worstSyntax = applyDocAction({ layers: [{ ...base, draft: `${base.code}\n${'x'.repeat(400)} = = 1;` }], groups: [], selectedId: base.id, artboard: 'auto', tracks: [], duration: 600, loop: true }, { type: 'run', id: base.id }).layers[0]!;
   return [
     { id: 'none', label: 'No layer selected', group: 'Code', render: () => <LiveCodePanel initial={null} /> },
     { id: 'clean', label: 'Running, no edits', group: 'Code', render: () => <LiveCodePanel initial={base} /> },

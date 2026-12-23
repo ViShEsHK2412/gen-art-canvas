@@ -2,7 +2,7 @@ import { resolveLegacyParams } from '@/features/document/resolve';
 import { isTransformKey } from '@/lib/transform';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { Track } from '@/lib/animation';
-import type { DocumentState, Layer } from '@/lib/document';
+import type { DocView as DocumentState, LayerView as Layer } from '@/features/document/views';
 import type { HostStatus } from '@/lib/sketch-types';
 import { SketchHost, type SketchHostOptions } from './host';
 import { BootQueue } from './boot-queue';

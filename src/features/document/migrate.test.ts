@@ -7,7 +7,7 @@ import { fromProjectFile, toProjectFile } from '@/lib/project-file';
 import { v1State } from '@/test/v1-arbitrary';
 import { PRESETS } from '@/lib/presets';
 import { EMPTY_GRAPH, NODE_PRESET } from '@/nodes/node-layer';
-import { toLegacy } from './legacy-view';
+import { docView as toLegacy } from './views';
 import { fromLegacy, migrateV1 } from './migrate';
 import { parseDocument } from './schema';
 

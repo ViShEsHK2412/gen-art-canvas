@@ -6,7 +6,7 @@ import { NumberField } from '@/design-system/components/number-field';
 import { Select } from '@/design-system/components/select';
 import { TimelineKey } from '@/design-system/components/timeline-key';
 import { EASES, type Ease, type Track } from '@/lib/animation';
-import type { Layer } from '@/lib/document';
+import type { LayerView as Layer } from '@/lib/doc-view';
 
 /** What the timeline shows of a layer: its name and declared params. */
 export type TimelineLayer = Pick<Layer, 'id' | 'name' | 'params'>;

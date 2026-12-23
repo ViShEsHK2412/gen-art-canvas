@@ -3,7 +3,8 @@ import { invertMatrix, isTransformKey, placement, type LayerTransform } from '@/
 import { applyMask } from '@/lib/compose';
 import { FNL_SCRIPT } from '@/geo/fnl-source';
 import { GEO_SCRIPT } from '@/geo/source';
-import type { BlendMode, DocumentState, Layer } from '@/lib/document';
+import type { BlendMode } from '@/lib/document';
+import type { DocView as DocumentState, LayerView as Layer } from '@/features/document/views';
 import { guestUrl } from '@/lib/guests';
 import { libraryById, libraryUrls, LIBRARIES } from '@/lib/libraries';
 import { renderLayers, renderStack } from '@/lib/render-types';

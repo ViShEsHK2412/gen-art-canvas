@@ -1,10 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import type { Action } from '@/lib/document';
+import type { Action } from '@/test/v1-reduce';
 import { v1State } from '@/test/v1-arbitrary';
 import { canonical, idsOf, keyIdsOf, randomStep, renameIds, renameKeys, seeded, shown, v1Store } from '@/test/v1-oracle';
 import { isFoldOnly, mergeKeyOf, recipeFor } from './actions';
-import { toLegacy } from './legacy-view';
+import { docView as toLegacy } from './views';
 import { fromLegacy } from './migrate';
 import { createDocumentStore, type StoreState } from './store';
 

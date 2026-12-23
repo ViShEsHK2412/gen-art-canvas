@@ -5,7 +5,9 @@ import { Inspector } from '@/components/inspector';
 import { ProjectBar } from '@/components/project-bar';
 import { Timeline } from '@/components/timeline';
 import { setKey, type Track } from '@/lib/animation';
-import { emptyDocument, reduce, type DocumentState, type Layer } from '@/lib/document';
+import { emptyDocument, type DocumentState, type Layer } from '@/lib/document';
+import type { DocAction } from '@/features/document/actions';
+import { applyDocAction } from './doc-actions';
 import { PRESETS } from '@/lib/presets';
 import { layer, layerWithCode, manyParamsCode, NAMES } from './fixtures';
 import { WorkbenchPage, type DataSet, type WorkbenchState } from './workbench';
@@ -19,7 +21,7 @@ function track(l: Layer, param: string, keys: [number, number | string | boolean
 function LiveTimeline({ initial, frame = 90 }: { initial: DocumentState; frame?: number }) {
   const [doc, setDoc] = useState(initial);
   const [at, setAt] = useState(frame);
-  const d = (a: Parameters<typeof reduce>[1]) => setDoc(s => reduce(s, a));
+  const d = (a: DocAction) => setDoc(s => applyDocAction(s, a));
   return (
     <Timeline
       layers={doc.layers}

@@ -1,7 +1,8 @@
 // The oracle for the document actions (1.21): v1's own store and reducer, the random action
 // sequences the property tests run, and helpers to compare v1 states.
 import { isDeepStrictEqual } from 'node:util';
-import { BLEND_MODES, reduce, type Action, type DocumentState, type Layer } from '@/lib/document';
+import { BLEND_MODES, type DocumentState, type Layer } from '@/lib/document';
+import { reduce, type Action } from './v1-reduce';
 import { isTransformKey } from '@/lib/transform';
 import { PRESETS, type Preset } from '@/lib/presets';
 import { isNodeLayer, NODE_PRESET } from '@/nodes/node-layer';

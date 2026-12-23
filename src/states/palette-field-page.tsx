@@ -3,7 +3,8 @@ import { LEGACY_RESOLVE } from '@/features/document/resolve';
 import { useState } from 'react';
 import { PaletteField } from '@/components/palette-field';
 import { Inspector } from '@/components/inspector';
-import { reduce, layerFromPreset, type Layer } from '@/lib/document';
+import { layerFromPreset, type Layer } from '@/lib/document';
+import { applyDocAction } from './doc-actions';
 import { DEFAULT_PALETTES, type Palette } from '@/lib/palettes';
 import { SCHEMES, type Scheme } from '@/lib/palettes/generate';
 import { PRESETS } from '@/lib/presets';
@@ -38,8 +39,8 @@ function InInspector({ at }: { at: 'none' | 'start' | 'end' }) {
   const [layer, setLayer] = useState<Layer>(() => {
     const l = layerFromPreset(PRESETS[0]!, [], 4127);
     const code = `export const params = { palette: { palette: 'chromotome/tundra3' }, count: { value: 40, min: 1, max: 100 } };\nfunction draw() {}`;
-    const state = reduce({ layers: [l], groups: [], tracks: [], selectedId: l.id } as never, { type: 'draft', id: l.id, draft: code });
-    const ran = reduce(state, { type: 'run', id: l.id }) as unknown as { layers: Layer[] };
+    const state = applyDocAction({ layers: [l], groups: [], tracks: [], selectedId: l.id, artboard: 'auto', duration: 600, loop: true }, { type: 'draft', id: l.id, draft: code });
+    const ran = applyDocAction(state, { type: 'run', id: l.id });
     const out = { ...ran.layers[0]!, id: `dice-${at}` };
     if (at !== 'none') seedHistories.set(out.id, { seeds: [11, 22, 33, 4127], at: at === 'start' ? 0 : 3 });
     if (at === 'start') out.seed = 11;
