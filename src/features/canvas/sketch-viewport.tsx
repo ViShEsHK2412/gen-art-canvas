@@ -1,3 +1,6 @@
+import { GestureMachine, type GesturePoint } from '@/features/input/gesture';
+import { modifierKeys } from '@/features/input/modifiers-keys';
+import { followPointer } from '@/features/input/pointer';
 import type { Application, Container, Sprite, Texture } from 'pixi.js';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { cn } from '@/design-system/cn';
@@ -62,6 +65,8 @@ export interface SketchViewportProps {
   refining?: boolean;
   /** Draws move, scale and rotate handles on the selected layer and reports drags. */
   onTransform?: (id: string, patch: Partial<LayerTransform>) => void;
+  /** A handle drag (1.17): one document change re-applied from its start each frame, one undo step. */
+  onTransformGesture?: (id: string) => TransformGesture | null;
   /** The selected layer cannot be moved (locked, or in a locked group). */
   selectedLocked?: boolean;
   /** The artboard's name in its label (the project's name). */
@@ -126,6 +131,13 @@ interface Slot {
   crisp: string | null;
   /** The live picture, kept while a crisp one is shown: zoomed back out, it is shown again (exact at 100%). */
   base: ImageBitmap | null;
+}
+
+/** A handle drag's document change: `update` replaces the last one (from the start), `commit` keeps it. */
+export interface TransformGesture {
+  update(patch: Partial<LayerTransform>): void;
+  commit(): void;
+  cancel(): void;
 }
 
 /** The selected layer, as the handles see it. */
@@ -260,7 +272,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -317,12 +329,14 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
 
   // ---- The transform handles (1.15): drawn by the Pixi overlay in screen space ----------------------
   const onTransformRef = useRef(onTransform);
+  const onTransformGestureRef = useRef(onTransformGesture);
   const sel = layers.find(l => l.id === selectedId);
   const selSize = sel ? sizes[sel.id] : undefined;
   const handlesOn = ready && !!onTransform && !presenting && !!sel && !!selSize && (sel.visible || !!sel.isMask);
   const handleKey = handlesOn ? `${sel.id}|${selSize.w}x${selSize.h}|${JSON.stringify(sel.transform ?? IDENTITY)}|${selectedLocked}|${artboard.width}x${artboard.height}|${view.ground}` : '';
   useLayoutEffect(() => {
     onTransformRef.current = onTransform;
+    onTransformGestureRef.current = onTransformGesture;
     // Lays the handles out for the camera now and draws them; the camera calls this on every move.
     syncHandles.current = () => {
       const sc = scene.current;
@@ -369,59 +383,100 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   useEffect(() => {
     const el = hostRef.current;
     if (!el || !ready) return;
-    let drag: Drag | null = null;
-    const local = (e: PointerEvent): [number, number] => {
+    let machine: GestureMachine | null = null;
+    let stopFollowing: (() => void) | null = null;
+    let offKeys: (() => void) | null = null;
+    const keys = modifierKeys();
+    const local = (x: number, y: number): GesturePoint => {
       const r = el.getBoundingClientRect();
-      return [e.clientX - r.left, e.clientY - r.top];
+      return { x: x - r.left, y: y - r.top };
     };
     const grip = (g: Grip | null) => {
       if (g) el.dataset.grip = g;
       else delete el.dataset.grip;
     };
     const onCanvas = (e: PointerEvent) => e.target === scene.current?.app.canvas;
+    const end = () => {
+      stopFollowing?.();
+      offKeys?.();
+      stopFollowing = offKeys = null;
+      window.removeEventListener('keydown', escape, true);
+    };
+    // Esc mid-drag puts the layer back, and goes no further (it would leave focus mode or presenting).
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !machine?.active) return;
+      e.preventDefault();
+      e.stopPropagation();
+      machine.cancel();
+      end();
+    };
     const down = (e: PointerEvent) => {
       const sc = scene.current, p = placed.current, tg = target.current;
       if (!sc || !p || !tg || e.button !== 0 || gesture.current.space || !onCanvas(e)) return;
-      const [x, y] = local(e);
-      const g = sc.handles.hitTest(p.layout, x, y);
+      const at = local(e.clientX, e.clientY);
+      const g = sc.handles.hitTest(p.layout, at.x, at.y);
       if (!g) return;
       e.stopPropagation();
       e.preventDefault();
-      el.setPointerCapture(e.pointerId);
       focusRef.current?.focus({ preventScroll: true });
-      drag = sc.handles.startDrag(g, toWorld(camera.get(), x, y), p.anchorArt, tg.transform);
+      keys.sync(e);
+      // The transform the press began from, and the document change it becomes (one undo step).
+      const id = tg.id, t0 = tg.transform, anchor = p.anchorArt;
+      let drag: Drag | null = null;
+      let change: TransformGesture | null = null;
+      machine = new GestureMachine({
+        start(from) {
+          drag = sc.handles.startDrag(g, toWorld(camera.get(), from.x, from.y), anchor, t0);
+          change = onTransformGestureRef.current?.(id) ?? null;
+        },
+        update(at, k) {
+          if (drag && change) change.update(sc.handles.dragTo(drag, toWorld(camera.get(), at.x, at.y), k.shift));
+        },
+        commit: () => change?.commit(),
+        cancel: () => change?.cancel(),
+      });
+      machine.down(at, keys.get(), e.pointerType);
+      stopFollowing = followPointer(el, e, {
+        move(points, ev) {
+          keys.sync(ev);
+          const last = points[points.length - 1]!;
+          machine?.move(local(last.clientX, last.clientY), keys.get());
+        },
+        up(ev) {
+          keys.sync(ev);
+          machine?.up(local(ev.clientX, ev.clientY), keys.get());
+          end();
+        },
+        lost() {
+          machine?.cancel();
+          end();
+        },
+      });
+      offKeys = keys.subscribe(k => machine?.keysChanged(k));
+      window.addEventListener('keydown', escape, true);
     };
     const move = (e: PointerEvent) => {
       const sc = scene.current;
-      if (!sc) return;
-      const [x, y] = local(e);
-      if (drag) {
-        const tg = target.current;
-        if (tg) onTransformRef.current?.(tg.id, sc.handles.dragTo(drag, toWorld(camera.get(), x, y), e.shiftKey));
-        return;
-      }
+      if (!sc || machine?.active) return;
+      const at = local(e.clientX, e.clientY);
       const p = placed.current;
-      grip(p && onCanvas(e) ? sc.handles.hitTest(p.layout, x, y) : null);
-    };
-    const up = () => {
-      drag = null;
+      grip(p && onCanvas(e) ? sc.handles.hitTest(p.layout, at.x, at.y) : null);
     };
     el.addEventListener('pointerdown', down, true);
     el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
     return () => {
       grip(null);
+      if (machine?.active) machine.cancel();
+      end();
       el.removeEventListener('pointerdown', down, true);
       el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
-      el.removeEventListener('pointercancel', up);
     };
   }, [ready, camera, gesture]);
   const nudgeKey = (e: React.KeyboardEvent) => {
     const sc = scene.current, tg = target.current;
     if (!sc || !tg || tg.locked) return;
-    const patch = sc.handles.nudge(e.key, e.shiftKey, tg.transform);
+    // By the key's place (e.code), so the arrows nudge on any layout; Shift from the event or the tracker.
+    const patch = sc.handles.nudge(e.code.startsWith('Arrow') ? e.code : e.key, e.shiftKey || modifierKeys().get().shift, tg.transform);
     if (!patch) return;
     e.preventDefault();
     onTransform?.(tg.id, patch);

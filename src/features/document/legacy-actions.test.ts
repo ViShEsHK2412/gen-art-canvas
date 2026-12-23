@@ -249,3 +249,42 @@ function v1StateSample(): DocumentState {
   const layers = TEMPLATES.filter(l => l.runtime === 'canvas').slice(0, 3).map((l, i) => ({ ...l, id: `s${i}` }));
   return { layers, groups: [], selectedId: null, artboard: 'auto', tracks: [], duration: 600, loop: true };
 }
+
+describe('legacy gestures (1.17)', () => {
+  const start = () =>
+    createLegacyStore({
+      layers: [{ id: 'a', name: 'A', runtime: 'p5', code: '', params: [], values: {}, visible: true, locked: false, seed: 1, transform: { x: 0, y: 0, scale: 1, rotation: 0 } } as never],
+      groups: [],
+      selectedId: 'a',
+      artboard: 'auto',
+      tracks: [],
+      duration: 600,
+      loop: true,
+    } as never);
+  const x = (b: ReturnType<typeof start>) => b.getState().layers[0]!.transform!.x;
+
+  it('re-applies each update from the start and makes one undo step', () => {
+    const b = start();
+    const g = b.gesture('transform');
+    for (let i = 1; i <= 300; i++) g.update({ type: 'transform', id: 'a', patch: { x: i } });
+    expect(x(b)).toBe(300);
+    g.commit();
+    expect(b.doc.getHistory().entries).toHaveLength(1);
+    b.undo();
+    expect(x(b)).toBe(0);
+    expect(b.getHistory().canUndo).toBe(false);
+  });
+
+  it('cancel restores the start with no undo step; back where it began makes no step', () => {
+    const b = start();
+    const g = b.gesture('transform');
+    g.update({ type: 'transform', id: 'a', patch: { x: 40 } });
+    g.cancel();
+    expect(x(b)).toBe(0);
+    const h = b.gesture('transform');
+    h.update({ type: 'transform', id: 'a', patch: { x: 40 } });
+    h.update({ type: 'transform', id: 'a', patch: { x: 0 } });
+    h.commit();
+    expect(b.doc.getHistory().entries).toHaveLength(0);
+  });
+});
