@@ -776,6 +776,7 @@ export function draw({ ctx, width, height, params, frame }) {
   while (stepped < target) {
     step(bw, bh, params);
     stepped++;
+    geo.working(); // a new setting replays every step to the frame: seconds, not a hang
   }
   ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);
@@ -848,7 +849,10 @@ export function draw({ ctx, t, width, height, params }) {
     const cells = geo.withSeed(geo.seed, () => Uint8Array.from({ length: cols * rows }, () => (geo.rand() < params.density ? 1 : 0)));
     life = { key, gen: 0, cols, rows, cells, age: Uint16Array.from(cells) };
   }
-  while (life.gen < target) step(rule);
+  while (life.gen < target) {
+    step(rule);
+    geo.working(); // a new setting replays every generation to the frame
+  }
 
   ctx.fillStyle = pal.background;
   ctx.fillRect(0, 0, width, height);

@@ -131,6 +131,7 @@ function draw() {
     if (dropped < params.bodies && stepped % params.every === 0) geo.withSeed(geo.seed * 31 + stepped, () => drop(-params.size));
     // A fixed step, so the same frame always shows the same pile.
     Matter.Engine.update(engine, 1000 / 60);
+    geo.working(); // a new setting replays every step to the frame
   }
 
   background(7);
@@ -203,6 +204,7 @@ export function draw({ ctx, width, height, params: p, frame }) {
   while (stepped < frame) {
     world.step(1 / 60, 8, 3);
     stepped++;
+    geo.working(); // a new setting replays every step to the frame
   }
 
   ctx.fillStyle = '#070707';
