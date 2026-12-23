@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { layerFromPreset } from '@/lib/document';
 import { PRESETS } from '@/lib/presets';
-import type { RenderDocument } from '@/lib/render-types';
+import { RenderCancelled, type RenderDocument } from '@/lib/render-types';
 import { renderFrames } from '@/features/sketch-host/render-frames';
 import { renderSvg } from '@/features/sketch-host/render-svg';
 import { hashPixels } from '@/test/helpers';
-import { checkSupport, runExport, type ExportFormat, type ExportSettings } from '@/features/export/encode';
+import { checkSupport, type ExportFormat, type ExportSettings } from '@/features/export/encode';
+import { runExport } from '@/features/export/export-client';
 
 // The starter document: the first preset at the starter seed, exported at 256 × 256.
 const SIZE = 256;
@@ -182,6 +183,26 @@ describe('exports (real workers, real encoders)', { timeout: 60_000 }, () => {
     }
   });
 
+
+  it('cancel: stops both sides, removes the partial video, and the next export still works', async ({ skip }) => {
+    const problem = await checkSupport('webm', SIZE, SIZE, 'medium');
+    if (problem) skip(`codec missing in this browser: ${problem}`);
+    const root = await navigator.storage.getDirectory();
+    const handle = await opfsFile('cancelled.webm');
+    const ctrl = new AbortController();
+    const done: number[] = [];
+    const exporting = runExport(renderFrames, starter(), settings('webm', 118), { kind: 'file', handle }, ctrl.signal, p => {
+      done.push(p.done);
+      if (p.done === 10) ctrl.abort();
+    });
+    await expect(exporting).rejects.toBeInstanceOf(RenderCancelled);
+    expect(Math.max(...done), 'it stopped soon after the cancel').toBeLessThan(20);
+    const names: string[] = [];
+    for await (const name of (root as FileSystemDirectoryHandle & { keys(): AsyncIterable<string> }).keys()) names.push(name);
+    expect(names, 'the partial file is removed').not.toContain('cancelled.webm');
+    const again = await opfsFile('after-cancel.png');
+    expect((await run('png', { kind: 'file', handle: again })).frames).toBe(1);
+  });
 
   for (const format of ['mp4', 'webm'] as const) {
     it(`${format}: decodes with the right size and frame count`, async ({ skip }) => {

@@ -1,7 +1,7 @@
 import { resolveLegacyParams, resolveLegacyTransform } from '@/features/document/resolve';
 import { isTransformKey } from '@/lib/transform';
 import { libraryUrls } from '@/lib/libraries';
-import { compose } from '@/lib/compose';
+import { compose, type ComposeItem } from '@/lib/compose';
 import type { Layer } from '@/lib/document';
 import { RenderCancelled, RenderError, renderLayers, renderStack, type RenderOptions } from '@/lib/render-types';
 import { FPS, type HostStatus } from '@/lib/sketch-types';
@@ -33,9 +33,10 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
   const layers = renderLayers(doc);
   const stack = renderStack(doc);
   if (!stack.length) throw new RenderError('Nothing to export: every layer is hidden or has no code that runs.');
-  const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new RenderError(`This browser could not make a ${width} × ${height} canvas. Try a smaller size.`);
+  // With onLayers the pictures are handed over uncomposed (to the export worker), and no canvas is made here.
+  const canvas = opts.onLayers ? null : new OffscreenCanvas(width, height);
+  const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+  if (canvas && !ctx) throw new RenderError(`This browser could not make a ${width} × ${height} canvas. Try a smaller size.`);
   const running: Running[] = [];
 
   const waitNext = (r: Running) =>
@@ -108,19 +109,32 @@ export async function renderFrames(opts: RenderOptions): Promise<void> {
       );
       const byId = new Map(running.map(r => [r.layer.id, r]));
       const at = (l: Layer) => resolveLegacyTransform(l.transform, doc.tracks.filter(t => t.layerId === l.id), target);
-      compose(
-        ctx,
-        stack.map(s => ({
-          bitmap: byId.get(s.layer.id)!.bitmap!,
-          opacity: s.opacity,
-          blend: s.layer.blend,
-          transform: at(s.layer),
-          mask: s.mask ? { bitmap: byId.get(s.mask.layer.id)!.bitmap!, transform: at(s.mask.layer), inverted: s.mask.inverted } : null,
-        })),
-        background,
-        opts.artboard,
-      );
-      await opts.onFrame(canvas, i);
+      const items = (picture: (r: Running) => ImageBitmap | Promise<ImageBitmap>) =>
+        Promise.all(
+          stack.map(async (s): Promise<ComposeItem> => ({
+            bitmap: await picture(byId.get(s.layer.id)!),
+            opacity: s.opacity,
+            blend: s.layer.blend,
+            transform: at(s.layer),
+            mask: s.mask ? { bitmap: await picture(byId.get(s.mask.layer.id)!), transform: at(s.mask.layer), inverted: s.mask.inverted } : null,
+          })),
+        );
+      if (opts.onLayers) {
+        // Each layer's new picture is handed over, not copied: the next frame brings another. A
+        // picture used twice in one frame (a mask shared by two layers) is copied for the second use.
+        const given = new Set<Running>();
+        const take = (r: Running) => {
+          if (given.has(r)) return createImageBitmap(r.bitmap!);
+          given.add(r);
+          return r.bitmap!;
+        };
+        const list = await items(take);
+        for (const r of given) r.bitmap = null;
+        await opts.onLayers(list, i);
+      } else {
+        compose(ctx!, await items(r => r.bitmap!), background, opts.artboard);
+        await opts.onFrame?.(canvas!, i);
+      }
     }
   } finally {
     signal.removeEventListener('abort', abort);

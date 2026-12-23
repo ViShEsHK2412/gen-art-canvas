@@ -10,7 +10,7 @@ process.env.PERF_DPR ??= '1.25';
 
 export default defineConfig({
   ...base,
-  testMatch: ['pan-zoom.spec.ts', 'drag-l.spec.ts', 'undo-m.spec.ts', 'command-search.spec.ts'],
+  testMatch: ['pan-zoom.spec.ts', 'drag-l.spec.ts', 'undo-m.spec.ts', 'command-search.spec.ts', 'export.spec.ts'],
   // No SwiftShader guard: this run wants the GPU.
   globalSetup: undefined,
   use: { ...base.use, headless: false, deviceScaleFactor: Number(process.env.PERF_DPR), launchOptions: { args: ['--ignore-gpu-blocklist'] } },

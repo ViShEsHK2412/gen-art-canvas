@@ -33,6 +33,7 @@ export interface Gac {
   camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
   openProject(raw: unknown): Promise<void>;
   exportFile(format: string, settings: Record<string, unknown>): Promise<string>;
+  exportWorkers(): Promise<number>;
   exportSvg(width: number, height: number): Promise<string>;
   exportHtml(width: number, height: number): Promise<string>;
   firstVideoFrame(url: string): Promise<string>;

@@ -1,4 +1,4 @@
-import type { Background } from './compose';
+import type { Background, ComposeItem } from './compose';
 import { stackOf, type DocumentState, type Layer, type StackItem } from './document';
 
 export type RenderDocument = Pick<DocumentState, 'layers' | 'tracks'> & Partial<Pick<DocumentState, 'groups'>>;
@@ -38,7 +38,12 @@ export interface RenderOptions {
   frames: readonly number[];
   signal: AbortSignal;
   /** Called with the composed picture for each frame; awaited, so encoders can apply backpressure. */
-  onFrame: (canvas: OffscreenCanvas, index: number) => Promise<void> | void;
+  onFrame?: (canvas: OffscreenCanvas, index: number) => Promise<void> | void;
+  /**
+   * Instead of `onFrame`: called with each frame's layer pictures, bottom to top, uncomposed. The
+   * pictures are the callee's from then on (to transfer to the export worker, then close).
+   */
+  onLayers?: (items: ComposeItem[], index: number) => Promise<void> | void;
 }
 
 /** Renders document frames offline, separate from the preview (provided by the sketch host). */

@@ -1,7 +1,8 @@
 import pixelmatch from 'pixelmatch';
 import { describe, expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
-import { runExport, type ExportFormat } from '@/features/export/encode';
+import type { ExportFormat } from '@/features/export/encode';
+import { runExport } from '@/features/export/export-client';
 import { fromProjectFile, toProjectFile, type ProjectFile } from '@/features/project-io/project-file';
 import { renderFrames } from '@/features/sketch-host/render-frames';
 import { renderSvg } from '@/features/sketch-host/render-svg';
