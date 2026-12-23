@@ -1,4 +1,5 @@
 {
+  "autosave.l.main-thread": 0.4,
   "autosave.m.main-thread": 0.4,
   "autosave.m.main-thread@4x": 1.2,
   "command-search.open": 142.9,
@@ -16,7 +17,7 @@
   "hud.refresh.p95": 0.8,
   "leak.m.heap-growth": 1.57,
   "leak.m.reopen-x10-growth": 0.968,
-  "open-project.m.first-picture": 4584.1,
+  "open-project.m.first-picture@gpu": 854.4,
   "panel.open.code": 47,
   "panel.open.export": 66.2,
   "panel.open.nodes": 10.7,
