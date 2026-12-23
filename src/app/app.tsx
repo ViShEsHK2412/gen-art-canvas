@@ -40,8 +40,7 @@ import type { ComponentProps } from 'react';
 import { commits, contexts, frameDeltas, frameStats, frameWork, owned, Ring, scrubWork } from '@/lib/perf';
 import { ArtboardSettings } from '@/components/artboard-settings';
 import { ProjectError } from '@/features/project-io/project-file';
-import { canUseFolders, openFolder, openSingleFile, pickFolder, readAutosave, saveSingleFile, saveToFolder, writeAutosave, type Opened } from '@/features/project-io/storage';
-import { fromProject } from '@/features/document/project-v2';
+import { canUseFolders, pickFolder, pickProjectFile, saveSingleFile, saveToFolder, type Opened } from '@/features/project-io/storage';
 import { fromLegacy } from '@/features/document/migrate';
 import type { StoreState } from '@/features/document/store';
 import { settledRuns, useEvaluator } from './use-evaluator';
@@ -53,7 +52,6 @@ import { createThumbnailCache, encodeThumbnail, THUMB_SIZE, type RenderThumbnail
 import { renderFirstFrame } from '@/features/sketch-host/render-first-frame';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
-const AUTOSAVE_MS = 800;
 /** Main-thread milliseconds of the last autosaves, for the speed tests. */
 const autosaveMs = new Ring(20);
 const UNTITLED = 'Untitled project';
@@ -68,12 +66,20 @@ function starterDocument(): DocumentState {
   return { ...emptyDocument(), layers: [first], selectedId: first.id };
 }
 
+/** The project worker's client (opening and the autosave, 1.20): fetched at boot, beside the app's own code. */
+const projectIo = () => import('@/features/project-io/autosave-worker');
+
 /** Loads the last autosave (or the starter project) before the editor mounts, so nothing flashes. */
 export function App() {
   const [boot, setBoot] = useState<{ state: StoreState; name: string } | null>(null);
   useEffect(() => {
     let live = true;
-    void readAutosave().then(saved => live && setBoot(saved ? { state: { doc: saved.doc, session: saved.session }, name: saved.name } : { state: fromLegacy(starterDocument(), UNTITLED), name: UNTITLED }));
+    const starter = { state: fromLegacy(starterDocument(), UNTITLED), name: UNTITLED };
+    // The autosave is read, migrated and checked in the project worker; an unreadable one starts fresh.
+    void projectIo()
+      .then(m => m.bootProject())
+      .catch(() => null)
+      .then(saved => live && setBoot(saved ? { state: { doc: saved.doc, session: saved.session }, name: saved.name } : starter));
     return () => {
       live = false;
     };
@@ -209,32 +215,33 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const [note, setNote] = useState<ProjectNote | null>(null);
   const dirty = useSlice(store.subscribe, store.getHistory, h => h.revision !== savedRevision);
 
-  // Autosave, 800 ms after the last saved change: followed outside React, so a scrub renders nothing.
+  // Autosave (1.20): 1 s after the last change, and at least every 10 s while editing goes on. The project
+  // worker keeps its own copy of the document from the store's patches and writes it; the page only
+  // sends the name. Followed outside React, so a scrub renders nothing.
+  const nameRef = useRef(name);
+  const autosaver = useRef<import('@/features/project-io/autosave-worker').Autosaver | null>(null);
   useEffect(() => {
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
-      clearTimeout(t);
-      t = setTimeout(() => {
-        // Main-thread cost: the part before the first await (serialising the project).
-        const t0 = performance.now();
-        const saving = writeAutosave(currentDoc(), name);
-        autosaveMs.push(performance.now() - t0);
-        saving.catch(() => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }));
-      }, AUTOSAVE_MS);
-    };
-    let revision = store.getHistory().revision;
-    schedule();
-    const stop = store.subscribe(() => {
-      const r = store.getHistory().revision;
-      if (r === revision) return;
-      revision = r;
-      schedule();
+    let gone = false;
+    void projectIo().then(m => {
+      if (gone) return;
+      autosaver.current = m.followForAutosave(
+        store.doc,
+        () => nameRef.current,
+        ms => autosaveMs.push(ms),
+        () => setNote({ tone: 'error', text: 'Autosave failed: the browser refused storage. Save the project to a folder to keep it.' }),
+      );
     });
     return () => {
-      stop();
-      clearTimeout(t);
+      gone = true;
+      autosaver.current?.stop();
+      autosaver.current = null;
     };
-  }, [name, store, currentDoc]);
+  }, [store]);
+  // A new name is saved too.
+  useEffect(() => {
+    nameRef.current = name;
+    autosaver.current?.changed();
+  }, [name]);
 
   const report = (e: unknown, action: string) => {
     if (e instanceof DOMException && e.name === 'AbortError') return; // the user closed the picker
@@ -274,19 +281,18 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   };
   // Opens a saved project the way File → Open does (dev builds only).
   const openForTests = useStableCallback(async (raw: unknown) => {
-    const m = await fromProject(raw, () => Promise.reject(new Error('Test projects keep their code inline.')));
-    loaded({ ...m, name: m.doc.name || UNTITLED }, 'a test');
+    loaded(await (await projectIo()).openRawInWorker(raw), 'a test');
   });
   useEffect(() => exposeForTests('openProject', openForTests), [openForTests]);
   const openNow = async () => {
     try {
       if (!canUseFolders()) {
-        const r = await openSingleFile();
-        loaded(r, r.fileName);
+        const file = await pickProjectFile();
+        loaded(await (await projectIo()).openFileInWorker(file), file.name);
         return;
       }
       const dir = await pickFolder();
-      const r = await openFolder(dir);
+      const r = await (await projectIo()).openFolderInWorker(dir);
       folder.current = dir;
       setFolderName(dir.name);
       loaded(r, `the folder "${dir.name}"`);
