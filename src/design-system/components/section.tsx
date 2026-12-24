@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 import { cn } from '../cn';
 import { Icon } from './icon';
 
@@ -51,5 +51,34 @@ export function PropertyRow({ label, htmlFor, lead, className, children }: Prope
       )}
       <div className="min-w-0">{children}</div>
     </div>
+  );
+}
+
+/** A section shows at most this many rows; the rest fold under More (AC §9: Param tiers). */
+export const SECTION_ROWS = 5;
+
+export interface MoreRowsProps {
+  /** Rows in order: the first `SECTION_ROWS` show, the rest fold under More. */
+  children: ReactNode;
+  /** How many show before the fold (default SECTION_ROWS). */
+  show?: number;
+}
+
+/** Rows of a section with the ones past the first five folded under "More (n)": native details, so Enter and Space toggle it. */
+export function MoreRows({ children, show = SECTION_ROWS }: MoreRowsProps) {
+  const rows = Children.toArray(children);
+  if (rows.length <= show) return <>{rows}</>;
+  const rest = rows.slice(show);
+  return (
+    <>
+      {rows.slice(0, show)}
+      <details className="more">
+        <summary>
+          <Icon name="chevron-right" size="sm" />
+          <span>More ({rest.length})</span>
+        </summary>
+        <div className="more__body">{rest}</div>
+      </details>
+    </>
   );
 }

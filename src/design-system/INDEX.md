@@ -18,7 +18,7 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - PortalContainer: where menus, popovers and tooltips mount (Present mode supplies its fullscreen element). `@/design-system/components/portal-container`
 - Panel: docked panel with header, title, actions and body. `@/design-system/components/panel`
 - ParamSlider: filled-bar parameter slider. `@/design-system/components/param-slider`
-- Section: collapsible inspector section and PropertyRow. `@/design-system/components/section`
+- Section: collapsible inspector section, PropertyRow, and MoreRows (rows past the first five fold under "More (n)", SECTION_ROWS). `@/design-system/components/section`
 - Select: a native select with a required label. `@/design-system/components/select`
 - Splitter: resizable seam between panels (drag, collapse, double-click reset, keyboard). `@/design-system/components/splitter`
 - Tabs: APG tabs and TabPanel. `@/design-system/components/tabs`
