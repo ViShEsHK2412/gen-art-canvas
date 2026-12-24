@@ -833,6 +833,16 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
             paint();
           });
         };
+        // A lost context (a GPU reset, or the browser taking it back) comes back empty: Pixi makes its
+        // own objects again, the textures upload again from the pictures they keep, and the snapshots,
+        // which lived only on the GPU, are dropped (1.22).
+        app.canvas.addEventListener('webglcontextlost', () => contexts.lost('viewport'));
+        app.canvas.addEventListener('webglcontextrestored', () => {
+          if (scene.current?.app !== app) return;
+          ring.clear();
+          for (const t of (app.renderer.texture as unknown as { managedTextures?: ({ update(): void } | null)[] }).managedTextures ?? []) t?.update();
+          requestRender();
+        });
         /**
          * After rendering the board alone (a snapshot, a pixel read): Pixi's render() makes whatever it
          * renders a render group, for good, and a render group inside the camera's `world` then took the
@@ -906,6 +916,13 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           return { png: out.toDataURL('image/png'), zoom: t.k, width: out.width, height: out.height, artboard: art.current, whole: x0 === t.x && y0 === t.y && x1 === t.x + AW * t.k && y1 === t.y + AH * t.k };
         });
         exposeForTests('camera', camera);
+        // Tests force a context loss as the GPU or the browser would (WEBGL_lose_context), then give it back.
+        // The extension is taken now: a lost context gives none.
+        {
+          const gl = (app.renderer as unknown as { gl: WebGL2RenderingContext }).gl;
+          const ext = gl.getExtension('WEBGL_lose_context');
+          exposeForTests('glContext', { lose: () => ext?.loseContext(), restore: () => ext?.restoreContext(), lost: () => gl.isContextLost() });
+        }
         exposeForTests('viewFlags', flags);
         exposeForTests('hudCost', hudCost);
         exposeForTests('hudRenders', hudRenders);

@@ -67,7 +67,12 @@ export interface SvgRequest {
   type: 'svg';
 }
 
-export type HostToWorker = PreloadMessage | InitMessage | StepMessage | ParamsMessage | RedrawMessage | SvgRequest;
+/** Tests only: lose the sketch's WebGL context, as a GPU reset would (WEBGL_lose_context). */
+export interface LoseContextMessage {
+  type: 'loseContext';
+}
+
+export type HostToWorker = PreloadMessage | InitMessage | StepMessage | ParamsMessage | RedrawMessage | SvgRequest | LoseContextMessage;
 
 export interface ReadyMessage {
   type: 'ready';
@@ -81,6 +86,8 @@ export interface FrameMessage {
   bitmap?: ImageBitmap;
   width: number;
   height: number;
+  /** Real milliseconds the sketch's own code took per frame drawn for this message (absent: none drawn). */
+  codeMs?: number;
 }
 
 export interface ErrorMessage {
@@ -133,4 +140,9 @@ export interface LogLine {
   frame: number;
 }
 
-export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage | SvgMessage | NodesMessage | LogMessage;
+/** The sketch's WebGL context was lost (the GPU reset, or the browser took it back): run it again. */
+export interface ContextLostMessage {
+  type: 'contextLost';
+}
+
+export type WorkerToHost = ReadyMessage | FrameMessage | ErrorMessage | ProgressMessage | SvgMessage | NodesMessage | LogMessage | ContextLostMessage;

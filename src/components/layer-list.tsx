@@ -17,6 +17,8 @@ export interface LayerListProps {
   groups?: readonly LayerGroup[];
   selectedId: string | null;
   statuses: Readonly<Record<string, SketchStatus>>;
+  /** Milliseconds a layer takes per frame; a row shows its time only above COST_BADGE_MS. */
+  costs?: Readonly<Record<string, number>>;
   onSelect: (id: string) => void;
   onRename: (id: string, name: string) => void;
   /** Move to an index in the bottom-to-top order; `group` also moves it into (or out of) a group. */
@@ -31,6 +33,12 @@ export interface LayerListProps {
   className?: string;
 }
 
+/** A layer that takes longer than this per frame shows its time in the list (AD §9): quiet otherwise. */
+export const COST_BADGE_MS = 8;
+
+/** 12 ms, or 8.0 s from a second up. */
+const formatCost = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`);
+
 /** Row meta: the runtime, with the p5 major version when it is not the current one. */
 const runtimeLabel = (l: LayerRow) => (l.runtime === 'canvas' ? 'canvas' : l.runtime === 'pixi' ? 'pixi' : l.p5 === '1' ? 'p5 1' : l.p5 === 'q5' ? 'q5' : 'p5');
 
@@ -38,7 +46,7 @@ const runtimeLabel = (l: LayerRow) => (l.runtime === 'canvas' ? 'canvas' : l.run
 /** Memoized: playback and other panels' changes do not re-render the list. */
 export const LayerList = memo(LayerListView);
 
-function LayerListView({ layers, groups = [], selectedId, statuses, onSelect, onRename, onMove, onGroup, onUngroup, onGroupSet, onToggle, onRemove, onAdd, className }: LayerListProps) {
+function LayerListView({ layers, groups = [], selectedId, statuses, costs, onSelect, onRename, onMove, onGroup, onUngroup, onGroupSet, onToggle, onRemove, onAdd, className }: LayerListProps) {
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
   const [drag, setDrag] = useState<{ id: string; over: string | null; edge: DropEdge } | null>(null);
   // Polite note for actions the panel refused (Delete on a locked layer).
@@ -153,7 +161,18 @@ function LayerListView({ layers, groups = [], selectedId, statuses, onSelect, on
               <span className="visually-hidden">Has a problem</span>
             </span>
           ) : (
-            layer.mask !== 'off' ? (layer.mask === 'inverted' ? 'mask, inverted' : 'mask') : runtimeLabel(layer)
+            (() => {
+              const label = layer.mask !== 'off' ? (layer.mask === 'inverted' ? 'mask, inverted' : 'mask') : runtimeLabel(layer);
+              const ms = costs?.[layer.id] ?? 0;
+              // A slow layer shows its time in place of the label (the name keeps its room); the label is in the tooltip.
+              return ms > COST_BADGE_MS ? (
+                <span data-cost title={`${label}: takes about ${formatCost(ms)} per frame, which slows playback`}>
+                  {formatCost(ms)}
+                </span>
+              ) : (
+                label
+              );
+            })()
           )
         }
         actions={

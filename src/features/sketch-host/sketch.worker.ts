@@ -492,16 +492,16 @@ function fail(phase: 'load' | 'setup' | 'draw', err: unknown) {
   report(phase, err);
 }
 
-async function sendFrame(picture = true) {
+async function sendFrame(picture = true, codeMs?: number) {
   const c = canvas();
   if (!c) return;
   if (!picture) {
-    post({ type: 'frame', width: c.width, height: c.height });
+    post({ type: 'frame', width: c.width, height: c.height, codeMs });
     return;
   }
   // createImageBitmap copies; transferToImageBitmap would clear a canvas that sketches accumulate on.
   const bitmap = await createImageBitmap(c);
-  post({ type: 'frame', bitmap, width: c.width, height: c.height }, [bitmap]);
+  post({ type: 'frame', bitmap, width: c.width, height: c.height, codeMs }, [bitmap]);
 }
 
 function setParams(values: Record<string, unknown>) {
@@ -694,6 +694,8 @@ async function startPixi() {
     // No ticker: the host steps every frame. preserveDrawingBuffer keeps the picture for the copy.
     await pixiApp.init({ canvas: cv, width: size.width, height: size.height, resolution: density, autoStart: false, sharedTicker: false, preference: 'webgl', preserveDrawingBuffer: true, antialias: true, backgroundAlpha: 0 });
     pixiApp.ticker?.stop();
+    // What the sketch made lives on the GPU and cannot be restored: the host runs it again (1.22).
+    cv!.addEventListener('webglcontextlost', () => post({ type: 'contextLost' }), { once: true });
   } catch (err) {
     fail('load', new Error(`Pixi could not start a WebGL canvas here. ${err instanceof Error ? err.message : ''}`.trim()));
     return;
@@ -824,6 +826,7 @@ function beatIfDue() {
 
 async function advance(frames: number, moveTime: boolean, perFrame?: Record<string, unknown>[], picture = true) {
   beat = realNow();
+  let spent = 0;
   try {
     for (let i = 0; i < frames; i++) {
       const values = perFrame?.[i];
@@ -832,7 +835,9 @@ async function advance(frames: number, moveTime: boolean, perFrame?: Record<stri
         T += frameMs;
         frame += 1;
       }
+      const t0 = realNow();
       await drawOnce();
+      spent += realNow() - t0;
       // A long batch of slow frames is work, not a hang: tell the host each time one finishes.
       beatIfDue();
     }
@@ -840,7 +845,7 @@ async function advance(frames: number, moveTime: boolean, perFrame?: Record<stri
     fail('draw', err);
     return;
   }
-  await sendFrame(picture);
+  await sendFrame(picture, frames > 0 ? spent / frames : undefined);
 }
 
 /** Draw the last frame again from the same starting point, with new values. */
@@ -879,6 +884,7 @@ self.addEventListener('message', (e: MessageEvent<HostToWorker>) => {
     if (m.type === 'params') return setParams(m.params);
     if (m.type === 'redraw') return redraw(m.params);
     if (m.type === 'svg') post({ type: 'svg', ...svgOf() });
+    if (m.type === 'loseContext') pixiApp?.renderer?.gl?.getExtension('WEBGL_lose_context')?.loseContext();
   });
 });
 // A rejected promise counts only if it came from the user's sketch (p5's own housekeeping, such as

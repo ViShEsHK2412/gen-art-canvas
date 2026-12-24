@@ -1,3 +1,4 @@
+import { CONTEXT_BUDGET } from '@/lib/perf';
 /** What the HUD shows, gathered four times a second. */
 export interface HudInput {
   /** Frames per second while playing; 0 when paused. */
@@ -28,8 +29,8 @@ export interface HudLine {
 }
 
 const MB = 1024 * 1024;
-/** Browsers drop the oldest WebGL context past about 16; above 4 the canvas is close to trouble. */
-export const CONTEXT_WARN = 4;
+/** The HUD warns above the context budget (src/lib/perf.ts). */
+export const CONTEXT_WARN = CONTEXT_BUDGET;
 
 export const formatMs = (ms: number) => (ms >= 100 ? `${Math.round(ms)} ms` : `${ms.toFixed(1)} ms`);
 export const formatMb = (bytes: number) => {

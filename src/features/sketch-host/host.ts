@@ -36,6 +36,8 @@ export interface SketchHostOptions {
   paramsAt?: (frame: number) => ParamValues | null;
   /** After each picture: lets the transport bring a layer the rest of the way to a seek target. */
   onFrame?: () => void;
+  /** The sketch's WebGL context was lost. Without this (an export's host) the layer stops with a message. */
+  onContextLost?: () => void;
   /** A node layer's per-node results changed. */
   onNodes?: (info: NodeInfo, report: NodeReport) => void;
   /** The sketch printed something with console. */
@@ -65,6 +67,8 @@ export class SketchHost implements FrameSource {
   private pendingRedraw: ParamValues | null = null;
   /** Pictures before this frame are not shown: they are steps on the way to it. */
   private hold = 0;
+  /** How many times this host has (re)started its sketch: tests read it. */
+  starts = 0;
   /** A picture that arrived before anyone listened (a background replay); given to the first listener. */
   private kept: { bitmap: ImageBitmap; info: FrameInfo } | null = null;
   /** Frames this sketch has advanced (its own clock). */
@@ -73,6 +77,8 @@ export class SketchHost implements FrameSource {
   size = { width: 0, height: 0 };
   /** Real ms per frame this layer costs while playing (draw, copy, transfer), smoothed. 0 until measured. */
   drawMs = 0;
+  /** The sketch's own code per frame, smoothed (the layer's cost badge, 1.22): no copy or transfer. */
+  codeMs = 0;
   private svgWaiters: Array<(r: SvgResult) => void> = [];
   private sentAt = 0;
 
@@ -105,6 +111,7 @@ export class SketchHost implements FrameSource {
   /** (Re)start at frame 0. `hold`: the frame this run is heading for; earlier pictures are not shown. */
   start(hold = 0): void {
     this.stop();
+    this.starts++;
     this.frame = 0;
     this.hold = hold;
     // A PixiJS worker owns one WebGL context while it runs.
@@ -186,6 +193,11 @@ export class SketchHost implements FrameSource {
   }
 
   /** The SVG recording of the current frame (only for hosts made with record: true). */
+  /** Tests only: the worker loses its WebGL context, as a GPU reset would. */
+  loseContextForTests(): void {
+    this.send({ type: 'loseContext' });
+  }
+
   svg(): Promise<SvgResult> {
     return new Promise(resolve => {
       this.svgWaiters.push(resolve);
@@ -224,6 +236,7 @@ export class SketchHost implements FrameSource {
           const ms = (performance.now() - this.sentAt) / this.inFlight;
           this.drawMs = this.drawMs ? this.drawMs * 0.8 + ms * 0.2 : ms;
         }
+        if (m.codeMs !== undefined) this.codeMs = this.codeMs ? this.codeMs * 0.8 + m.codeMs * 0.2 : m.codeMs;
         this.sentAt = 0;
         this.frame += this.inFlight;
         this.inFlight = 0;
@@ -257,6 +270,11 @@ export class SketchHost implements FrameSource {
       }
       case 'nodes':
         this.opts.onNodes?.(m.info, m.report);
+        break;
+      case 'contextLost':
+        contexts.lost('pixi-layer');
+        if (this.opts.onContextLost) this.opts.onContextLost();
+        else this.fail({ kind: 'error', phase: 'draw', name: 'Error', message: 'The GPU dropped this layer’s WebGL drawing. Try again.' });
         break;
       case 'log':
         this.opts.onLog?.(m.lines, m.dropped);

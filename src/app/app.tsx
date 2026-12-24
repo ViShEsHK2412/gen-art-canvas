@@ -11,7 +11,7 @@ import { Toolbar, ToolbarSeparator, ToolbarSpacer } from '@/design-system/compon
 import { ConsoleLog } from '@/components/console-log';
 import { Inspector, type InspectorProps } from '@/components/inspector';
 import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dialogs';
-import { LayerList } from '@/components/layer-list';
+import { COST_BADGE_MS, LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
 import { createAppStore, type AppStore } from '@/features/document/app-store';
@@ -165,6 +165,8 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     exposeForTests('perf', { contexts, frameStats, frameDeltas, frameWork, owned, commits, autosaveMs, scrubWork });
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
+    exposeForTests('loseLayerContext', (id: string) => pool.getSnapshot().hosts.get(id)?.loseContextForTests());
+    exposeForTests('layerStarts', (id: string) => pool.getSnapshot().hosts.get(id)?.starts ?? -1);
     exposeForTests('thumbnails', thumbnails.stats);
     exposeForTests('prefetch', prefetchTimes);
     // Exports the current document exactly as the export dialog would, returned as a data URL.
@@ -173,7 +175,12 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
       const [{ runExport }, { renderFrames }] = await Promise.all([import('@/features/export/export-client'), import('@/features/sketch-host/render-frames')]);
       const handle = await (await navigator.storage.getDirectory()).getFileHandle(`test-export.${format}`, { create: true });
       const settings: ExportSettings = { format, density: 1, background: 'black', from: 0, to: 0, fps: format === 'gif' ? 20 : 30, quality: 'high', ...s };
-      await runExport(renderFrames, current(), settings, { kind: 'file', handle }, new AbortController().signal, () => {});
+      pool.lendWebgl(true); // as the export dialog does
+      try {
+        await runExport(renderFrames, current(), settings, { kind: 'file', handle }, new AbortController().signal, () => {});
+      } finally {
+        pool.lendWebgl(false);
+      }
       const file = await handle.getFile();
       return await new Promise<string>(resolve => {
         const reader = new FileReader();
@@ -506,6 +513,19 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     }, { label: 'Add test shape' });
   });
 
+  // Cost badges (1.22): once a second, the layers over the badge threshold and their rounded times.
+  // The list re-renders only when a badge appears, goes or changes.
+  const [costs, setCosts] = useState<Readonly<Record<string, number>>>({});
+  useEffect(() => {
+    const read = () => {
+      const next: Record<string, number> = {};
+      for (const [id, h] of pool.getSnapshot().hosts) if (h.codeMs > COST_BADGE_MS) next[id] = Math.round(h.codeMs);
+      setCosts(was => (Object.keys(was).length === Object.keys(next).length && Object.entries(next).every(([k, v]) => was[k] === v) ? was : next));
+    };
+    const timer = setInterval(read, 1000);
+    return () => clearInterval(timer);
+  }, [pool]);
+
   const hudStats = useStableCallback(() => {
     const t = pool.transport.getState();
     let slowest: { name: string; ms: number } | null = null;
@@ -595,6 +615,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
             onUngroup={onUngroup}
             onGroupSet={onGroupSet}
             statuses={statuses}
+            costs={costs}
             onSelect={onSelectLayer}
             onRename={onRenameLayer}
             onMove={onMoveLayer}
@@ -698,7 +719,10 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
       {/* Mounted from its first open on, so closing keeps its settings. */}
       {exportMounted && (
         <Suspense fallback={null}>
-          <ExportHost store={store} open={exporting} onClose={() => setExporting(false)} artboard={artboard} frame={frame} projectName={name} onBusy={busy => busy && pool.transport.pause()} />
+          <ExportHost store={store} open={exporting} onClose={() => setExporting(false)} artboard={artboard} frame={frame} projectName={name} onBusy={busy => {
+            if (busy) pool.transport.pause();
+            pool.lendWebgl(busy);
+          }} />
         </Suspense>
       )}
       <AddLayerDialog key={dialog.key} open={adding} pastedCode={dialog.code} thumbnails={thumbnails} onClose={() => setAdding(false)} onAdd={(preset, seed) => {

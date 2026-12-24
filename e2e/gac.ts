@@ -23,6 +23,9 @@ export interface Gac {
   readComposite(): { png: string; zoom: number; width: number; height: number; artboard: { width: number; height: number }; whole: boolean } | null;
   viewFlags: { mipmaps: boolean };
   readScreenPixel(x: number, y: number): number[];
+  glContext: { lose(): void; restore(): void; lost(): boolean };
+  loseLayerContext(id: string): void;
+  layerStarts(id: string): number;
   /** The transform handles as last laid out on screen (CSS px), or null when none show (1.15). */
   handles(): { dpr: number; box: [number, number][]; corners: { x: number; y: number; size: number }[]; knob: { x: number; y: number; r: number }; anchor: [number, number]; locked: boolean } | null;
   hudCost: { percentile(p: number): number; clear(): void; length: number };
@@ -38,7 +41,7 @@ export interface Gac {
   exportHtml(width: number, height: number): Promise<string>;
   firstVideoFrame(url: string): Promise<string>;
   perf: {
-    contexts: { live(kind?: string): number; peak(): number };
+    contexts: { live(kind?: string): number; peak(): number; lostCount(): number };
     frameStats(): { fps: number; p95: number };
     frameDeltas: { percentile(p: number): number; clear(): void; length: number };
     frameWork: { percentile(p: number): number; clear(): void; length: number };

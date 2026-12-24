@@ -17,7 +17,7 @@ import { mockFrames } from './sketch-viewport/fixtures';
 import { WorkbenchPage, type DataSet, type WorkbenchState } from './workbench';
 
 // ---- Layers panel ---------------------------------------------------------------------------
-function LiveLayerList({ initial, statuses = {}, groups = [] }: { initial: Layer[]; statuses?: Record<string, SketchStatus>; groups?: LayerGroup[] }) {
+function LiveLayerList({ initial, statuses = {}, groups = [], costs }: { initial: Layer[]; statuses?: Record<string, SketchStatus>; groups?: LayerGroup[]; costs?: Record<string, number> }) {
   const [doc, setDoc] = useState<DocumentState>({ ...emptyDocument(), layers: tidyLayers(initial), groups, selectedId: initial.at(-1)?.id ?? null });
   const d = (a: DocAction) => setDoc(s => applyDocAction(s, a));
   return (
@@ -26,6 +26,7 @@ function LiveLayerList({ initial, statuses = {}, groups = [] }: { initial: Layer
       groups={doc.groups}
       selectedId={doc.selectedId}
       statuses={statuses}
+      costs={costs}
       onGroup={id => d({ type: 'group', ids: [id] })}
       onUngroup={group => d({ type: 'ungroup', group })}
       onGroupSet={(group, patch) => d({ type: 'setGroup', group, patch })}
@@ -60,6 +61,18 @@ function layerListStates(data: DataSet): WorkbenchState[] {
     { id: 'many', label: data === 'worst' ? '200 layers' : '24 layers', group: 'Data', render: () => <LiveLayerList initial={stack(data, data === 'worst' ? 200 : 24)} /> },
     { id: 'hidden-locked', label: 'Hidden and locked', group: 'Layer', render: () => <LiveLayerList initial={withFlags} /> },
     { id: 'problem', label: 'Layer with a problem', group: 'Layer', render: () => <LiveLayerList initial={s} statuses={broken} /> },
+    {
+      id: 'costs',
+      label: worst ? 'Cost badges: 4-digit time, on a mask, on a problem' : 'Cost badges: 8 ms (none), 9 ms, 42 ms',
+      group: 'Layer',
+      // Worst: the slowest layer is also the broken one (the problem mark wins), a mask with a badge, a 4-digit time.
+      render: () =>
+        worst ? (
+          <LiveLayerList initial={s.map((l, i) => ({ ...l, mask: i === 2 ? 'inverted' : 'off' }))} statuses={broken} costs={Object.fromEntries(s.map((l, i) => [l.id, [1200, 9, 64, 8000, 12, 3][i] ?? 0]))} />
+        ) : (
+          <LiveLayerList initial={s} costs={Object.fromEntries(s.map((l, i) => [l.id, [8, 9, 42, 2][i] ?? 0]))} />
+        ),
+    },
     { id: 'masks', label: 'Mask and inverted mask', group: 'Layer', render: () => <LiveLayerList initial={s.map((l, i) => ({ ...l, mask: i === 1 ? 'mask' : i === 3 ? 'inverted' : 'off' }))} /> },
     { id: 'groups', label: data === 'worst' ? 'Long group names, one locked and hidden' : 'Two groups, one folded', group: 'Groups', render: () => <LiveLayerList initial={grouped} groups={groups} /> },
     { id: 'nested-many', label: data === 'worst' ? '40 groups of 5' : '6 groups of 4', group: 'Groups', render: () => <LiveLayerList initial={manyGrouped} groups={manyGroups} /> },
