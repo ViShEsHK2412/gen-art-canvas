@@ -207,6 +207,14 @@ export class HostPool {
       frameMs: this.transport.frameMs,
       paramsAt: f => (paramsAnimated(entry.layer, entry.tracks) ? layerParamsAt(entry.layer, f, entry.tracks) : null),
       onFrame: () => this.onHostFrame(entry, host),
+      // Rebuilt from the document at the frame shown (1.22).
+      onContextLost: () => {
+        if (host !== entry.host) return host.start(0);
+        this.cancelExact(entry);
+        entry.dirty = false;
+        this.restart(entry, this.transport.getState().frame);
+        this.publish();
+      },
       onNodes: (info, report) => {
         if (host !== entry.host) {
           // A background replay reports the same graph: drop its thumbnails.
@@ -326,6 +334,35 @@ export class HostPool {
   clear(): void {
     this.transport.pause();
     for (const [id, e] of this.entries) this.drop(id, e);
+    this.publish();
+  }
+
+  /** PixiJS layers stopped while an export runs, to start again when it ends. */
+  private lent = new Set<Entry>();
+
+  /**
+   * While an export runs, the preview's PixiJS layers give their WebGL contexts to the export's own
+   * (DECISION 1.E: at most 4 live). The canvas keeps their last pictures; when the export ends they
+   * run again at the frame shown. The export dialog covers the canvas meanwhile.
+   */
+  lendWebgl(lend: boolean): void {
+    if (lend) {
+      for (const e of this.entries.values()) {
+        if (e.layer.runtime !== 'pixi' || this.lent.has(e)) continue;
+        this.cancelExact(e);
+        this.boot.remove(e.host);
+        e.host.stop();
+        this.lent.add(e);
+      }
+      return;
+    }
+    const { frame } = this.transport.getState();
+    for (const e of this.lent) {
+      if (!this.entries.has(e.layer.id) || this.entries.get(e.layer.id) !== e) continue;
+      e.dirty = false;
+      this.restart(e, frame);
+    }
+    this.lent.clear();
     this.publish();
   }
 

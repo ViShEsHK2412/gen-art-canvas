@@ -72,6 +72,12 @@ export function frameStats(): FrameStats {
 
 export type ContextKind = 'viewport' | 'pixi-layer';
 
+/**
+ * The live WebGL contexts the app aims to stay within (DECISION 1.E): the canvas and three PixiJS
+ * layers. Browsers drop the oldest context past about 16, and every context costs GPU memory.
+ */
+export const CONTEXT_BUDGET = 4;
+
 /** Live WebGL contexts by owner. Browsers allow about 16 per page before dropping the oldest. */
 class ContextCounter {
   private counts = new Map<ContextKind, number>();
@@ -82,6 +88,18 @@ class ContextCounter {
     this.highest = Math.max(this.highest, this.live());
   }
 
+  private losses = 0;
+
+  /** A context was lost (and is being rebuilt). */
+  lost(_kind: ContextKind): void {
+    this.losses++;
+  }
+
+  /** Contexts lost since the page loaded. */
+  lostCount(): number {
+    return this.losses;
+  }
+
   /** The most contexts alive at once since the page loaded. */
   peak(): number {
     return this.highest;
@@ -90,6 +108,11 @@ class ContextCounter {
   /** Never goes below zero, so a double release cannot hide a later leak. */
   release(kind: ContextKind): void {
     this.counts.set(kind, Math.max(0, (this.counts.get(kind) ?? 0) - 1));
+  }
+
+  /** More contexts alive than the budget: the HUD warns. */
+  overBudget(): boolean {
+    return this.live() > CONTEXT_BUDGET;
   }
 
   live(kind?: ContextKind): number {
