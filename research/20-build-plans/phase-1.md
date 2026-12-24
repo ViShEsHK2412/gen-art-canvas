@@ -1213,4 +1213,120 @@ From 19, Phase 1 "Done when":
 
 ## Phase report
 
-*(Appended at the gate: what was built, deviations, measured budgets, known issues.)*
+Gate run 2026-12-24 on `main` from `e052f26` (1.22) to `da73341`, on this machine (laptop on AC, Balanced power plan, other programs open, about 2 GB of RAM free). SwiftShader runs the automated suites; the real-GPU run (`npm run perf:gpu`, RTX 4060 Laptop, DPR 1.25) judges the speed items the plan puts on the GPU. **The machine was slow today:** old commits measured 1.5–2× slower than when their baselines were recorded (the 1.20 code: command search 210 ms against its 143 ms baseline, drag on L 12.5 ms against 5.9 ms). Every regression flag below was checked against old code on the same machine, the same hour.
+
+### What was built
+
+- **Document v2 (1.0–1.6):**
+  - 36 old-project fixtures with frozen goldens (frames 0, 30, 60, 119 and every export format);
+  - the v2 types and schema (objects by id, Params that hold their own keys, a 300,000-object refusal);
+  - the v1 → v2 migration, run by v1's own reader;
+  - the Immer store with patch history, a sliding merge window and gestures (one undo step each);
+  - panels subscribed to their own slice, with one dispatch per animation frame;
+  - project files v2 (folder or single file, code as files), opening v1 and v2.
+- **Params from code (1.7):** Godot-style hints, soft and hard ranges, and one shared resolver.
+- **Geometry (1.8–1.11):**
+  - the path model and our own flattener (fast-check found two shapes AGG's flatness test got wrong);
+  - the kernel on Paper 1.0, with a Clipper2 area guard and the 20 awkward shapes;
+  - clipper-lib replaced by clipper2-ts behind a picture gate;
+  - FastNoiseLite with looping noise, loaded on demand.
+- **Evaluator (1.12–1.16):**
+  - the pure core and the style compile skeleton;
+  - the worker with its mailbox and the picture cache (256 MB);
+  - the three-layer display and the pixel-snapped transform overlay;
+  - crisp replay at rest, and Draft quality.
+- **Input (1.17–1.18):** the input layer (one gesture model for pointer, keys and wheel); one command registry with tinykeys shortcuts and cmdk command search.
+- **Off the main thread (1.19–1.20):** the export worker (compositing and encoding); autosave and loading in a project worker.
+- **Switch-over (1.21a–c):** actions written on v2, the app on the v2 store with no v1 path, the surfaces reading the document's own Params, and the export drawing the document's Shapes. v1's reducer, writer and sampler stay only as test oracles in `src/test/`.
+- **Context budget (1.22):** at most 4 WebGL contexts, the preview lending its Pixi contexts to an export, context-loss recovery (canvas and each Pixi layer), and cost badges in the layer list.
+- **At this gate:** inspector sections show five rows with the rest under More (`MoreRows`), and the page-overflow fix below.
+
+### Deviations from the plan
+
+- **1.21 was built in three commits** (a, b, c) instead of one, so each switch-over could be checked against the oracle on its own.
+- **Folding a group is not an undo step (decision 1-H),** and a recreated group comes back unfolded on redo; the v1 oracle models both.
+- **1.10 was built on a branch** (`clipper2`) and merged on 2026-12-23, once its picture gate passed (one preset, Offset rings, starts its dashes at a different point on each ring; approved).
+- **First load stays on the 332 KB budget (decision 1.J),** not 250 KB: FastNoiseLite and Pixi load on demand to stay inside it.
+- **Video export is not real time:** the sketches themselves draw slower than real time (1 s of M takes about 22–30 s on the GPU). Recorded as a breach, not scheduled; your call is still open.
+- **Speed items judged on the real GPU:** pan/zoom, drag on L and L's boot (from 1.15); command search, PNG export and opening a project (from 1.19–1.20); and, from this gate, layer selection and the warm preset picker. SwiftShader records these as breaches only: its software compositing holds the next frame (selection: 410 ms on SwiftShader, 39 ms on the GPU).
+- **Per-step test scope** (your call): each step ran its own tests; the full suites ran at this gate.
+- Smaller per-step differences are in the build log above.
+
+### Measured budgets (gate run)
+
+GPU = the real-GPU run; SS = SwiftShader.
+
+| Budget (19 §3.3) | Measured | Result |
+|---|---|---|
+| Pan/zoom: main-thread work ≤ 8 ms a frame | 0.6 ms p95 (GPU), 1.6 ms (SS) | pass |
+| Pan/zoom display frames ≤ 16.7 ms, no long frames | 7.2 ms p95, 0 long frames (GPU) | pass |
+| Drag on L: ≤ 8 ms main thread a frame | 11.7 ms (GPU); the 1.20 and 1.21c code measured 12.5 and 12.8 ms in the same hour; 5.5–6.5 ms at 1.15 | **open:** machine speed, to remeasure on a quiet machine |
+| The dragged object follows in 1 frame | 0 frames behind (p95) | pass |
+| No task over 50 ms | none during export or pan/zoom (GPU) | pass |
+| Scrubbing at 60 fps (4× slower CPU) | all main-thread time 6.5–13 ms a frame; interface work median 11–21 ms (GPU), same on the 1.20 code | **open:** the stricter interface-work reading misses 8 ms; not a regression |
+| Layer selection ≤ 100 ms | 37–44 ms (GPU) | pass |
+| Undo ≤ 100 ms | 33 ms (GPU), 39 ms (SS) | pass |
+| Sharp again: starts at 150 ms, done ≤ 400 ms | `e2e/crisp.spec.ts` | pass |
+| Opening a panel ≤ 150 ms | Code 38, Timeline 15, Nodes 8, Export 35 ms | pass |
+| Opening a project ≤ 1 s | 721 ms (M, GPU) | pass |
+| Command search ≤ 150 ms | 40 ms (GPU) | pass |
+| Preset picker warm open ≤ 150 ms | 130–134 ms (GPU) | pass |
+| Autosave ≤ 5 ms | 1.0 ms (M), 0.7 ms (L), 1.8 ms at 4× | pass |
+| PNG 4K ≤ 3 s | 2.06 s (GPU); 2.26 s on the 1.20 code the same hour | pass |
+| Video ≥ real time, no long tasks | 29.4 s for 1 s of 1080p60 (GPU); 0 long tasks | breach, not scheduled (see above) |
+| Picture cache ≤ 256 MB | 256 MB default in `src/features/canvas/picture-cache.ts`; its test pans an L-sized scene for 300 frames and never exceeds it | pass |
+| Heap ≤ +10% after 10 cycles | 0.11% (1.36 MB over the panel and dialog cycles, budget 2 MB) | pass |
+| ≤ 4 WebGL contexts | 3 at most with L; 3 with M plus an export | pass |
+| First-load JS within 332 KB | 315.7 KB gzip | pass |
+| HUD ≤ 0.5 ms a frame | 0.03 ms | pass |
+| No regression over 20% | see below | pass, after checking each flag against old code |
+
+**Regression flags, each checked against old code:**
+- SwiftShader: command search (198–226 ms against 143), warm picker (184–247 against 127), selection (410 against 58). The 1.20 code measured 210, 212 and 176–472 ms the same hour.
+- GPU: PNG 4K (2.06 s against 1.35 s) and video (29 s against 22 s); the 1.20 code measured 2.26 s and 31 s.
+- The first GPU run read about 1,000 ms for command search and pan/zoom: Chrome slows a hidden or covered window to one frame a second. Rerun with the window visible: 40 ms and 7.2 ms.
+- The baselines were not re-recorded from today's slow runs; new GPU baselines were added only for metrics that had none.
+
+### Checklist
+
+1. **Every step's tests and `npm run check`:** 508/510. The two misses fail alone too, and are timing on today's machine, not code:
+   - "a 300,000-object file is refused in 200 ms": 1.7–2.1 s. Plain `Object.keys` on 300k objects alone takes 140–211 ms in Node right now; the code is unchanged since `b498215`.
+   - "geo-stipple: a full first frame in under 300 ms at 1080²": 338 ms. With the worker and geo.js put back to `acd5d6b`, 332 ms.
+
+   Neither limit was loosened. Both need a rerun on a quiet machine.
+2. **Preview equals export:** the pixel project, 42/42 (PNG, video, GIF, SVG and the web page; 0 skipped).
+3. **Old projects:** `test:golden` 67/67 (the 36 fixtures' goldens and export hashes, the preset goldens, and the repeat check, with Boids now passing all three repeats), with `approved-differences.json` holding only Offset rings (9 frame entries, 1.10, approved 2026-12-23).
+4. **Speed:** the table above.
+5. **Complexity:**
+   - **Nothing selected:** the toolbar, layers, canvas and inspector, plus the status line, as at Phase 0.
+   - **Inspector:** no section shows more than five rows. Transform keeps X, Y, Scale, Rotation and Mask, with Anchor under More. Layer folds the p5 version. Parameters show the first five core Params, and every `more: true` Param folds. Libraries lists the ones in use first. Checked by `src/components/inspector.browser.test.tsx` on a 40-parameter p5 layer with every library on.
+6. **Break-ui on the whole app,** driven in the real app with screenshots checked:
+   - the cases: 1×1 and 16384² artboards; doc L (50 sketch layers and 10,000 Shapes) with a layer moved 100,000 px away (kept at 10,000, the transform's range), selected and fitted; a 200-character name in Latin and Japanese, every number Param at 10¹², scale 9999 and rotation 123456; an empty document; DPR 3; and a 320×200 window;
+   - no page errors in any of them;
+   - values clamp to their ranges and long names end in "…";
+   - at 320×200 the panels hide and the canvas shows.
+
+   One finding, fixed with a regression test (`da73341`): **a tall inspector made the whole page scroll.** On doc L, the Libraries rows' visually-hidden descriptions are positioned absolutely with nothing positioned above them. They escaped every clip and stretched the page by 144 px. `.panel__body` is now their containing block. `e2e/page-overflow.spec.ts` fails without the fix (the page scrolled 90 px).
+7. **E2E:** 82/82 in one run of one worker, after the fold and the fix (and 81/81 in thirds before them).
+8. **This report.**
+9. **Your hands-on sign-off:** waiting.
+
+From 19, Phase 1 "Done when":
+- Every saved project renders pixel-identical: the old-projects goldens above.
+- A test shape is sharp from 1% to 6,400%: `e2e/sharpness.spec.ts`.
+- Canvas rules V3, V4 and V5: in the 1.15–1.17 specs, all in this run.
+- Undo is one step per gesture: `e2e/gestures.spec.ts`, and the store's property tests.
+- The awkward-shapes and order-shuffle tests: in `npm run check` and the browser project, including the export order check on S and M (1.21c).
+- "You can then", by hand: yours to try at sign-off.
+
+### Known issues (for Phase 2)
+
+- **To remeasure on a quiet machine:**
+  - drag on L (11.7 ms against 8);
+  - the two timing tests in `npm run check`;
+  - the GPU PNG and video baselines.
+- **Scrub interface work:** the median from dispatch to React's render is 11–21 ms at 4× slower CPU on the GPU, against 8 ms. The old code measures the same.
+- **Video export is slower than real time** (about 25–30× on M), because the sketches draw slower than real time. Not scheduled; waiting for your call.
+- **On SwiftShader, L's two Pixi layers and a few others hit the watchdog** when all 50 boot together. On the GPU, L boots clean. The L boot check runs only in `perf:gpu`.
+- **The 1.18 command-search state page** is still waiting for your sign-off.
+- The repeat check's Boids entry flaked in 1.19 and 1.21b (1 in 2 alone); it passed in this gate's run.
