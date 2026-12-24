@@ -569,7 +569,10 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .panel__header .tabs { flex-shrink: 0; margin-inline-start: calc(var(--space-5) * -1); }
 .panel__title { font-size: var(--font-size-ui); font-weight: var(--font-weight-semibold); }
 .panel__actions { margin-inline-start: auto; display: flex; gap: var(--space-1); }
-.panel__body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+/* position: relative makes the body the containing block of what sits absolutely inside it (visually-hidden
+   text included), so its own scroll clips them; otherwise .panel's container-type made the panel their block
+   and the lowest of them stretched the page (Phase 1 gate, break-ui). */
+.panel__body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 
 .section { border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); }
 .section > summary {
