@@ -29,11 +29,17 @@
   "panzoom.work.p95": 1.2,
   "panzoom.work.p95@gpu": 0.6,
   "picker.cold.inputDelay": 2.2,
+  "picker.cold.inputDelay@gpu": 0,
   "picker.cold.longFrameScript": 21.3,
+  "picker.cold.longFrameScript@gpu": 0,
   "picker.warm.open": 126.9,
+  "picker.warm.open@gpu": 130.4,
   "scrub.m.interface-work.p50@4x": 7.9,
+  "scrub.m.interface-work.p50@4x@gpu": 20.8,
   "select.m.all-views": 57.6,
+  "select.m.all-views@gpu": 36.9,
   "startup.first-edit": 1192.3,
   "startup.first-edit@4x": 3128.6,
-  "undo.m.settled": 51.5
+  "undo.m.settled": 51.5,
+  "undo.m.settled@gpu": 32.7
 }

@@ -9,7 +9,7 @@ import { cdp, loadDoc, median, note, record, throttle, waitForHooks, waitForPict
 // sets it (with the parameter set straight on the store, the main thread idles and still only a few
 // frames reach the screen).
 
-type PerfLayer = { id: string; name: string; runtime: string; locked: boolean; params: { key: string; kind: string; label: string; min?: number; max?: number }[] };
+type PerfLayer = { id: string; name: string; runtime: string; locked: boolean; params: { key: string; kind: string; label: string; min?: number; max?: number; more?: boolean }[] };
 
 async function openM(page: import('@playwright/test').Page) {
   await page.goto('/');
@@ -20,11 +20,11 @@ async function openM(page: import('@playwright/test').Page) {
   await page.waitForTimeout(500);
 }
 
-/** A canvas layer with a ranged number parameter: its slider is what gets scrubbed. */
+/** A canvas layer with a ranged number parameter among the five shown (the rest fold under More): its slider is what gets scrubbed. */
 async function pickLayer(page: import('@playwright/test').Page) {
   const layers = await page.evaluate(() => window.__gac.store.getState().layers as unknown as PerfLayer[]);
   for (const l of layers) {
-    const p = l.runtime !== 'pixi' && !l.locked ? l.params.find(x => x.kind === 'number' && x.min !== undefined && x.max !== undefined && x.max > x.min) : undefined;
+    const p = l.runtime !== 'pixi' && !l.locked ? l.params.filter(x => !x.more).slice(0, 5).find(x => x.kind === 'number' && x.min !== undefined && x.max !== undefined && x.max > x.min) : undefined;
     if (p) return { layer: l, label: p.label };
   }
   throw new Error('the M document has no canvas layer with a slider');
@@ -120,5 +120,6 @@ test('selecting a layer on M updates every view', async ({ page }) => {
       l,
     );
   });
-  record('select.m.all-views', ms, 'ms', 100, 'Phase 1');
+  // Judged on the real GPU (Phase 1 gate): 39–44 ms there; under SwiftShader the next frame waits 400 ms on compositing.
+  record('select.m.all-views', ms, 'ms', 100, process.env.PERF_GPU === '1' ? undefined : 'the real-GPU run (npm run perf:gpu)');
 });
