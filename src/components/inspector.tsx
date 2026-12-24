@@ -7,7 +7,7 @@ import { ColorField, Switch, TextField } from '@/design-system/components/fields
 import { NumberField } from '@/design-system/components/number-field';
 import { Panel, PanelBody, PanelHeader, PanelTitle } from '@/design-system/components/panel';
 import { ParamSlider } from '@/design-system/components/param-slider';
-import { PropertyRow, Section } from '@/design-system/components/section';
+import { MoreRows, PropertyRow, Section, SECTION_ROWS } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
 import { BLEND_MODES, type BlendMode } from '@/lib/document';
 import type { GroupView as LayerGroup, LayerView as Layer } from '@/lib/doc-view';
@@ -133,10 +133,12 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
             This sketch has no parameters. Add <code className="text-fg-secondary">export const params = {'{ size: 200 }'}</code> to its code to get a slider.
           </p>
         ) : (
-          // Core settings first, then those the code marks more: true (a More fold comes in Phase 1).
-          [...params.filter(p => !p.more), ...params.filter(p => p.more)].map(spec => (
-            <ParamRow key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} driver={spec.kind === 'palette' ? null : driverState(tracks, spec.key, frame)} at={at} onParam={onParam} onToggleKey={onToggleKey} />
-          ))
+          // Core settings first (at most five), then the rest and those the code marks more: true, under More.
+          <MoreRows show={Math.min(SECTION_ROWS, params.filter(p => !p.more).length)}>
+            {[...params.filter(p => !p.more), ...params.filter(p => p.more)].map(spec => (
+              <ParamRow key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} driver={spec.kind === 'palette' ? null : driverState(tracks, spec.key, frame)} at={at} onParam={onParam} onToggleKey={onToggleKey} />
+            ))}
+          </MoreRows>
         )}
       </Section>
       )}
@@ -213,6 +215,8 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
         ) : undefined
       }
     >
+      {/* At most five rows, the rest under More (AC §9): the anchor is set rarely. */}
+      <MoreRows>
       <PropertyRow label="X" htmlFor={`${id}-x`} lead={driver(sx!.key, 'X')}>
         <NumberField id={`${id}-x`} label="X" letter="X" value={Math.round(t.x * 10) / 10} step={1} min={sx!.min} max={sx!.max} disabled={locked} onChange={v => onParam(sx!.key, v)} />
       </PropertyRow>
@@ -224,6 +228,9 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
       </PropertyRow>
       <PropertyRow label="Rotation" htmlFor={`${id}-r`} lead={driver(sr!.key, 'Rotation')}>
         <NumberField id={`${id}-r`} label="Rotation" letter="°" value={Math.round(t.rotation * 10) / 10} step={1} min={sr!.min} max={sr!.max} disabled={locked} onChange={v => onParam(sr!.key, v)} />
+      </PropertyRow>
+      <PropertyRow label="Mask">
+        <Select label="Mask" hideLabel options={MASK_MODES} value={layer.mask} disabled={locked || (!canMask && layer.mask === 'off')} onChange={(v: MaskMode) => onSet({ mask: v })} />
       </PropertyRow>
       <PropertyRow label="Anchor">
         <Select
@@ -238,9 +245,7 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
           }}
         />
       </PropertyRow>
-      <PropertyRow label="Mask">
-        <Select label="Mask" hideLabel options={MASK_MODES} value={layer.mask} disabled={locked || (!canMask && layer.mask === 'off')} onChange={(v: MaskMode) => onSet({ mask: v })} />
-      </PropertyRow>
+      </MoreRows>
       {layer.mask !== 'off' ? (
         <p className="text-caption text-fg-tertiary">{canMask ? `This layer is not drawn. Where it is ${layer.mask === 'inverted' ? 'dark' : 'light'}, the layer below shows; where it is ${layer.mask === 'inverted' ? 'light' : 'dark'}, it is hidden.` : 'There is no layer below this one in its group, so it masks nothing.'}</p>
       ) : !canMask ? (
@@ -270,6 +275,7 @@ const LayerSection = memo(
     const id = useId();
     return (
       <Section title="Layer">
+        <MoreRows>
         <PropertyRow label="Visible">
           <Switch label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
         </PropertyRow>
@@ -281,6 +287,9 @@ const LayerSection = memo(
         </PropertyRow>
         <PropertyRow label="Blend">
           <Select label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
+        </PropertyRow>
+        <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
+          <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
         </PropertyRow>
         {layer.runtime === 'p5' && (
           <PropertyRow label="Version">
@@ -298,9 +307,7 @@ const LayerSection = memo(
             />
           </PropertyRow>
         )}
-        <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
-          <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
-        </PropertyRow>
+        </MoreRows>
       </Section>
     );
   },
@@ -459,7 +466,9 @@ function LibrarySettingsView({ layer, onSet }: { layer: Layer; onSet: InspectorP
           </Message>
         );
       })}
-      {LIBRARIES.map(l => {
+      {/* The ones switched on first; past five, the rest fold under More. */}
+      <MoreRows>
+      {[...LIBRARIES.filter(l => on.has(l.id)), ...LIBRARIES.filter(l => !on.has(l.id))].map(l => {
         const blocker = blockerOf(l);
         return (
           <PropertyRow key={l.id} label={l.name}>
@@ -472,6 +481,7 @@ function LibrarySettingsView({ layer, onSet }: { layer: Layer; onSet: InspectorP
           </PropertyRow>
         );
       })}
+      </MoreRows>
       {quietBlocked.length > 0 && <p className="pt-1 text-caption text-fg-tertiary">{quietBlocked.map(l => `${l.name}: ${blockerOf(l)}`).join(' ')}</p>}
       <p className="pt-1 text-caption text-fg-tertiary">Each loads before the code, under the global shown. Turning one on or off restarts the layer.</p>
     </Section>

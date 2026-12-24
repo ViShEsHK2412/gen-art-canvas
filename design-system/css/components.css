@@ -590,6 +590,29 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .section > summary:focus-visible { outline-offset: -2px; }
 .section__body { display: grid; gap: var(--space-2); padding: var(--space-1) var(--space-5) var(--space-5); }
 
+/* More: rows past the first five of a section, folded (Param tiers, AC §9). */
+.more { display: grid; gap: var(--space-2); }
+.more > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-control-sm);
+  margin-inline-start: calc(var(--space-3) * -1);
+  list-style: none;
+  font-size: var(--font-size-caption);
+  color: var(--color-fg-tertiary);
+  cursor: default;
+  user-select: none;
+}
+.more > summary::-webkit-details-marker { display: none; }
+@media (hover: hover) {
+  .more > summary:hover { color: var(--color-fg-secondary); }
+}
+.more > summary .icon { color: var(--color-icon-muted); transition: rotate var(--duration-micro) var(--ease-out); }
+.more[open] > summary .icon { rotate: 90deg; }
+.more > summary:focus-visible { outline-offset: -2px; }
+.more__body { display: grid; gap: var(--space-2); }
+
 .prop {
   display: grid;
   grid-template-columns: 16px 88px minmax(0, 1fr);
