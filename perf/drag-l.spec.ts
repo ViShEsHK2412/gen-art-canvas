@@ -10,6 +10,7 @@ type Ev = { settled(): { live: { id: string; matrix: number[] }[]; runs: { id: s
 type DocStore = { getState(): { doc: { objects: Record<string, { kind: string; transform: { x: { value: number } } }> } }; gesture(id: string): { update(r: (s: { doc: { objects: Record<string, { transform: { x: { value: number } } }> } }) => void): void; commit(): void } };
 
 test('S2: dragging a Shape on doc L, and L opening with no layer stopped', async ({ page }) => {
+  test.skip(process.env.PERF_GPU !== '1', 'a real-GPU check (npm run perf:gpu): 50 sketch layers at 4K outrun the watchdog on SwiftShader');
   test.setTimeout(600_000);
   await page.goto('/');
   await waitForHooks(page);
