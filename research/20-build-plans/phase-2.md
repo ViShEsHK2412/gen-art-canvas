@@ -10,6 +10,17 @@
 - `npm run check` passes, and the perf harness from Phase 0 has a stored baseline.
 - The user has said go.
 
+## Refresh before building (2026-12-26)
+
+Checked against the code after Phase 1's sign-off (db40714) and the design-system pass (761e0cb..986cf04). What changed in this plan, and why:
+
+- **Decisions:** 2a, 2b, 2c and X-1 (the engine layer) are approved (DECISIONS "All approved"); nothing in this phase waits on the user before 2.13.
+- **Base UI 1.9.0 is installed** and has every part this phase names: `Toolbar`, `Collapsible`, `ToggleGroup`, `Toggle`, `ContextMenu`, `NumberField`, `Slider`, `Menu`. react-colorful 5.9.0 is MIT.
+- **Already built by the design-system pass, so not rebuilt here:** roving tab stop in `toolbar.tsx`; `Button`/`IconButton` `tooltip` and `shortcut` props with `aria-keyshortcuts`; `PropertyRow htmlFor`/`focuses`; `Section` with its action outside `<summary>` (a control may not sit inside a summary); `NumberField` as a spinbutton that commits only typed changes and cancels a scrub with Escape; `ColorField` with 3/4/6/8-digit hex, alpha and an invalid state; `List tree` (treeitems with levels) for the Layers panel; one shared invalid look and focus ring for every input. Steps 2.1 to 2.3 below keep these behaviours and their browser tests (`toolbar`, `section`, `number-inputs`, `fields`, `list`) as the bar a rebuild must pass.
+- **Worker entries** that register several features live in `src/app/workers/` (a composition root), since the lint rule cannot exempt a file pattern.
+- **Known red tests carried in:** two machine-speed timing tests (`project-v2` 300,000-object refusal in 200 ms, `geo-stipple` first frame in 300 ms) fail on this machine as they did at the Phase 1 gate. They are judged on a quiet machine, not fixed here.
+- **Low RAM:** run suites one at a time, e2e with `--workers=1`, never two long background jobs together (both were killed for memory on 2026-12-26).
+
 ## Uses from earlier phases
 
 Names follow [CONSISTENCY §1](CONSISTENCY.md). Each line: the canonical name — the step that builds it.
@@ -51,6 +62,7 @@ Names follow [CONSISTENCY §1](CONSISTENCY.md). Each line: the canonical name �
 - **Goal:** the import rules that let tools use the core and engine features (D-2a, C-1).
 - **Files:** `.oxlintrc.json` (`one-way-imports`: `src/features/{document,geometry,style,input}` as the core layer, then `src/features/{evaluator,canvas}` as the engine layer, before `src/features`; `*.worker.ts` treated as composition roots); DESIGN.md §10 (the layer note).
 - **Details:** only the approved parts of DECISIONS 2a and CONSISTENCY C-1 are written. `canvas` may import the evaluator's `client.ts` and `protocol.ts` only.
+- **As built:** outtrue's `one-way-imports` ranks one folder per layer, first match wins, so the core gets an order: `document` ← `geometry` ← `style` ← `input`, then `evaluator` ← `canvas`, then the rest of `src/features`. `canvas` joins the shared list of `no-cross-surface-imports`. The one import against that order, the dev-only `document/test-shape.ts` (it uses `geometry/path`), moves to `geometry/test-shape.ts`. "canvas uses only the evaluator's client and protocol" cannot be expressed by the rule, so review keeps it. Worker entries: see the refresh note.
 - **Tests:** lint: a planted `tools → canvas` import passes; a planted `document → tools` or `geometry → canvas` import fails.
 - **Done when:** `npm run check` passes with the new rules.
 - **Commit:** `chore: add core and engine feature layers to the lint rules`
@@ -58,27 +70,26 @@ Names follow [CONSISTENCY §1](CONSISTENCY.md). Each line: the canonical name �
 ### Step 2.1 — Base UI parts the inspector and tools need
 - **Goal:** add the Base UI wrappers Phase 0 did not build. Base UI, Menu, Popover and Tooltip already exist (0.7), and culori is already a runtime dependency (0.18).
 - **Files:**
-  - `package.json`: add `react-colorful`;
-  - `menu.tsx` (from 0.7) gains `ContextMenu`, built on the same Menu parts (28 px items, shortcut column; §6.16);
-  - new `src/design-system/components/toggle-group.tsx` (segmented control, §6.3);
-  - `section.tsx` rebuilt on Base UI `Collapsible`;
-  - `toolbar.tsx` rebuilt on Base UI `Toolbar` (roving focus) for the tool strip (2.7), keeping its look;
-  - `src/design-system/INDEX.md`;
-  - `src/lib/licences.json` (react-colorful).
-- **Uses:** `@base-ui/react` (MIT, installed in 0.7), `react-colorful` (MIT).
+  - `menu.tsx` (from 0.7) gains `ContextMenu` on Base UI `ContextMenu`, sharing the Menu item parts and CSS (28 px items, shortcut column; §6.16);
+  - new `src/design-system/components/toggle-group.tsx` on Base UI `ToggleGroup` (segmented control, §6.3; the `.segmented` CSS already exists);
+  - `section.tsx`: closed bodies unmount, open bodies get `content-visibility`, open state remembered (below);
+  - `toolbar.tsx` rebuilt on Base UI `Toolbar` (roving focus) for the tool strip (2.7), keeping its look and its API, replacing the hand-written roving code from 262bae0;
+  - `src/design-system/INDEX.md`, DESIGN.md §6.2, §6.3, §6.11, §6.16.
+- **Uses:** `@base-ui/react` (MIT, installed in 0.7). react-colorful moves to 2.3, the step that uses it.
+- **Revised (2026-12-26): Section stays on native `<details>`.** The design-system pass made `<details>`/`<summary>` the verified structure: Enter and Space toggle for free, the action sits beside the summary in `.section-host`, and `section.browser.test` covers it. Base UI `Collapsible` would rebuild that with no gain, so only the plan's goals are added on top: unmount when closed, `content-visibility` when open, remembered open state.
 - **Details:**
   - Base UI is imported only inside `src/design-system` (the lint rule from 0.7).
   - Zero radius, tokens only.
   - `Section` keeps its API (`title`, `defaultOpen`, `action`). The closed panel unmounts (`keepMounted` false). The open body gets `content-visibility: auto; contain-intrinsic-size: auto 240px`. Open state is stored per object kind and section id in `localStorage`.
 - **State page:** `states/ds-floating`: context menu (empty, 40 items, disabled with hint, long labels, at all four screen edges); toggle group (2 and 6 options, long labels, 240 px wide); section open, closed and with an action; toolbar (vertical, 200 px tall, scrolling). The `menu`, `popover` and `tooltip` pages from 0.7 are re-run, not rebuilt.
-- **Tests:** vitest + browser: Section unmounts its children when closed; context menu opens on right-click and Shift+F10 and returns focus on Esc; toggle group arrow keys move the choice.
+- **Tests:** vitest + browser: Section unmounts its children when closed and remembers being opened; context menu opens on right-click and Shift+F10 and returns focus on Esc; toggle group arrow keys move the choice; the existing `toolbar.browser.test` passes unchanged on the Base UI toolbar.
 - **Done when:** the outtrue lint passes, with no Base UI import outside the design system; break-ui fixes are made.
 - **Commit:** `feat: add context menu, toggle group, collapsible section and Base UI toolbar`
 
 ### Step 2.2 — NumberField, ParamSlider and typed maths
 - **Goal:** scrub at 60 fps through refs, with infinite drag and maths in typed values.
 - **Files:**
-  - `src/design-system/components/number-field.tsx` rebuilt on `NumberField.Root/ScrubArea/ScrubAreaCursor/Input`;
+  - `src/design-system/components/number-field.tsx` rebuilt on `NumberField.Root/ScrubArea/ScrubAreaCursor/Input`, keeping every behaviour `number-inputs.browser.test` covers (large values without grouping while editing, commit only when the text changed, Escape cancels a scrub, focus kept). If Base UI cannot keep one of them, keep our input and adopt only `ScrubArea`, and say so in the build log;
   - `param-slider.tsx` on Base UI `Slider` (same look);
   - new `vec-field.tsx`;
   - `src/design-system/number.ts` gains `evalExpression()`.
@@ -106,7 +117,7 @@ Names follow [CONSISTENCY §1](CONSISTENCY.md). Each line: the canonical name �
 ### Step 2.3 — Colour, gradient bar, XY pad, angle dial
 - **Goal:** the small editor widgets of Z §4.
 - **Files:** new in `src/design-system/components/`:
-  - `color-field.tsx` (swatch + Popover + react-colorful + hex/OKLCH text);
+  - `color-field.tsx`: the existing `ColorField` (in `fields.tsx`, hex 3/4/6/8 digits, alpha, invalid state) moves here and gains the Popover with react-colorful and OKLCH text; `package.json` and `src/lib/licences.json` add react-colorful (MIT);
   - `gradient-bar.tsx`;
   - `xy-pad.tsx`;
   - `angle-dial.tsx`;
@@ -199,7 +210,7 @@ Names follow [CONSISTENCY §1](CONSISTENCY.md). Each line: the canonical name �
 - **Goal:** a tool registry, the tool strip, and H and Z.
 - **Files:**
   - new `src/features/tools/registry.ts` (`Tool {id, key, icon, label, cursor, machine, options?}`);
-  - `src/features/tools/tool-strip.tsx` (the design-system `toolbar.tsx` on Base UI Toolbar, 2.1, + `Tooltip` with shortcut, 0.7; a vertical strip inside the canvas region, so the screen stays at 4 regions);
+  - `src/features/tools/tool-strip.tsx` (the design-system `toolbar.tsx` on Base UI Toolbar, 2.1, with `IconButton` `pressed`, `tooltip` and `shortcut`, which set `aria-keyshortcuts`; a vertical strip inside the canvas region, so the screen stays at 4 regions);
   - `hand.ts`, `zoom.ts`;
   - `src/app/app.tsx` mounts the strip and routes canvas pointer events to the active tool's `GestureMachine` (1.17).
 - **Details:**
