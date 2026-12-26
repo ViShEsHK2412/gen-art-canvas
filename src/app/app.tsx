@@ -504,7 +504,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   // For the HUD: read when it refreshes (4 Hz), never on render. Hosts keep their draw times live.
   // Dev builds only, loaded on use: production never ships it (DECISION 1.G).
   const addTestShape = useStableCallback(async () => {
-    const { testShape } = await import('@/features/document/test-shape');
+    const { testShape } = await import('@/features/geometry/test-shape');
     store.doc.apply(d => {
       const n = Object.values(d.doc.objects).filter(o => o.kind === 'shape').length;
       const shape = testShape(d.doc, n);
