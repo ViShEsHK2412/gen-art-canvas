@@ -64,6 +64,46 @@ describe('NumberField', () => {
     await userEvent.keyboard('{Enter}');
     expect(changes).toEqual([42]);
   });
+
+  it('works out typed maths, and keeps a half-typed sum from showing as an error', async () => {
+    const changes: number[] = [];
+    await mount(<Number start={5} step={1} changes={changes} />);
+    const input = document.querySelector<HTMLInputElement>('[role="spinbutton"]')!;
+    await userEvent.click(input);
+    await userEvent.clear(input);
+    await userEvent.type(input, '120+');
+    expect(input.getAttribute('aria-invalid')).toBeNull();
+    await userEvent.type(input, '40{Enter}');
+    await userEvent.click(input);
+    await userEvent.clear(input);
+    await userEvent.type(input, '2*(3+4){Enter}');
+    expect(changes).toEqual([160, 14]);
+  });
+
+  it('scrubs one step per pixel: a 200 px drag is 200 steps, Shift is ten, Escape puts it back', async () => {
+    const changes: number[] = [];
+    await mount(<Number start={0} step={1} changes={changes} />);
+    const handle = document.querySelector<HTMLElement>('.number__scrub')!;
+    const input = document.querySelector<HTMLInputElement>('[role="spinbutton"]')!;
+    // Each event carries both its position and its movement: the field reads movement while the pointer is locked.
+    let last = 0;
+    const at = (type: string, x: number, shiftKey = false) =>
+      act(async () => {
+        const movementX = type === 'pointerdown' ? 0 : x - last;
+        last = x;
+        handle.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: 10, movementX, shiftKey }));
+      });
+    await at('pointerdown', 100);
+    for (let x = 110; x <= 300; x += 10) await at('pointermove', x);
+    expect(changes.at(-1)).toBe(200);
+    // The text is written straight away, without waiting for a render.
+    expect(input.value).toBe('200');
+    await at('pointermove', 302, true);
+    expect(changes.at(-1)).toBe(220);
+    await userEvent.keyboard('{Escape}');
+    expect(changes.at(-1)).toBe(0);
+    await at('pointerup', 302);
+  });
 });
 
 function Slider({ changes }: { changes: number[] }) {
@@ -83,5 +123,17 @@ describe('ParamSlider', () => {
     await userEvent.keyboard('{Enter}');
     expect(changes).toEqual([]);
     expect(document.activeElement?.getAttribute('role')).toBe('slider');
+  });
+
+  it('reads a typed percentage as a share of its maximum', async () => {
+    const changes: number[] = [];
+    await mount(<Slider changes={changes} />);
+    const slider = document.querySelector<HTMLElement>('[role="slider"]')!;
+    slider.focus();
+    await userEvent.keyboard('{Enter}');
+    const input = document.querySelector<HTMLInputElement>('input')!;
+    await userEvent.clear(input);
+    await userEvent.type(input, '50%{Enter}');
+    expect(changes).toEqual([10000]);
   });
 });

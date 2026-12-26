@@ -98,6 +98,63 @@ test('param scrub on M at 60 fps, 4× slower CPU: main-thread time per frame', a
   note('scrub.m.frames-in-2s@4x', out.frames, 'count');
 });
 
+// Phase 2, 2.2: the X field's letter, scrubbed the same way. The pointer is locked while it scrubs,
+// so the value moves by the pointer's movement; each frame applies at most one change.
+test('X field scrub on M, 4× slower CPU: one applied change a frame', async ({ page }) => {
+  await openM(page);
+  const { layer } = await pickLayer(page);
+  await page.evaluate(id => window.__gac.store.dispatch({ type: 'select', id }), layer.id);
+  const x = page.getByRole('region', { name: 'Inspector' }).getByRole('spinbutton', { name: 'X', exact: true });
+  await expect(x).toBeVisible();
+  const handle = x.locator('xpath=preceding-sibling::span[contains(@class,"number__scrub")]');
+  const box = (await handle.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await x.focus();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+
+  const s = await cdp(page);
+  await throttle(s, 4);
+  await page.evaluate(() => {
+    const w = window as unknown as { __frames: number; __stop: boolean };
+    w.__frames = 0;
+    w.__stop = false;
+    const tick = () => {
+      w.__frames++;
+      if (!w.__stop) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    window.__gac.perf.scrubWork.clear();
+  });
+  const before = await page.evaluate(id => (window.__gac.store.getState().layers.find(l => l.id === id) as unknown as { transform: { x: number } }).transform.x, layer.id);
+  await s.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+  const sent: Promise<unknown>[] = [];
+  for (let i = 0; i < 120; i++) {
+    sent.push(s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + 3 * Math.sin(i / 4) + i * 0.5, y: at.y, button: 'left', buttons: 1 }));
+    await new Promise(r => setTimeout(r, 1000 / 60));
+  }
+  await Promise.all(sent);
+  await s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+  await page.waitForTimeout(300);
+  const out = await page.evaluate(id => {
+    const w = window as unknown as { __frames: number; __stop: boolean };
+    w.__stop = true;
+    const p = window.__gac.perf;
+    const after = (window.__gac.store.getState().layers.find(l => l.id === id) as unknown as { transform: { x: number } }).transform.x;
+    return { frames: w.__frames, applied: p.scrubWork.length, work50: p.scrubWork.percentile(50), after };
+  }, layer.id);
+  await throttle(s, 1);
+  console.log(`[perf] X scrub: ${out.applied} applied changes over ${out.frames} frames; interface work p50 ${out.work50.toFixed(2)} ms; x ${before} -> ${out.after}`);
+  expect(out.after, 'the scrub moved X').not.toBe(before);
+  expect(out.applied, 'the scrub applied changes').toBeGreaterThan(5);
+  expect(out.applied, 'at most one applied change a frame').toBeLessThanOrEqual(out.frames + 1);
+  // Moving X re-composites the whole display, so like the slider scrub above this window is set by
+  // SwiftShader's compositing, not the field: what 2.2 asserts is one applied change a frame.
+  record('scrub.m.x-field.interface-work.p50@4x', out.work50, 'ms', 8, 'Phase 1 (1.15: the display; SwiftShader compositing stalls the main thread)');
+  note('scrub.m.x-field.frames-in-2s@4x', out.frames, 'count');
+});
+
 test('selecting a layer on M updates every view', async ({ page }) => {
   await openM(page);
   const layers = await page.evaluate(() => (window.__gac.store.getState().layers as unknown as PerfLayer[]).map(l => ({ id: l.id, name: l.name })));

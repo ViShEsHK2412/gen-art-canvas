@@ -478,13 +478,13 @@ A compact (24px) field with a one-letter scrub handle (X, Y, R, W) and a right-a
 
 | Input | Result |
 |---|---|
-| Drag the letter horizontally | Value changes 1:1 with distance (1 unit or 0.1 per pixel); Shift ×10; the field shows its scrubbing state; pointer capture keeps tracking outside the field |
-| Type | Sets the value on Enter or blur; Escape restores the last good value |
-| Arrow Up / Down | Step by one increment; Shift ×10 |
-| Text that cannot be parsed | Not committed; the field shows why; the last good value is kept |
+| Drag the letter horizontally | One step per pixel; Shift ×10, Alt ×0.1 (the value then shows one more decimal); the field shows its scrubbing state; with a mouse the pointer is locked and hidden, so the drag never runs out of screen; Escape puts the value back |
+| Type | Sets the value on Enter or blur; Escape restores the last good value. Sums work: `+ - * / ( )`, unary minus, and `%` (of the artboard for X, Y, W and H, else of the range maximum), so `120+40` sets 160. Built without `eval` |
+| Arrow Up / Down | Step by one increment; Shift ×10, Alt ×0.1 |
+| Text that cannot be parsed | Not committed; the field shows why; the last good value is kept. A sum still being typed (`12+`, `2*(3`) is not shown as an error |
 | Expression-driven value | Read-only; shows the expression text; the driver mark opens the editor |
 
-VecField puts two to four NumberFields in one row with 4px gaps.
+VecField puts two to four NumberFields in one row with 4px gaps, as a labelled group. Our own input, not Base UI `NumberField`: Base UI's input refuses `* / ( )` as you type and commits on every key, so it cannot take sums or the commit-on-Enter rule.
 
 ### 6.6 ParamSlider
 

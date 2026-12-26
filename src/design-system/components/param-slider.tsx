@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { cn } from '../cn';
-import { formatNumber, parseNumber, snap } from '../number';
+import { evalExpression, formatNumber, isPartialExpression, snap } from '../number';
 
 export interface ParamSliderProps {
   /** Accessible name; the visible label sits in the PropertyRow. */
@@ -18,7 +18,7 @@ export interface ParamSliderProps {
 
 /**
  * A filled bar with the value inside. Pointer-down jumps to the pointer and drags 1:1; arrows step,
- * Shift steps ten times, Home and End go to the ends; double-click or Enter types a value.
+ * Shift steps ten times, Home and End go to the ends; double-click or Enter types a value or a sum.
  */
 export function ParamSlider({ label, id, value, min, max, step, unit, onChange, disabled, className }: ParamSliderProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -79,7 +79,8 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
   };
 
   const commit = (raw: string) => {
-    const n = parseNumber(raw);
+    // Typed maths, with `50%` meaning half of the slider's maximum (D-2b).
+    const n = evalExpression(raw, { percentOf: max });
     if (Number.isFinite(n) && raw !== editText()) onChange(snap(n, step, min, max));
     setTyping(null);
   };
@@ -90,7 +91,7 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
         <input
           className="number__input ps-2"
           aria-label={label}
-          aria-invalid={typing.trim() !== '' && !/^[-+]?[.,]?$/.test(typing.trim()) && !Number.isFinite(parseNumber(typing)) ? true : undefined}
+          aria-invalid={!isPartialExpression(typing) && !Number.isFinite(evalExpression(typing, { percentOf: max })) ? true : undefined}
           autoFocus
           value={typing}
           onChange={e => setTyping(e.target.value)}
