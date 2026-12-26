@@ -1416,7 +1416,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       <div ref={hostRef} className="canvas-host relative min-h-0 min-w-0 overflow-hidden">
         {/* Outside the top-left edge; clicking it shows the artboard's settings in the inspector. */}
         <div ref={labelRef} hidden={layers.length === 0 || !!presenting} className="artboard-label absolute start-(--x) top-(--y) flex w-(--w) -translate-y-full pb-1">
-          <Button variant="ghost" size="sm" className="min-w-0 max-w-full" aria-label={`Artboard settings: ${artboardName}, ${artboard.width} × ${artboard.height}`} title={`${artboardName} · ${artboard.width} × ${artboard.height}`} onClick={onSelectArtboard}>
+          <Button variant="ghost" size="sm" className="min-w-0 max-w-full" aria-label={`Artboard settings: ${artboardName}, ${artboard.width} × ${artboard.height}`} tooltip={`${artboardName} · ${artboard.width} × ${artboard.height}`} onClick={onSelectArtboard}>
             <span className="truncate">{artboardName}</span>
             <span className="shrink-0 tabular-nums">
               {artboard.width} × {artboard.height}

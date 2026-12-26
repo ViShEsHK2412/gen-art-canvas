@@ -1,5 +1,5 @@
 import { detectLibraries, libraryBlocker, libraryById } from '@/lib/libraries';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Button } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Message } from '@/design-system/components/feedback';
@@ -40,6 +40,7 @@ export interface AddLayerDialogProps {
 
 export function AddLayerDialog({ open, onClose, onAdd, pastedCode, thumbnails }: AddLayerDialogProps) {
   const [mode, setMode] = useState<Mode>(pastedCode ? 'paste' : 'presets');
+  const tabsId = useId();
   const [choice, setChoice] = useState<Preset>(CHOICES[0]!);
   const [pasted, setPasted] = useState(pastedCode ?? '');
   // Until the person picks a version: 1.x (most OpenProcessing sketches), or 2.x when the code uses a
@@ -85,6 +86,7 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode, thumbnails }:
     >
       <div className="-mt-3 border-b border-line-subtle">
       <Tabs
+        id={tabsId}
         label="How to start"
         items={[
           { value: 'presets', label: 'Presets' },
@@ -95,12 +97,12 @@ export function AddLayerDialog({ open, onClose, onAdd, pastedCode, thumbnails }:
       />
       </div>
       {mode === 'presets' ? (
-        <TabPanel label="Presets" className="grid gap-4">
+        <TabPanel tabs={tabsId} value="presets" className="grid gap-4">
           <p>Presets work without code: add one and shape it with sliders. Double-click or press Enter to add one; the dice add it with a random seed.</p>
           <PresetPicker groups={GROUPS} value={choice} onSelect={setChoice} onAdd={add} thumbnails={thumbnails} />
         </TabPanel>
       ) : (
-        <TabPanel label="Paste code" className="grid gap-4">
+        <TabPanel tabs={tabsId} value="paste" className="grid gap-4">
           <TextArea
             label="Sketch code"
             code

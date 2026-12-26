@@ -81,20 +81,20 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph, onEditCod
       )}
       {!isCodeNode(node) && !isUnknown(def) && !def.sink && (
         <div>
-          <Button size="sm" variant="ghost" icon="code" disabled={locked} title="Turn this node into a Code node that does the same, to change how it works" onClick={() => { onGraph(forkNode(graph, node.id)); onEditCode?.(); }}>
+          <Button size="sm" variant="ghost" icon="code" disabled={locked} tooltip="Turn this node into a Code node that does the same, to change how it works" onClick={() => { onGraph(forkNode(graph, node.id)); onEditCode?.(); }}>
             Fork to code
           </Button>
         </div>
       )}
       {!isUnknown(def) && def.outputs.length > 0 && (
         <PropertyRow label="Bypass" htmlFor={`${base}-bypass`}>
-          <Switch id={`${base}-bypass`} label={`Bypass ${def.label} (B)`} hideLabel checked={!!node.bypass} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'bypass', on) : n)) })} />
+          <Switch id={`${base}-bypass`} label={`Bypass ${def.label}`} shortcut="B" hideLabel checked={!!node.bypass} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'bypass', on) : n)) })} />
         </PropertyRow>
       )}
       {node.bypass && <p className="text-caption text-fg-tertiary">Bypassed: its first {def.outputs[0]?.type === 'number' ? 'number' : 'shapes'} input passes straight through{def.inputs.some(i => i.type === def.outputs[0]?.type) ? '' : ', and as it has none, it gives nothing'}.</p>}
       {(def.outputs[0]?.type === 'shapes' || def.outputs[0]?.type === 'points') && (
         <PropertyRow label="Preview" htmlFor={`${base}-preview`}>
-          <Switch id={`${base}-preview`} label={`Show a preview in ${def.label} (P)`} hideLabel checked={!!node.preview} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'preview', on) : n)) })} />
+          <Switch id={`${base}-preview`} label={`Show a preview in ${def.label}`} shortcut="P" hideLabel checked={!!node.preview} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'preview', on) : n)) })} />
         </PropertyRow>
       )}
       {isUnknown(def) && <Message tone="error" title="Unknown node">{def.help}</Message>}

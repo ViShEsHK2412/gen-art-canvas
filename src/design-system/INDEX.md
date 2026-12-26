@@ -24,4 +24,4 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - Tabs: APG tabs and TabPanel. `@/design-system/components/tabs`
 - TimelineKey: one keyframe on a timeline track. `@/design-system/components/timeline-key`
 - Tooltip: Base UI tooltip and TooltipProvider (500 ms, neighbours open at once); IconButton uses it. `@/design-system/components/tooltip`
-- Toolbar: toolbar, separator, spacer and Tool. `@/design-system/components/toolbar`
+- Toolbar: toolbar (one tab stop, arrow keys inside), separator and spacer. `@/design-system/components/toolbar`

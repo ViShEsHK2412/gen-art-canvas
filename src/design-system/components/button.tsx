@@ -8,7 +8,10 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 export type ButtonState = 'idle' | 'pending';
 
-type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-busy' | 'aria-disabled'>;
+type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-busy' | 'aria-disabled' | 'title'>;
+
+/** ['Ctrl', 'Shift', 'Z'] as aria-keyshortcuts wants it: "Control+Shift+Z". */
+export const keyshortcuts = (keys?: readonly string[]) => (keys?.length ? keys.map(k => (k === 'Ctrl' ? 'Control' : k)).join('+') : undefined);
 
 export interface ButtonProps extends NativeButton {
   variant?: ButtonVariant;
@@ -16,13 +19,17 @@ export interface ButtonProps extends NativeButton {
   /** `pending`: the label stays, a spinner takes its box, aria-busy is set and clicks are ignored. */
   state?: ButtonState;
   icon?: IconName;
+  /** A sentence about what it does, shown as a tooltip on hover and keyboard focus (never `title`). */
+  tooltip?: string;
+  /** Keys shown in the tooltip and given to screen readers: ['Ctrl', 'Shift', 'E']. */
+  shortcut?: readonly string[];
   children: ReactNode;
 }
 
 /** Runs an action. One primary per view; secondary is the default; ghost lives in panels and rows. */
-export function Button({ variant = 'secondary', size = 'md', state = 'idle', icon, className, onClick, children, type = 'button', ...rest }: ButtonProps) {
+export function Button({ variant = 'secondary', size = 'md', state = 'idle', icon, tooltip, shortcut, className, onClick, children, type = 'button', ...rest }: ButtonProps) {
   const pending = state === 'pending';
-  return (
+  const button = (
     <button
       {...rest}
       type={type}
@@ -31,11 +38,19 @@ export function Button({ variant = 'secondary', size = 'md', state = 'idle', ico
       data-size={size === 'md' ? undefined : size}
       aria-busy={pending || undefined}
       aria-disabled={pending || undefined}
-      onClick={pending ? undefined : onClick}
+      aria-keyshortcuts={keyshortcuts(shortcut)}
+      // Pending ignores repeat presses, a submit button's form submission included.
+      onClick={pending ? e => e.preventDefault() : onClick}
     >
       {icon && <Icon name={icon} size={size === 'sm' ? 'sm' : 'md'} />}
       <span className="button__label">{children}</span>
     </button>
+  );
+  if (!tooltip || rest.disabled) return button;
+  return (
+    <Tooltip label={tooltip} shortcut={shortcut}>
+      {button}
+    </Tooltip>
   );
 }
 
@@ -73,6 +88,7 @@ export function IconButton({ variant = 'secondary', size = 'md', icon, label, sh
       data-icon-only=""
       aria-label={label}
       aria-pressed={pressed}
+      aria-keyshortcuts={keyshortcuts(shortcut)}
     >
       <Icon name={icon} look={look} />
     </button>

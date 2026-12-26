@@ -51,7 +51,7 @@ test('a lazy panel keeps its panel and tabs while it loads, then shows the panel
   });
   await page.goto('/');
   await page.waitForFunction(() => !!window.__gac?.store);
-  await page.getByRole('button', { name: 'Show code and timeline' }).click();
+  await page.getByRole('button', { name: 'Code and timeline', pressed: false }).click();
   await page.getByRole('tablist', { name: 'Bottom panel' }).getByRole('tab', { name: 'Nodes' }).click();
   const loading = page.getByRole('status', { name: 'Loading the nodes' });
   await expect(loading).toBeAttached();

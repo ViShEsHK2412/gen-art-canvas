@@ -22,17 +22,19 @@ export interface SwitchProps {
   hideLabel?: boolean;
   /** For a PropertyRow's `htmlFor`, so its label toggles the switch. */
   id?: string;
+  /** A key that toggles it elsewhere (a node's B for bypass), for screen readers: aria-keyshortcuts. */
+  shortcut?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   className?: string;
 }
 
-export function Switch({ label, hideLabel, id, checked, onChange, disabled, className }: SwitchProps) {
+export function Switch({ label, hideLabel, id, shortcut, checked, onChange, disabled, className }: SwitchProps) {
   const own = useId();
   return (
     <label className={cn('check switch', className)}>
-      <input id={id ?? own} type="checkbox" role="switch" aria-label={hideLabel ? label : undefined} checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+      <input id={id ?? own} type="checkbox" role="switch" aria-label={hideLabel ? label : undefined} aria-keyshortcuts={shortcut} checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
       {!hideLabel && <span>{label}</span>}
     </label>
   );
