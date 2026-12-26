@@ -12,6 +12,8 @@ export interface ConsoleLine {
 
 export interface ConsoleLogProps {
   lines: readonly ConsoleLine[];
+  /** Sequence number of the first line: older lines scroll away, and each row keeps its key. */
+  first?: number;
   /** Lines the sketch printed past the limit per second, left out. */
   dropped: number;
   onClear: () => void;
@@ -21,7 +23,7 @@ export interface ConsoleLogProps {
  * What a layer printed with console.log, info, warn and error, newest at the bottom. Collapsed to its
  * title until something is printed; scrolls to the newest line unless you have scrolled up to read.
  */
-export function ConsoleLog({ lines, dropped, onClear }: ConsoleLogProps) {
+export function ConsoleLog({ lines, first = 0, dropped, onClear }: ConsoleLogProps) {
   const list = useRef<HTMLOListElement>(null);
   const pinned = useRef(true);
   useEffect(() => {
@@ -54,9 +56,8 @@ export function ConsoleLog({ lines, dropped, onClear }: ConsoleLogProps) {
           }}
         >
           {lines.map((l, i) => (
-            // Lines are append-only and capped, so the position is a stable key within one list.
-            // oxlint-disable-next-line react/no-array-index-key
-            <li key={i} className="console__line" data-level={l.level === 'log' ? undefined : l.level}>
+            // first + i is the line's number since the layer started: stable as old lines are cut.
+            <li key={first + i} className="console__line" data-level={l.level === 'log' ? undefined : l.level}>
               <span className="console__mark">{l.level === 'log' ? null : <Icon name={l.level === 'error' ? 'alert' : 'info'} size="sm" />}</span>
               <code className="console__text">
                 {l.source && <span className="text-fg-tertiary">{l.source}: </span>}

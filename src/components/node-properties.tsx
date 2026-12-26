@@ -6,7 +6,7 @@ import { NumberField } from '@/design-system/components/number-field';
 import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';
 import { Select } from '@/design-system/components/select';
-import { defOf, EXPOSABLE, exposedLabel, exposeKey, forkNode, inputLabel, isCodeNode, isGroup, isUnknown, membersOf, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
+import { defOf, EXPOSABLE, exposedLabel, exposeKey, forkNode, inputLabel, isCodeNode, isGroup, isUnknown, membersOf, newEdgeId, NODES, tidyGroups, ungroup } from '@/nodes/node-layer';
 import type { GraphDef, InputDef, NodeInfo } from '@/nodes/nodes';
 import { formatValue, setFlag } from './node-format';
 import type { ReactNode } from 'react';
@@ -45,10 +45,41 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph, onEditCod
   const exposureOf = (key: string) => exposed.find(x => x.node === node.id && x.input === key);
   const expose = (key: string) => onGraph({ ...graph, exposed: [...exposed, { key: exposeKey(graph, node.id, key), node: node.id, input: key }] });
   const unexpose = (key: string) => onGraph({ ...graph, exposed: exposed.filter(x => !(x.node === node.id && x.input === key)) });
-  const sourceOf = (key: string) => {
-    const e = graph.edges.find(x => x.to === node.id && x.toPort === key);
-    const from = e && graph.nodes.find(n => n.id === e.from);
-    return from ? (NODES.typeOf(from)?.label ?? from.type) : null;
+  // The keyboard way to wire an input (dragging a wire is the other, WCAG 2.5.7): every output that
+  // fits it and makes no loop, named so two nodes of one kind stay apart ("Circle 2").
+  const names = new Map<string, string>();
+  const seen = new Map<string, number>();
+  for (const n of graph.nodes) {
+    if (isGroup(n)) continue;
+    const base = (isCodeNode(n) && n.label) || (NODES.typeOf(n)?.label ?? n.type);
+    const k = (seen.get(base) ?? 0) + 1;
+    seen.set(base, k);
+    names.set(n.id, k > 1 ? `${base} ${k}` : base);
+  }
+  const wireOf = (key: string) => graph.edges.find(x => x.to === node.id && x.toPort === key);
+  const sourcesFor = (input: InputDef) =>
+    graph.nodes.flatMap(n => {
+      if (n.id === node.id || isGroup(n) || NODES.wouldCycle(graph, n.id, node.id)) return [];
+      const outs = (NODES.typeOf(n)?.outputs ?? []).filter(o => NODES.fits(o.type, input.type));
+      return outs.map(o => ({ value: `${n.id}:${o.key}`, label: outs.length > 1 ? `${names.get(n.id)}, ${o.key}` : names.get(n.id)! }));
+    });
+  const wire = (key: string, source: string) => {
+    const kept = graph.edges.filter(e => !(e.to === node.id && e.toPort === key));
+    if (!source) return onGraph({ ...graph, edges: kept });
+    const at = source.lastIndexOf(':');
+    onGraph({ ...graph, edges: [...kept, { id: newEdgeId(), from: source.slice(0, at), fromPort: source.slice(at + 1), to: node.id, toPort: key }] });
+  };
+  const inputFrom = (input: InputDef, id: string, nothing: string) => {
+    const e = wireOf(input.key);
+    const current = e ? `${e.from}:${e.fromPort}` : '';
+    const options = [{ value: '', label: nothing }, ...sourcesFor(input)];
+    // A wire the list would not offer (it makes a loop the graph already reports) stays shown.
+    if (e && !options.some(o => o.value === current)) options.push({ value: current, label: names.get(e.from) ?? e.from });
+    return (
+      <PropertyRow key={input.key} label={inputLabel(input)} htmlFor={id}>
+        <Select id={id} label={`${inputLabel(input)} input from`} hideLabel options={options} value={current} disabled={locked} onChange={v => wire(input.key, v)} />
+      </PropertyRow>
+    );
   };
 
   return (
@@ -107,20 +138,10 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph, onEditCod
         </Message>
       )}
       {def.inputs.map(input => {
-        const from = sourceOf(input.key);
         const id = `${base}-${input.key}`;
-        if (from)
-          return (
-            <PropertyRow key={input.key} label={inputLabel(input)}>
-              <span className="truncate text-caption text-fg-tertiary">From {from}</span>
-            </PropertyRow>
-          );
-        if (input.type === 'shapes' || input.type === 'points')
-          return (
-            <PropertyRow key={input.key} label={inputLabel(input)}>
-              <span className="truncate text-caption text-fg-tertiary">Connect {input.type === 'shapes' ? 'shapes' : 'points'}</span>
-            </PropertyRow>
-          );
+        // Wired inputs pick their source here; unwired value inputs keep their own control.
+        if (input.type === 'shapes' || input.type === 'points') return inputFrom(input, id, 'Not connected');
+        if (wireOf(input.key)) return inputFrom(input, id, 'Its own value');
         const x = exposureOf(input.key);
         const label = inputLabel(input);
         const toggle = EXPOSABLE.has(input.type) && (

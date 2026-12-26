@@ -1025,7 +1025,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   background-repeat: no-repeat;
   background-position: bottom;
 }
-.timeline__tick { position: absolute; top: 4px; font-size: var(--font-size-micro); color: var(--color-fg-tertiary); font-variant-numeric: tabular-nums; translate: 4px 0; }
+.timeline__tick { position: absolute; top: var(--space-2); font-size: var(--font-size-micro); color: var(--color-fg-tertiary); font-variant-numeric: tabular-nums; translate: var(--space-2) 0; }
 .timeline__head { display: flex; align-items: center; gap: var(--space-2); height: var(--size-control-sm); padding: 0 var(--space-4); border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); color: var(--color-fg-secondary); }
 .timeline__head[data-depth="1"] { padding-inline-start: calc(var(--space-4) + var(--space-6)); color: var(--color-fg-tertiary); }
 .timeline__track { position: relative; height: var(--size-control-sm); border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); }
@@ -1041,15 +1041,15 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   background: var(--color-fg-secondary);
   border: var(--border-width-hairline) solid var(--color-canvas-ground);
 }
-.key[aria-selected="true"], .key[data-selected] { background: var(--color-line-selected); outline: var(--border-width-hairline) solid var(--color-line-selected); outline-offset: 1px; }
+.key[data-selected] { background: var(--color-line-selected); outline: var(--border-width-hairline) solid var(--color-line-selected); outline-offset: 1px; }
 button.key { padding: 0; cursor: ew-resize; touch-action: none; }
 /* A 9px diamond is a small target: a 24px invisible hit area around it (WCAG 2.5.8). */
 button.key::before { content: ""; position: absolute; inset: -8px; rotate: -45deg; }
 button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 2px; }
 .key[data-ease="linear"] { rotate: 0deg; }
 .key[data-ease="hold"] { rotate: 0deg; height: 9px; width: 5px; }
-.playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--color-focus-ring); pointer-events: none; z-index: 1; }
-.playhead::before { content: ""; position: absolute; top: 0; left: -4px; width: 9px; height: 9px; background: var(--color-focus-ring); clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); }
+.playhead { position: absolute; top: 0; bottom: 0; width: var(--border-width-hairline); background: var(--color-line-selected); pointer-events: none; z-index: var(--z-panel); }
+.playhead::before { content: ""; position: absolute; top: 0; left: -4px; width: 9px; height: 9px; background: var(--color-line-selected); clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); }
 .timecode { font-variant-numeric: tabular-nums slashed-zero; font-size: var(--font-size-ui); font-weight: var(--font-weight-medium); }
 
 /* =========================================================================
@@ -1075,7 +1075,7 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
 .node__header .status { margin-inline-start: auto; }
 .node__preview { height: 72px; background: var(--color-canvas-ground); border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); outline: var(--border-width-hairline) solid var(--color-overlay-image-outline); outline-offset: -1px; }
 .node__ports { display: grid; padding: var(--space-2) 0; }
-.port { position: relative; display: flex; align-items: center; height: 22px; padding: 0 var(--space-4); color: var(--color-fg-secondary); font-size: var(--font-size-caption); }
+.port { position: relative; display: flex; align-items: center; height: var(--size-control-sm); padding: 0 var(--space-4); color: var(--color-fg-secondary); font-size: var(--font-size-caption); }
 .port[data-dir="out"] { justify-content: flex-end; }
 .port::before {
   content: "";
@@ -1146,8 +1146,9 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
 .port[data-fixed]::before { display: none; }
 /* The port's hit area: 16px, centred on the 8px shape drawn by .port::before. */
 .graph .port .port__handle {
-  width: 16px;
-  height: 16px;
+  /* 24px targets on 24px rows: neighbouring ports never share a pixel (WCAG 2.5.8). Centred on the mark. */
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
   min-width: 0;
   min-height: 0;
   top: 50%;
@@ -1155,8 +1156,8 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
   background: transparent;
   transform: translateY(-50%);
 }
-.graph .port[data-dir="in"] .port__handle { left: -9px; }
-.graph .port[data-dir="out"] .port__handle { left: auto; right: -9px; }
+.graph .port[data-dir="in"] .port__handle { left: -13px; }
+.graph .port[data-dir="out"] .port__handle { left: auto; right: -13px; }
 .graph .port:has(.port__handle.connectingfrom)::before,
 .graph .port:has(.port__handle.valid)::before { background: var(--color-fg-primary); border-color: var(--color-fg-primary); }
 .graph__empty { position: absolute; inset: 0; display: grid; place-items: center; z-index: var(--z-canvas-overlay); pointer-events: none; }
@@ -1278,8 +1279,8 @@ html[data-resizing] * { user-select: none; }
 /* No z-index: it sits above the handles and below the badges by document order. */
 .split-wipe { position: absolute; top: 0; bottom: 0; left: var(--_at); width: 24px; translate: -50% 0; cursor: ew-resize; touch-action: none; }
 .split-wipe::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; translate: -50% 0; background: var(--color-fg-primary); }
-.split-wipe:focus-visible { outline: none; }
-.split-wipe:focus-visible::after { width: 3px; }
+/* Focused: the ring outlines the 24px grab strip, so it reads as focus over any picture, not a thicker line. */
+.split-wipe:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: -2px; }
 
 /* The canvas HUD: micro type, tabular numbers, never in the way of the pointer. */
 .hud { position: absolute; top: var(--space-4); left: var(--space-4); max-width: min(280px, calc(100% - 2 * var(--space-4))); padding: var(--space-3) var(--space-4); background: var(--color-surface-base); border: var(--border-width-hairline) solid var(--color-line-subtle); pointer-events: none; }

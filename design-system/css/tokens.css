@@ -57,6 +57,7 @@
   --color-fg-secondary: var(--gray-11);
   --color-fg-tertiary: var(--gray-10);
   --color-fg-disabled: var(--gray-7);
+  --color-fg-gutter: var(--gray-9);
   --color-fg-inverse: var(--gray-1);
 
   /* color.icon */

@@ -70,7 +70,7 @@ describe('Dialog', () => {
 
 describe('Splitter', () => {
   it('leaves the page selectable when it unmounts in the middle of a drag', async () => {
-    await mount(<Splitter label="Resize layers panel" orientation="vertical" value={200} min={100} max={400} onChange={() => {}} />);
+    await mount(<Splitter label="Resize layers panel" orientation="vertical" value={200} min={100} max={400} onChange={() => {}} onReset={() => {}} />);
     document.documentElement.dataset.resizing = 'vertical';
     await act(async () => root!.render(<></>));
     expect(document.documentElement.dataset.resizing).toBeUndefined();
