@@ -576,29 +576,29 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_var(--bottom)_auto] overflow-hidden bg-surface-base text-fg-primary" style={vars}>
       <Toolbar label="Project">
         <ProjectBar name={name} folder={folderName} dirty={dirty} canUseFolders={canUseFolders()} onRename={setName} onNew={newProject} onOpen={() => void open()} onSave={() => void save(false)} onSaveAs={() => void save(true)} />
-        <Button variant="ghost" size="sm" icon="export" onClick={() => setExporting(true)} onPointerEnter={() => prefetch('export')} onFocus={() => prefetch('export')} disabled={doc.layers.length === 0} title="Export a video, GIF or image (Ctrl+Shift+E)">
+        <Button variant="primary" size="sm" icon="export" onClick={() => setExporting(true)} onPointerEnter={() => prefetch('export')} onFocus={() => prefetch('export')} disabled={doc.layers.length === 0} tooltip="Export a video, GIF or image" shortcut={['Ctrl', 'Shift', 'E']}>
           Export
         </Button>
         <ToolbarSeparator />
-        <IconButton variant="ghost" icon="undo" label="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={undo} />
-        <IconButton variant="ghost" icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!history.canRedo} onClick={redo} />
+        <IconButton variant="ghost" icon="undo" label="Undo" shortcut={['Ctrl', 'Z']} disabled={!history.canUndo} onClick={undo} />
+        <IconButton variant="ghost" icon="redo" label="Redo" shortcut={['Ctrl', 'Shift', 'Z']} disabled={!history.canRedo} onClick={redo} />
         <ToolbarSeparator />
         <Button variant="ghost" size="sm" icon="plus" onClick={() => openAdd()}>
           Add layer
         </Button>
         {import.meta.env.DEV && (
-          <Button variant="ghost" size="sm" icon="plus" onClick={addTestShape} title="Dev build only: a star Shape object for the evaluator (DECISION 1.G)">
+          <Button variant="ghost" size="sm" icon="plus" onClick={addTestShape} tooltip="Dev build only: a star Shape object for the evaluator (DECISION 1.G)">
             Add test shape
           </Button>
         )}
         <ToolbarSeparator />
         <IconButton variant="ghost" icon="skip-back" label="Back to the start" onClick={() => pool.transport.seek(0)} disabled={doc.layers.length === 0} />
-        <IconButton variant="ghost" icon={transport.playing ? 'pause' : 'play'} look="fill" label={transport.playing ? 'Pause (Space)' : 'Play (Space)'} onClick={toggle} disabled={!anyReady && !transport.playing} />
+        <IconButton variant="ghost" icon={transport.playing ? 'pause' : 'play'} look="fill" label={transport.playing ? 'Pause' : 'Play'} shortcut={['Space']} onClick={toggle} disabled={!anyReady && !transport.playing} />
         <Timecode source={pool.transport} fps={FPS} frame={frame} />
         <ToolbarSpacer />
-        <IconButton variant="ghost" icon="panel-left" label={sizes.left ? 'Hide layers panel' : 'Show layers panel'} pressed={sizes.left > 0} onClick={() => layout.toggle('left')} />
-        <IconButton variant="ghost" icon="panel-bottom" label={sizes.bottom ? 'Hide code and timeline' : 'Show code and timeline'} pressed={sizes.bottom > 0} onClick={() => layout.toggle('bottom')} />
-        <IconButton variant="ghost" icon="panel-right" label={sizes.right ? 'Hide inspector' : 'Show inspector'} pressed={sizes.right > 0} onClick={() => layout.toggle('right')} />
+        <IconButton variant="ghost" icon="panel-left" label="Layers panel" pressed={sizes.left > 0} onClick={() => layout.toggle('left')} />
+        <IconButton variant="ghost" icon="panel-bottom" label="Code and timeline" pressed={sizes.bottom > 0} onClick={() => layout.toggle('bottom')} />
+        <IconButton variant="ghost" icon="panel-right" label="Inspector" pressed={sizes.right > 0} onClick={() => layout.toggle('right')} />
         <IconButton variant="ghost" icon="maximize" label="Present" shortcut={['F']} disabled={doc.layers.length === 0} onClick={() => presentRef.current?.()} />
         <ToolbarSeparator />
         <Badge>p5 {P5_VERSION}</Badge>

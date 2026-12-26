@@ -31,7 +31,7 @@ export interface MenuContentProps {
   empty?: string;
 }
 
-function MenuContent({ children, side = 'bottom', align = 'start', empty = 'Nothing here' }: MenuContentProps) {
+function MenuContent({ children, side = 'bottom', align = 'start', empty = 'No actions available' }: MenuContentProps) {
   const container = usePortalContainer();
   const none = Children.toArray(children).length === 0;
   return (

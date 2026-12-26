@@ -54,4 +54,3 @@ if (typeof window !== 'undefined') {
 
 Popover.Trigger = PopoverTrigger;
 Popover.Content = PopoverContent;
-Popover.Close = Base.Close;

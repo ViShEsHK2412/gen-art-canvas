@@ -383,7 +383,7 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | Kbd | `.kbd` | — | — | React ready |
 | Button | `.button` | primary, secondary, ghost | sm, md, lg | React ready |
 | IconButton | `.button[data-icon-only]` | primary, secondary, ghost | sm, md, lg | React ready |
-| Tool | `.tool` | — | — | React ready |
+| Tool | `.tool` | — | — | css only: the toolbar toggles use IconButton |
 | Toolbar | `.toolbar` | — | — | React ready |
 | SegmentedControl | `.segmented` | — | — | css ready |
 | Field | `.field` (label, control, help, error) | — | — | React ready (Field, and the label inside TextField, Select) |

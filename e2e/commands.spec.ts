@@ -45,9 +45,9 @@ test('the keys still act, once: Shift+0 zooms to 100%, Ctrl+Z undoes one step, C
   expect(await page.evaluate(() => window.__gac.store.getState().layers[0]!.transform!.x)).toBe(20);
   // Focus mode closes the side panels.
   await page.keyboard.press('Control+Backslash');
-  await expect(page.getByRole('button', { name: 'Show layers panel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Layers panel', pressed: false })).toBeVisible();
   await page.keyboard.press('Control+Backslash');
-  await expect(page.getByRole('button', { name: 'Hide layers panel' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Layers panel', pressed: true })).toBeVisible();
 });
 
 test('Ctrl+K and F3 open search; Enter runs the command; Esc gives focus back', async ({ page }) => {

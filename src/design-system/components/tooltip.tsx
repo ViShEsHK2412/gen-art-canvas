@@ -46,4 +46,3 @@ export function TooltipPopup({ label, shortcut, side = 'bottom' }: Omit<TooltipP
   );
 }
 
-export { Base as TooltipParts };

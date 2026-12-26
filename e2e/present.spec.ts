@@ -130,7 +130,7 @@ test('R in Present reseeds every unlocked layer, and one undo restores them all'
 
 test('Ctrl+\\ hides every panel; again restores the sizes; Esc does not leave it', async ({ page }) => {
   await openStarter(page);
-  await page.getByRole('button', { name: 'Show code and timeline' }).click();
+  await page.getByRole('button', { name: 'Code and timeline', pressed: false }).click();
   const before = await panels(page);
   expect(before.bottom).not.toBe('0px');
   await page.keyboard.press('Control+Backslash');
@@ -147,8 +147,8 @@ test('a fresh profile starts with the code and timeline panel closed: four regio
   expect(p.bottom).toBe('0px');
   expect(p.left).not.toBe('0px');
   expect(p.right).not.toBe('0px');
-  await expect(page.getByRole('button', { name: 'Show code and timeline' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Code and timeline', pressed: false })).toBeVisible();
   // Showing it gives it a useful size.
-  await page.getByRole('button', { name: 'Show code and timeline' }).click();
+  await page.getByRole('button', { name: 'Code and timeline', pressed: false }).click();
   expect((await panels(page)).bottom).toBe('240px');
 });

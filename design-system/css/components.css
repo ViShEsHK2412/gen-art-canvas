@@ -56,13 +56,15 @@
   gap: var(--space-3);
   height: var(--_h);
   min-width: var(--_h);
-  padding: 0 var(--space-5);
+  --_px: var(--space-5);
+  padding: 0 var(--_px);
   border: var(--border-width-hairline) solid transparent;
   background: var(--color-control-rest);
   color: var(--color-fg-primary);
   font-size: var(--font-size-ui);
   font-weight: var(--font-weight-medium);
-  line-height: 1;
+  /* Not 1: the label clips its overflow, and a line box of 1em cuts the descenders of p, g and y. */
+  line-height: var(--font-leading-tight);
   white-space: nowrap;
   cursor: default;
   user-select: none;
@@ -73,21 +75,28 @@
 }
 /* A label longer than the button truncates instead of spilling out (a palette name, a project name). */
 .button__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.button[data-size="sm"] { --_h: var(--size-control-sm); padding: 0 var(--space-4); font-size: var(--font-size-caption); gap: var(--space-2); }
-.button[data-size="lg"] { --_h: var(--size-control-lg); padding: 0 var(--space-6); }
-.button:has(> .icon:first-child):not([data-icon-only]) { padding-inline-start: calc(var(--space-5) - var(--space-1)); }
+.button[data-size="sm"] { --_h: var(--size-control-sm); --_px: var(--space-4); font-size: var(--font-size-caption); gap: var(--space-2); }
+.button[data-size="lg"] { --_h: var(--size-control-lg); --_px: var(--space-6); }
+/* The icon's box carries its own empty edge, so the icon side takes 2px less at every size. */
+.button:has(> .icon:first-child):not([data-icon-only]) { padding-inline-start: calc(var(--_px) - var(--space-1)); }
 .button[data-icon-only] { padding: 0; width: var(--_h); }
 
 @media (hover: hover) {
   .button:hover { background: var(--color-control-hover); }
 }
 .button:active:not(:disabled):not([aria-disabled="true"]) { background: var(--color-control-pressed); }
+/* On and open: a filled box plus an edge, so the state reads at 3:1 against the toolbar (the fill alone
+   is 1.4:1). The edge is always there as transparent, so turning it on moves nothing. */
 .button[aria-pressed="true"],
-.button[aria-expanded="true"] { background: var(--color-control-selected); }
+.button[aria-expanded="true"] { background: var(--color-control-selected); border-color: var(--color-line-control); }
+@media (hover: hover) {
+  .button[aria-pressed="true"]:hover,
+  .button[aria-expanded="true"]:hover { border-color: var(--color-line-strong); }
+}
 
 /* Press feedback on text buttons only: felt, not seen. Tool and icon buttons are high-frequency and stay still. */
 @media (prefers-reduced-motion: no-preference) {
-  .button:not([data-icon-only]):not([data-static]):active:not(:disabled):not([aria-disabled="true"]) { scale: 0.96; }
+  .button:not([data-icon-only]):active:not(:disabled):not([aria-disabled="true"]) { scale: 0.96; }
 }
 
 .button[data-variant="primary"] { background: var(--color-solid-rest); color: var(--color-fg-inverse); }
@@ -100,7 +109,9 @@
 @media (hover: hover) {
   .button[data-variant="ghost"]:hover { background: var(--color-control-hover); color: var(--color-fg-primary); }
 }
-.button[data-variant="ghost"][aria-pressed="true"] { background: var(--color-control-selected); color: var(--color-fg-primary); }
+.button[data-variant="ghost"][aria-pressed="true"],
+.button[data-variant="ghost"][aria-expanded="true"] { background: var(--color-control-selected); color: var(--color-fg-primary); }
+.button[data-variant="primary"][aria-expanded="true"] { background: var(--color-solid-pressed); }
 
 .button:disabled,
 .button[aria-disabled="true"]:not([aria-busy="true"]) {
@@ -110,7 +121,7 @@
 }
 .button[data-variant="ghost"]:disabled { background: transparent; }
 
-/* Pending: the label stays, a spinner takes the leading slot, width never changes. */
+/* Pending: the label stays in place but hidden, a spinner shows centred over it, width never changes. */
 .button[aria-busy="true"] { cursor: progress; }
 .button[aria-busy="true"] > * { opacity: 0; }
 .button[aria-busy="true"]::after {
@@ -118,10 +129,10 @@
   position: absolute;
   inset: 0;
   margin: auto;
-  width: 12px;
-  height: 12px;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
   border: 1.5px solid currentColor;
-  border-right-color: transparent;
+  border-inline-end-color: transparent;
   border-radius: 50%; /* ds-allow: no-radius (spinner: a rotating arc must be round) */
   animation: spin var(--duration-loader) var(--ease-linear) infinite;
 }
@@ -153,7 +164,7 @@
 }
 .toolbar > * { flex-shrink: 0; }
 .toolbar__group { display: flex; align-items: center; gap: var(--space-1); }
-.toolbar__sep { width: 1px; height: 16px; background: var(--color-line-subtle); margin: 0 var(--space-2); }
+.toolbar__sep { width: var(--border-width-hairline); height: var(--size-icon-md); background: var(--color-line-subtle); margin: 0 var(--space-2); }
 .toolbar__spacer { flex: 1; }
 
 .tool {
@@ -533,6 +544,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   color: var(--color-fg-tertiary);
   font-size: var(--font-size-ui);
   font-weight: var(--font-weight-medium);
+  /* "Timeline (3)" to "(12)": tabular figures keep the tabs after it from shifting. */
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 @media (hover: hover) {
@@ -546,7 +559,6 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   height: var(--border-width-thick);
   background: var(--color-fg-primary);
 }
-.tab:focus-visible { outline-offset: -2px; }
 
 /* =========================================================================
    Panel, section, inspector property row
@@ -759,35 +771,46 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 
 /* =========================================================================
    Floating layers: tooltip, menu, popover
+   Base UI positioners carry the stacking layer; the popups inside them only draw.
    ========================================================================= */
+.menu-positioner, .popover-positioner { z-index: var(--z-popover); }
+.tooltip-positioner { z-index: var(--z-tooltip); }
+
 .tooltip {
+  /* Absolute for the static showcase; inside a Base UI positioner it sits in normal flow. */
   position: absolute;
-  z-index: var(--z-tooltip);
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  max-width: 240px;
+  max-width: min(240px, var(--available-width, 240px)); /* ds-allow: known-tokens (set by the Base UI positioner) */
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface-inverse);
   color: var(--color-fg-inverse);
   font-size: var(--font-size-caption);
   line-height: var(--font-leading-snug);
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
+.tooltip-positioner .tooltip { position: static; }
 .tooltip .kbd { color: var(--color-fg-inverse); opacity: 0.7; }
 .tooltip .kbd > kbd { border-color: currentColor; }
 
+/* A long menu scrolls inside the space the positioner reports instead of leaving the screen. */
 .menu {
-  z-index: var(--z-popover);
   min-width: 200px;
+  max-width: min(360px, var(--available-width, 360px)); /* ds-allow: known-tokens (set by the Base UI positioner) */
+  max-height: var(--available-height, none); /* ds-allow: known-tokens (set by the Base UI positioner) */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-2) 0;
   background: var(--color-surface-raised);
   box-shadow: var(--shadow-floating);
-  overscroll-behavior: contain;
 }
+/* The open menu is one focus stop: the highlighted item shows focus, not a ring round the list. */
+.menu:focus, .menu:focus-visible { outline: none; }
 .menu__item {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: var(--size-icon-md) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-4);
   width: 100%;
@@ -798,59 +821,34 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   color: var(--color-fg-primary);
   font-size: var(--font-size-ui);
   text-align: start;
+  cursor: default;
+  user-select: none;
 }
 .menu__item .icon { color: var(--color-icon-default); }
+/* Base UI sets data-highlighted on pointer hover and on keyboard focus alike: one rule for both. */
 .menu__item:focus-visible,
 .menu__item[data-highlighted] { outline: none; background: var(--color-solid-rest); color: var(--color-fg-inverse); }
-.menu__item:focus-visible .icon,
-.menu__item[data-highlighted] .icon,
-.menu__item:focus-visible .kbd,
-.menu__item[data-highlighted] .kbd { color: var(--color-fg-inverse); }
-@media (hover: hover) {
-  .menu__item:hover:not([aria-disabled="true"]) { background: var(--color-solid-rest); color: var(--color-fg-inverse); }
-  .menu__item:hover:not([aria-disabled="true"]) .icon,
-  .menu__item:hover:not([aria-disabled="true"]) .kbd { color: var(--color-fg-inverse); }
-}
-.menu__item[aria-disabled="true"] { color: var(--color-fg-disabled); }
-.menu__item[aria-disabled="true"] .icon { color: var(--color-icon-disabled); }
-.menu__sep { height: 1px; margin: var(--space-2) 0; background: var(--color-line-subtle); }
-.menu__label { padding: var(--space-3) var(--space-5) var(--space-2) calc(var(--space-4) + 16px + var(--space-4)); font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
-
-.popover {
-  z-index: var(--z-popover);
-  padding: var(--space-5);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-floating);
-}
-
-/* Base UI positioners (src/design-system/components/menu, popover, tooltip) carry the layer. */
-.menu-positioner, .popover-positioner { z-index: var(--z-popover); }
-.tooltip-positioner { z-index: var(--z-tooltip); }
-.tooltip-positioner .tooltip { position: static; }
-/* A long menu scrolls inside the space the positioner reports instead of leaving the screen. */
-.menu {
-  max-height: var(--available-height, none); /* ds-allow: known-tokens (set by the Base UI positioner) */
-  max-width: min(360px, var(--available-width, 360px)); /* ds-allow: known-tokens (set by the Base UI positioner) */
-  overflow-y: auto;
-}
+.menu__item:focus-visible :is(.icon, .kbd),
+.menu__item[data-highlighted] :is(.icon, .kbd) { color: var(--color-fg-inverse); }
+.menu__item[data-popup-open]:not([data-highlighted]) { background: var(--color-overlay-hover); }
+/* Base UI sets data-disabled; the static showcase uses aria-disabled. */
+.menu__item:is([data-disabled], [aria-disabled="true"]) { color: var(--color-fg-disabled); }
+.menu__item:is([data-disabled], [aria-disabled="true"]) .icon { color: var(--color-icon-disabled); }
 .menu__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.menu__check { display: inline-flex; width: 16px; }
-/* The open menu is one focus stop: the highlighted item shows focus, not a ring round the list. */
-.menu:focus, .menu:focus-visible { outline: none; }
+.menu__check { display: inline-flex; width: var(--size-icon-md); }
+.menu__sep { height: var(--border-width-hairline); margin: var(--space-2) 0; background: var(--color-line-subtle); }
+.menu__label { padding: var(--space-3) var(--space-5) var(--space-2) calc(var(--space-4) + var(--size-icon-md) + var(--space-4)); font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
 .menu__empty, .menu__note { padding: var(--space-3) var(--space-5); font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
 .menu__note { max-width: 32ch; line-height: var(--font-leading-normal); }
-.menu__item { cursor: default; user-select: none; }
-.menu__item[data-disabled] { color: var(--color-fg-disabled); }
-.menu__item[data-disabled] .icon { color: var(--color-icon-disabled); }
-.menu__item[data-popup-open]:not([data-highlighted]) { background: var(--color-overlay-hover); }
-.tooltip {
-  max-width: min(240px, var(--available-width, 240px)); /* ds-allow: known-tokens (set by the Base UI positioner) */
-  overflow-wrap: anywhere;
-}
+
 .popover {
   max-width: min(360px, calc(100vw - var(--space-8)));
   max-height: var(--available-height, none); /* ds-allow: known-tokens (set by the Base UI positioner) */
   overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-floating);
 }
 
 /* Enter for pointer-opened popovers only. Menus and tooltips appear instantly (high frequency). */
@@ -1159,7 +1157,6 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.guide { position: absolute; background: var(--color-line-selected); opacity: 0.6; pointer-events: none; }
 
 /* =========================================================================
    Splitter (panel resize)
@@ -1182,13 +1179,6 @@ button.key:focus-visible { outline: var(--border-width-thick) solid var(--color-
 /* While a splitter is dragged nothing gets text-selected. Pointer capture keeps its cursor on the whole page. */
 html[data-resizing] * { user-select: none; }
 
-/* =========================================================================
-   Command palette
-   ========================================================================= */
-.command { width: min(560px, calc(100vw - var(--space-8))); }
-.command__input { width: 100%; height: 44px; padding: 0 var(--space-6); border: 0; border-bottom: var(--border-width-hairline) solid var(--color-line-subtle); background: transparent; font-size: var(--font-size-body); }
-.command__input:focus-visible { outline: none; }
-.command__list { max-height: 320px; overflow: auto; padding: var(--space-2) 0; overscroll-behavior: contain; }
 
 /* =========================================================================
    Keyframes (one-shot or looping only; interactive state uses transitions)
