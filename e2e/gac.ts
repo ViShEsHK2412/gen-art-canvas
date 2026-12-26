@@ -17,7 +17,7 @@ export interface GacObject {
   kind: string;
   transform: Record<string, GacParam | number>;
   source?: { kind: string; params?: Record<string, GacParam> };
-  style?: { items: { type: string; paint?: { color?: GacParam } }[] };
+  style?: { items: { type: string; on: boolean; paint?: { color?: GacParam } }[] };
 }
 
 export type GacTool = 'select' | 'hand' | 'zoom' | 'rect' | 'ellipse' | 'polygon' | 'star';

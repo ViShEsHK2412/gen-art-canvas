@@ -124,7 +124,7 @@ export class EvaluatorService implements EvaluatorApi {
       const res = e.results.get(id);
       const placement = res && placementOf(res);
       if (!res || !placement || doc.objects[id]?.kind !== 'shape') continue;
-      liveOut.push({ id, geometry: pack([res.geometry.value as PathData[]]), style: res.styled!.value as CompiledItem[], placement, matrix: placementMatrix(placement) });
+      liveOut.push({ id, geometry: pack([res.geometry.value as PathData[]]), style: res.styled!.value as CompiledItem[], placement, matrix: placementMatrix(placement), blend: doc.objects[id]!.blend });
     }
     return { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs, live: liveOut, bounds: bounds.slice(0, n * 5), order, culled, timings, errors };
   }

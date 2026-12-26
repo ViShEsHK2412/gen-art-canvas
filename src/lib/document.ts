@@ -7,7 +7,7 @@ import { normalizeLibraries } from './libraries';
 import type { P5Major, Preset, Runtime } from './presets';
 import { IDENTITY, type LayerTransform, type MaskMode } from './transform';
 
-export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply' | 'overlay' | 'difference' | 'lighten' | 'darken';
+export type BlendMode = 'normal' | 'add' | 'screen' | 'multiply' | 'overlay' | 'difference' | 'lighten' | 'darken' | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light' | 'exclusion';
 export const BLEND_MODES: ReadonlyArray<{ value: BlendMode; label: string }> = [
   { value: 'normal', label: 'Normal' },
   { value: 'add', label: 'Add' },
@@ -17,7 +17,20 @@ export const BLEND_MODES: ReadonlyArray<{ value: BlendMode; label: string }> = [
   { value: 'difference', label: 'Difference' },
   { value: 'lighten', label: 'Lighten' },
   { value: 'darken', label: 'Darken' },
+  { value: 'color-dodge', label: 'Colour dodge' },
+  { value: 'color-burn', label: 'Colour burn' },
+  { value: 'hard-light', label: 'Hard light' },
+  { value: 'soft-light', label: 'Soft light' },
+  { value: 'exclusion', label: 'Exclusion' },
 ];
+
+/**
+ * The 12 a style item offers (D-2e): the separable modes, in the usual order. Add stays readable in old
+ * files (shown as legacy); hue, saturation, colour and luminosity join in Phase 6.
+ */
+export const STYLE_BLENDS: ReadonlyArray<{ value: BlendMode; label: string }> = (
+  ['normal', 'darken', 'multiply', 'color-burn', 'lighten', 'screen', 'color-dodge', 'overlay', 'soft-light', 'hard-light', 'difference', 'exclusion'] as const
+).map(v => BLEND_MODES.find(b => b.value === v)!);
 
 export interface Layer {
   id: string;

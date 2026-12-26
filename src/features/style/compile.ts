@@ -12,7 +12,7 @@ import { createPath } from '@/features/geometry/path';
 
 export type ResolvedPaint =
   | { kind: 'solid'; color: string }
-  | { kind: 'linear' | 'radial' | 'conic'; stops: GradientStop[]; from: [number, number]; to: [number, number]; spread: 'pad' | 'repeat' | 'reflect'; space: 'srgb' | 'oklab' };
+  | { kind: 'linear' | 'radial' | 'conic'; stops: GradientStop[]; from: [number, number]; to: [number, number]; spread: 'pad' | 'repeat' | 'reflect'; space: 'srgb' | 'oklab'; aspect: number };
 
 export interface CompiledItem {
   /** Which style item it came from. */
@@ -38,7 +38,7 @@ const read = (path: string, p: Param, ctx: ResolveContext) => resolveParam(p, ST
 
 function paintOf(p: Paint, ctx: ResolveContext): ResolvedPaint {
   if (p.kind === 'solid') return { kind: 'solid', color: String(read('paint/color', p.color, ctx)) };
-  return { kind: p.kind, stops: p.stops, from: p.from, to: p.to, spread: p.spread, space: p.space };
+  return { kind: p.kind, stops: p.stops, from: p.from, to: p.to, spread: p.spread, space: p.space, aspect: p.aspect ?? 1 };
 }
 
 // ---- Colour along a gradient ----------------------------------------------------------------------
@@ -122,8 +122,12 @@ function lengthOf(p: PathData, tolerance: number): number {
 
 // ---- Compile ----------------------------------------------------------------------------------------
 
-/** True when renderers stroke it identically, so it can stay a stroke. */
-const plain = (s: StrokeItem, paint: ResolvedPaint) => !s.dash?.array.some(v => v > 0) && !s.profile?.length && s.align === 'center' && !(s.paintAlong && paint.kind !== 'solid');
+/**
+ * True when renderers stroke it identically, so it can stay a stroke. An oval radial (2.15) is drawn
+ * through a stretched space, which would stretch a stroke's width too, so its strokes become outlines.
+ */
+const plain = (s: StrokeItem, paint: ResolvedPaint) =>
+  !s.dash?.array.some(v => v > 0) && !s.profile?.length && s.align === 'center' && !(s.paintAlong && paint.kind !== 'solid') && !(paint.kind === 'radial' && Math.abs(paint.aspect - 1) > 1e-6);
 
 /** The style stack over `geometry`, at the context's frame: items that are off are never pulled. */
 export function compileStyle(geometry: readonly PathData[], style: StyleStack, ctx: ResolveContext): CompiledItem[] {

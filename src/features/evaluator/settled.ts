@@ -3,7 +3,8 @@
 // host), a mask pair, or the edge of a group that does not blend normally ends a run.
 import type { DocObject, DocumentV2, Id } from '@/features/document/types';
 import { unpack } from '@/features/geometry/pack';
-import { colorAt, type CompiledItem, type ResolvedPaint } from '@/features/style/compile';
+import type { CompiledItem, ResolvedPaint } from '@/features/style/compile';
+import { isOval, ovalMatrix, renderStops } from '@/features/style/paint';
 import { OPERATION } from '@/lib/compose';
 import type { Placement, Rect } from './protocol';
 import { placementMatrix } from './matrix';
@@ -74,11 +75,15 @@ type Ctx = OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 function paintStyle(ctx: Ctx, paint: ResolvedPaint): string | CanvasGradient {
   if (paint.kind === 'solid') return paint.color;
   const [fx, fy] = paint.from, [tx, ty] = paint.to;
-  const g = paint.kind === 'linear' ? ctx.createLinearGradient(fx, fy, tx, ty) : paint.kind === 'radial' ? ctx.createRadialGradient(fx, fy, 0, fx, fy, Math.hypot(tx - fx, ty - fy)) : ctx.createConicGradient(Math.atan2(ty - fy, tx - fx), fx, fy);
-  // OKLab blends are sampled into sRGB stops; 16 steps are within a level of the true colour.
-  const steps = paint.space === 'oklab' ? 16 : 0;
-  if (steps) for (let i = 0; i <= steps; i++) g.addColorStop(i / steps, colorAt(paint.stops, i / steps, 'oklab'));
-  else for (const s of [...paint.stops].sort((a, b) => a.offset - b.offset)) g.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
+  // An oval radial is made in unit space; drawObject draws its path through ovalMatrix.
+  const g = isOval(paint)
+    ? ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+    : paint.kind === 'linear'
+      ? ctx.createLinearGradient(fx, fy, tx, ty)
+      : paint.kind === 'radial'
+        ? ctx.createRadialGradient(fx, fy, 0, fx, fy, Math.hypot(tx - fx, ty - fy))
+        : ctx.createConicGradient(Math.atan2(ty - fy, tx - fx), fx, fy);
+  for (const s of renderStops(paint)) g.addColorStop(s.offset, s.color);
   return g;
 }
 
@@ -110,7 +115,16 @@ export function drawObject(ctx: Ctx, items: readonly CompiledItem[], placement: 
       ctx.stroke(path);
     } else {
       ctx.fillStyle = style;
-      ctx.fill(path, item.fillRule);
+      if (item.paint.kind !== 'solid' && isOval(item.paint)) {
+        // The gradient lives in a stretched space: draw there, with the path brought into it.
+        const m = ovalMatrix(item.paint);
+        ctx.save();
+        ctx.transform(...m);
+        const p = new Path2D();
+        p.addPath(path, new DOMMatrix(m).inverse());
+        ctx.fill(p, item.fillRule);
+        ctx.restore();
+      } else ctx.fill(path, item.fillRule);
     }
   }
   ctx.restore();

@@ -23,7 +23,7 @@ const vec2 = fc.tuple(num, num);
 const shortText = fc.string({ maxLength: 12 });
 const ident = fc.stringMatching(/^[a-z][a-zA-Z0-9]{0,8}$/);
 const id = fc.stringMatching(/^[a-z][a-z0-9-]{0,10}$/);
-const blend = fc.constantFrom('normal', 'add', 'screen', 'multiply', 'overlay', 'difference', 'lighten', 'darken' as const);
+const blend = fc.constantFrom('normal', 'add', 'screen', 'multiply', 'overlay', 'difference', 'lighten', 'darken', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'exclusion' as const);
 const ease = fc.constantFrom('linear', 'smooth', 'hold' as const);
 
 const palette = fc.record({
@@ -118,6 +118,7 @@ const paint: fc.Arbitrary<Paint> = fc.oneof(
     to: vec2,
     spread: fc.constantFrom('pad', 'repeat', 'reflect' as const),
     space: fc.constantFrom('srgb', 'oklab' as const),
+    aspect: num,
   }),
 );
 

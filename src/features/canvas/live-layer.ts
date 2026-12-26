@@ -1,10 +1,14 @@
 // The live layer (1.15): objects a gesture holds, drawn by Pixi from their packed geometry so a drag
 // never waits for the worker. The worker leaves them out of the settled runs (no double draw). The
 // curve smoothness follows the zoom. Each pointer frame sets the objects' matrices; a drawing is rebuilt
-// only when the worker sends a new one (or the zoom changes its smoothness), within 4 ms.
-import type { Container as PixiContainer, Graphics as PixiGraphics, GraphicsContextSystem as PixiGCS, Matrix as PixiMatrix } from 'pixi.js';
+// only when the worker sends a new one (or the zoom changes its smoothness), within 4 ms. Paints and
+// blends match the settled drawing (2.15): linear and radial gradients from paint.ts, and each run of
+// items that blend alike on its own Graphics, an item that blends normally taking the object's blend.
+import type { BLEND_MODES as PixiBlend, Container as PixiContainer, FillGradient as PixiFillGradient, Graphics as PixiGraphics, GraphicsContextSystem as PixiGCS, Matrix as PixiMatrix } from 'pixi.js';
+import type { BlendMode } from '@/features/document/types';
 import { unpack, type UnpackedPath } from '@/features/geometry/pack';
-import type { CompiledItem } from '@/features/style/compile';
+import type { CompiledItem, ResolvedPaint } from '@/features/style/compile';
+import { gradientFrame, renderStops } from '@/features/style/paint';
 
 export interface LiveDraw {
   id: string;
@@ -12,6 +16,8 @@ export interface LiveDraw {
   /** The object's placement: [a, b, c, d, tx, ty]. */
   matrix: readonly [number, number, number, number, number, number];
   opacity: number;
+  /** The object's blend (normal when left out). */
+  blend?: BlendMode;
 }
 
 interface PixiParts {
@@ -19,12 +25,28 @@ interface PixiParts {
   Graphics: typeof PixiGraphics;
   Matrix: typeof PixiMatrix;
   GraphicsContextSystem: typeof PixiGCS;
+  FillGradient?: typeof PixiFillGradient;
 }
 
-/** A paint as one colour: gradients show their first stop while live (the settled picture is exact). */
-function colorOf(item: CompiledItem): string {
-  return item.paint.kind === 'solid' ? item.paint.color : (item.paint.stops[0]?.color ?? '#ffffff');
+/** Makes a Pixi gradient, when the live layer has the class (tests draw without one). */
+export type MakeGradient = (paint: Exclude<ResolvedPaint, { kind: 'solid' }>) => PixiFillGradient | null;
+
+/** What Pixi fills or strokes with: a colour, or a gradient in the shape's own units. A conic shows its first stop (the settled picture is exact). */
+function fillOf(item: CompiledItem, gradient?: MakeGradient): string | PixiFillGradient {
+  const p = item.paint;
+  if (p.kind === 'solid') return p.color;
+  return (p.kind !== 'conic' && gradient?.(p)) || (p.stops[0]?.color ?? '#ffffff');
 }
+
+/** Pixi's gradient for a linear or radial paint, in the Graphics' own units (`textureSpace: 'global'`). */
+export const pixiGradient = (FillGradient: typeof PixiFillGradient): MakeGradient => p => {
+  const colorStops = renderStops(p).map(s => ({ offset: s.offset, color: s.color }));
+  if (colorStops.length < 1) return null;
+  if (p.kind === 'linear') return new FillGradient({ type: 'linear', start: { x: p.from[0], y: p.from[1] }, end: { x: p.to[0], y: p.to[1] }, colorStops, textureSpace: 'global' });
+  const f = gradientFrame(p);
+  const c = { x: f.cx, y: f.cy };
+  return new FillGradient({ type: 'radial', center: c, innerRadius: 0, outerCenter: c, outerRadius: f.r, colorStops, textureSpace: 'global', scale: f.aspect, rotation: f.angle });
+};
 
 /**
  * Pixi's bezier smoothness (0 to 1, default 0.5) for a zoom: 0.5 at 100%, smoother as the view
@@ -79,7 +101,9 @@ function winding(xy: number[], px: number, py: number): number {
  * own solid shape, so each is sorted by the fill rule from what surrounds it: a filled outline is
  * filled, and the holes inside it are cut out of it.
  */
-function fillPaths(g: PixiGraphics, paths: UnpackedPath[], rule: CompiledItem['fillRule'], style: { color: string; alpha: number }) {
+type FillStyle = { color: string; alpha: number } | { fill: PixiFillGradient; alpha: number };
+
+function fillPaths(g: PixiGraphics, paths: UnpackedPath[], rule: CompiledItem['fillRule'], style: FillStyle) {
   if (paths.length < 2) {
     for (const u of paths) trace(g, u);
     g.fill(style);
@@ -127,14 +151,28 @@ function fillPaths(g: PixiGraphics, paths: UnpackedPath[], rule: CompiledItem['f
   });
 }
 
-export function drawLive(g: PixiGraphics, items: readonly CompiledItem[]): void {
+export function drawLive(g: PixiGraphics, items: readonly CompiledItem[], gradient?: MakeGradient): void {
   for (const item of items) {
     const paths = unpack(item.paths);
+    const paint = fillOf(item, gradient);
+    const style: FillStyle = typeof paint === 'string' ? { color: paint, alpha: item.opacity } : { fill: paint, alpha: item.opacity };
     if (item.stroke) {
       for (const u of paths) trace(g, u);
-      g.stroke({ color: colorOf(item), alpha: item.opacity, width: item.stroke.width, cap: item.stroke.cap, join: item.stroke.join, miterLimit: item.stroke.miterLimit });
-    } else fillPaths(g, paths, item.fillRule, { color: colorOf(item), alpha: item.opacity });
+      g.stroke({ ...(typeof paint === 'string' ? { color: paint } : { fill: paint }), alpha: item.opacity, width: item.stroke.width, cap: item.stroke.cap, join: item.stroke.join, miterLimit: item.stroke.miterLimit });
+    } else fillPaths(g, paths, item.fillRule, style);
   }
+}
+
+/** The items in runs that blend alike, bottom to top: an item that blends normally takes the object's blend. */
+export function blendRuns(items: readonly CompiledItem[], objectBlend: BlendMode = 'normal'): { blend: BlendMode; items: CompiledItem[] }[] {
+  const runs: { blend: BlendMode; items: CompiledItem[] }[] = [];
+  for (const item of items) {
+    const blend = item.blend === 'normal' ? objectBlend : item.blend;
+    const last = runs.at(-1);
+    if (last && last.blend === blend) last.items.push(item);
+    else runs.push({ blend, items: [item] });
+  }
+  return runs;
 }
 
 export interface LiveLayer {
@@ -146,32 +184,49 @@ export interface LiveLayer {
 
 export function createLiveLayer(pixi: PixiParts): LiveLayer {
   const container = new pixi.Container({ label: 'live layer' });
-  /** Each live object's Graphics, kept while its drawing is the same: a move only sets its matrix. */
-  let drawn = new Map<string, { g: PixiGraphics; items: readonly CompiledItem[]; smooth: number }>();
+  const gradient = pixi.FillGradient ? pixiGradient(pixi.FillGradient) : undefined;
+  type Drawn = { g: PixiContainer; items: readonly CompiledItem[]; blend: BlendMode; smooth: number };
+  /** Each live object's drawing, kept while it is the same: a move only sets its matrix. */
+  let drawn = new Map<string, Drawn>();
   return {
     container,
     sync(objects, zoom) {
       const t0 = performance.now();
       const smooth = smoothnessAt(zoom);
-      const next = new Map<string, { g: PixiGraphics; items: readonly CompiledItem[]; smooth: number }>();
+      const next = new Map<string, Drawn>();
       container.removeChildren();
       for (const o of objects) {
+        const blend = o.blend ?? 'normal';
         let d = drawn.get(o.id);
         drawn.delete(o.id);
-        if (!d || d.items !== o.items || d.smooth !== smooth) {
-          d?.g.destroy();
+        if (!d || d.items !== o.items || d.smooth !== smooth || d.blend !== blend) {
+          d?.g.destroy({ children: true });
           // A renderer-wide setting in Pixi 8; only the live layer draws curves through Graphics.
           pixi.GraphicsContextSystem.defaultOptions.bezierSmoothness = smooth;
-          const g = new pixi.Graphics({ label: `live ${o.id}`, roundPixels: false });
-          drawLive(g, o.items);
-          d = { g, items: o.items, smooth };
+          const runs = blendRuns(o.items, blend);
+          let g: PixiContainer;
+          if (runs.length <= 1) {
+            const one = new pixi.Graphics({ label: `live ${o.id}`, roundPixels: false });
+            drawLive(one, o.items, gradient);
+            if (runs[0] && runs[0].blend !== 'normal') one.blendMode = runs[0].blend as PixiBlend;
+            g = one;
+          } else {
+            g = new pixi.Container({ label: `live ${o.id}` });
+            for (const r of runs) {
+              const part = new pixi.Graphics({ roundPixels: false });
+              drawLive(part, r.items, gradient);
+              part.blendMode = r.blend as PixiBlend;
+              g.addChild(part);
+            }
+          }
+          d = { g, items: o.items, blend, smooth };
         }
         d.g.setFromMatrix(new pixi.Matrix(...o.matrix));
         d.g.alpha = o.opacity;
         container.addChild(d.g);
         next.set(o.id, d);
       }
-      for (const d of drawn.values()) d.g.destroy();
+      for (const d of drawn.values()) d.g.destroy({ children: true });
       drawn = next;
       return performance.now() - t0;
     },

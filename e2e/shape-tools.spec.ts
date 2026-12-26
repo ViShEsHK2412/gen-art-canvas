@@ -142,3 +142,19 @@ test('each dot sets its Param in one undo step', async ({ page }) => {
   s = await newest(page);
   expect(s.p('sides')).not.toBe(5);
 });
+
+test('the Style section edits the selected shape in the Inspector, one undo step each (2.15)', async ({ page }) => {
+  await tool(page, 'rect');
+  await page.mouse.click(...(await at(page, 213, 157)));
+  const style = page.getByRole('list', { name: 'Fills and strokes' });
+  await expect(style.getByRole('listitem')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Add a fill or stroke' }).click();
+  await page.getByRole('menuitem', { name: 'Add stroke' }).click();
+  await expect(style.getByRole('listitem')).toHaveCount(3);
+  expect((await newest(page)).o.style!.items.map(i => i.type)).toEqual(['fill', 'stroke', 'stroke']);
+  await style.getByRole('button', { name: 'Hide stroke' }).first().click();
+  expect((await newest(page)).o.style!.items.map(i => i.on)).toEqual([true, true, false]);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  expect((await newest(page)).o.style!.items.map(i => i.type)).toEqual(['fill', 'stroke']);
+});

@@ -53,7 +53,7 @@ import { createThumbnailCache, encodeThumbnail, THUMB_SIZE, type RenderThumbnail
 import { renderFirstFrame } from '@/features/sketch-host/render-first-frame';
 import { ToolStrip, useToolCommands } from '@/features/tools/tool-strip';
 import { useSelectTool } from '@/features/tools/select/use-select-tool';
-import { selectedLiveShape, ShapeInspector } from '@/features/tools/shapes/shape-inspector';
+import { selectedShape, ShapeInspector } from '@/features/tools/shapes/shape-inspector';
 import { tools } from '@/features/input/tool-state';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
@@ -845,8 +845,8 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
     return seed;
   });
   const onArtboard = useStableCallback((size: DocView['artboard']) => dispatch({ type: 'artboard', size }));
-  // A live shape has no v1 layer: its Shape rows (2.14) stand where the artboard settings would.
-  const shape = useSyncExternalStore(store.doc.subscribe, () => selectedLiveShape(store.doc)?.id ?? null);
+  // A shape has no v1 layer: its Shape rows (2.14) and Style (2.15) stand where the artboard settings would.
+  const shape = useSyncExternalStore(store.doc.subscribe, () => selectedShape(store.doc)?.id ?? null);
   return (
     <Inspector
       layer={s.layer}

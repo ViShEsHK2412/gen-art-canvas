@@ -1,7 +1,7 @@
 // What the main thread and the evaluator worker say to each other (1.14). One batched call per frame
 // through comlink; bitmaps and typed arrays travel with Comlink.transfer, never copied.
 import type { Patch } from 'immer';
-import type { DocumentV2, Id } from '@/features/document/types';
+import type { BlendMode, DocumentV2, Id } from '@/features/document/types';
 import type { PatchEvent } from '@/features/document/store';
 import type { PackedGeometry } from '@/features/geometry/pack';
 import type { CompiledItem } from '@/features/style/compile';
@@ -67,6 +67,8 @@ export interface LiveObject {
   placement: Placement;
   /** The placement as a matrix [a, b, c, d, tx, ty], for the live layer. */
   matrix: [number, number, number, number, number, number];
+  /** The object's blend: an item that blends normally takes it, as in the settled drawing. */
+  blend: BlendMode;
 }
 
 export interface EvalResult {

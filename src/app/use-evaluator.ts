@@ -118,7 +118,7 @@ function take(result: EvalResult, doc: DocumentV2): boolean {
   evaluated.culled = result.culled;
   evaluated.drawn = result.order.length - result.culled;
   indexBounds(result, doc);
-  const live: LiveDraw[] = result.live.map(l => ({ id: l.id, items: l.style, matrix: l.matrix, opacity: l.placement.opacity }));
+  const live: LiveDraw[] = result.live.map(l => ({ id: l.id, items: l.style, matrix: l.matrix, opacity: l.placement.opacity, blend: l.blend }));
   settled = { frame: result.frame, runs, views, live, result };
   // The answer is for the document as it was asked about; a drag has moved on since. Its live objects
   // are placed where the document has them now, never a frame back.

@@ -11,6 +11,11 @@ export const OPERATION: Record<BlendMode, GlobalCompositeOperation> = {
   difference: 'difference',
   lighten: 'lighten',
   darken: 'darken',
+  'color-dodge': 'color-dodge',
+  'color-burn': 'color-burn',
+  'hard-light': 'hard-light',
+  'soft-light': 'soft-light',
+  exclusion: 'exclusion',
 };
 
 export interface ComposeItem {

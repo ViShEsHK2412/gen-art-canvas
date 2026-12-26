@@ -20,7 +20,7 @@ const list = <T extends z.ZodMiniType>(item: T, max = MAX_OBJECTS) => z.array(it
 /** Items found by id inside one object (Param paths enter lists by id), so no two may share one. */
 const uniqueIds = <T extends z.ZodMiniType<{ id: string }[]>>(schema: T) =>
   schema.check(z.refine(items => new Set(items.map(i => i.id)).size === items.length, { message: 'Two entries share an id.' }));
-const blend = z.enum(['normal', 'add', 'screen', 'multiply', 'overlay', 'difference', 'lighten', 'darken']);
+const blend = z.enum(['normal', 'add', 'screen', 'multiply', 'overlay', 'difference', 'lighten', 'darken', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'exclusion']);
 
 const palette = z.object({
   id: name,
@@ -174,6 +174,8 @@ const paint = z.discriminatedUnion('kind', [
     to: vec2,
     spread: z.enum(['pad', 'repeat', 'reflect']),
     space: z.enum(['srgb', 'oklab']),
+    // A radial's height over its width (2.15); files from before have none.
+    aspect: z._default(num, 1),
   }),
 ]);
 const itemBase = {

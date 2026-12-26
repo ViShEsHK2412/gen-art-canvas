@@ -58,7 +58,7 @@ describe('compileStyle', () => {
   });
 
   it('turns a gradient along the stroke into 64 slices, each its colour', () => {
-    const along = stroke(6, { paintAlong: true, paint: { kind: 'linear', stops: [{ offset: 0, color: '#000000' }, { offset: 1, color: '#ffffff' }], from: [0, 0], to: [1, 0], spread: 'pad', space: 'srgb' } });
+    const along = stroke(6, { paintAlong: true, paint: { kind: 'linear', stops: [{ offset: 0, color: '#000000' }, { offset: 1, color: '#ffffff' }], from: [0, 0], to: [1, 0], spread: 'pad', space: 'srgb', aspect: 1 } });
     const out = compileStyle(ring, stack([along]), ctx);
     expect(out).toHaveLength(ALONG_SLICES);
     expect(out.every(i => i.kind === 'fill' && i.paint.kind === 'solid')).toBe(true);
@@ -68,6 +68,15 @@ describe('compileStyle', () => {
     const total = out.reduce((a, i) => a + areaOf(i.paths, i.fillRule), 0);
     const want = 2 * Math.PI * 100 * 6;
     expect(Math.abs(total - want) / want).toBeLessThan(0.01);
+  });
+
+  it('keeps a round radial stroke a stroke, and turns an oval radial stroke into an outline (2.15)', () => {
+    const radial = (aspect: number) => ({ kind: 'radial' as const, stops: [{ offset: 0, color: '#ffffff' }, { offset: 1, color: '#000000' }], from: [500, 500] as [number, number], to: [600, 500] as [number, number], spread: 'pad' as const, space: 'srgb' as const, aspect });
+    expect(compileStyle(ring, stack([stroke(4, { paint: radial(1) })]), ctx)[0]!.stroke).toBeDefined();
+    const oval = compileStyle(ring, stack([stroke(4, { paint: radial(2) })]), ctx)[0]!;
+    expect(oval.stroke).toBeUndefined();
+    expect(oval.kind).toBe('fill');
+    expect(oval.paint).toMatchObject({ kind: 'radial', aspect: 2 });
   });
 
   it('aligns a stroke inside or outside the shape', () => {

@@ -249,6 +249,8 @@ export type Paint =
       to: [number, number];
       spread: 'pad' | 'repeat' | 'reflect';
       space: 'srgb' | 'oklab';
+      /** A radial's height over its width, across the from → to line (1 is a circle). */
+      aspect: number;
     };
 
 /** Stroke width along the path (filled in by 6.15). */

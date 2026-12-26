@@ -7,7 +7,7 @@ import { FPS, type HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
 import { guestUrl } from './host-pool';
 
-const CSS_BLEND = { normal: '', add: 'plus-lighter', screen: 'screen', multiply: 'multiply', overlay: 'overlay', difference: 'difference', lighten: 'lighten', darken: 'darken' } as const;
+const CSS_BLEND = { normal: '', add: 'plus-lighter', screen: 'screen', multiply: 'multiply', overlay: 'overlay', difference: 'difference', lighten: 'lighten', darken: 'darken', 'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light', 'soft-light': 'soft-light', exclusion: 'exclusion' } as const;
 /** Shapes in recorded SVG: each subpath (an M in path data) and each text run. */
 const countShapes = (svg: string) => {
   let n = (svg.match(/<text /g) ?? []).length;

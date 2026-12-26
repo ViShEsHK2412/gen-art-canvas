@@ -27,6 +27,11 @@ const CSS_BLEND: Record<BlendMode, string> = {
   difference: 'difference',
   lighten: 'lighten',
   darken: 'darken',
+  'color-dodge': 'color-dodge',
+  'color-burn': 'color-burn',
+  'hard-light': 'hard-light',
+  'soft-light': 'soft-light',
+  exclusion: 'exclusion',
 };
 
 /** Text that can sit inside a <script> element: no early </script> and no HTML comment openers. */

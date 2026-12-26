@@ -7,7 +7,10 @@ import { MoreRows, Section } from '@/design-system/components/section';
 import { PRIMITIVE_META, specOf } from '@/features/document/meta-registry';
 import type { ParamMeta } from '@/features/document/meta';
 import { contextAt, resolveObjectParams } from '@/features/document/resolve';
-import type { DocumentStore, StoreState } from '@/features/document/store';
+import type { DocumentStore, Recipe, StoreState } from '@/features/document/store';
+import { shapePaths } from '@/features/geometry/primitives';
+import { StyleSection } from '@/features/style/style-section';
+import { pathsBox } from '../hit-test';
 import type { Param, ParamValue, ShapeObject } from '@/features/document/types';
 import { useDoc } from '@/features/document/use-doc';
 import type { ParamSpec, ParamValue as ParamControlValue } from '@/lib/params';
@@ -17,15 +20,16 @@ type Live = ShapeObject & { source: Exclude<ShapeObject['source'], { kind: 'path
 
 const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', star: 'Star' } as const;
 
-/** The one selected live shape, or null. */
-export function selectedLiveShape(store: DocumentStore): Live | null {
-  return liveShapeIn(store.getState());
+/** The one selected shape (live or drawn), or null. */
+export function selectedShape(store: DocumentStore): ShapeObject | null {
+  return shapeIn(store.getState());
 }
-const liveShapeIn = (s: StoreState): Live | null => {
+const shapeIn = (s: StoreState): ShapeObject | null => {
   const sel = s.session.selection;
   const o = sel.length === 1 ? s.doc.objects[sel[0]!] : undefined;
-  return o?.kind === 'shape' && o.source.kind !== 'path' ? (o as Live) : null;
+  return o?.kind === 'shape' ? o : null;
 };
+const isLive = (o: ShapeObject): o is Live => o.source.kind !== 'path';
 
 /** A Param the inspector may set: fixed or keyed, with no extras (a driven one shows, disabled). */
 const editable = (p: Param) => (p.main.kind === 'fixed' || p.main.kind === 'keys') && p.extras.length === 0;
@@ -36,10 +40,31 @@ function specFor(meta: ParamMeta): ParamSpec {
   return spec.kind === 'number' && meta.unit === 'length' ? { ...spec, max: undefined } : spec;
 }
 
+/** A selected shape's panel: its Shape rows (a live shape) and its Style section. */
 export function ShapeInspector({ store, frame }: { store: DocumentStore; frame: number }) {
-  const shape = useDoc(store, liveShapeIn);
-  const base = useId();
+  const shape = useDoc(store, shapeIn);
   if (!shape) return null;
+  const apply = (recipe: Recipe, merge?: string) => store.apply(recipe, { label: 'Edit style', ...(merge ? { mergeKey: merge } : {}) });
+  return (
+    <>
+      {isLive(shape) && <LiveRows store={store} shape={shape} frame={frame} />}
+      <StyleSection shape={shape} box={boxOf(shape, frame)} apply={apply} />
+    </>
+  );
+}
+
+/** The shape's box in its own units: a live shape's [0, w] × [0, h], a drawn one's outline box. */
+function boxOf(shape: ShapeObject, frame: number): { x: number; y: number; w: number; h: number } {
+  if (isLive(shape)) {
+    const v = resolveObjectParams(shape.source.params, PRIMITIVE_META[shape.source.kind], contextAt(frame, shape.id, shape.seed));
+    return { x: 0, y: 0, w: Number(v.w) || 0, h: Number(v.h) || 0 };
+  }
+  const b = pathsBox(shapePaths(shape, frame));
+  return Number.isFinite(b.w) ? b : { x: 0, y: 0, w: 100, h: 100 };
+}
+
+function LiveRows({ store, shape, frame }: { store: DocumentStore; shape: Live; frame: number }) {
+  const base = useId();
   const metas = PRIMITIVE_META[shape.source.kind];
   const params = shape.source.params;
   const values = resolveObjectParams(params, metas, contextAt(frame, shape.id, shape.seed));

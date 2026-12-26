@@ -56,7 +56,7 @@ export function sketchPath(layer: Pick<Layer, 'id' | 'name'>): string {
 
 export class ProjectError extends Error {}
 
-const BLENDS = new Set<BlendMode>(['normal', 'add', 'screen', 'multiply', 'overlay', 'difference', 'lighten', 'darken']);
+const BLENDS = new Set<BlendMode>(['normal', 'add', 'screen', 'multiply', 'overlay', 'difference', 'lighten', 'darken', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'exclusion']);
 const EASES = new Set<Ease>(['linear', 'smooth', 'hold']);
 const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
