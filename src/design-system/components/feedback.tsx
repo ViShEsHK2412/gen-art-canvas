@@ -5,12 +5,12 @@ import { Icon } from './icon';
 
 export type StatusState = 'idle' | 'running' | 'ok' | 'warning' | 'error';
 
-/** A status mark plus its label. The mark's shape carries the meaning, never colour. */
-export function Status({ state, children, className }: { state: StatusState; children: ReactNode; className?: string }) {
+/** A status mark plus its label. The mark's shape carries the meaning, never colour. `hideLabel` keeps the label for screen readers only (a mark in a dense row). */
+export function Status({ state, hideLabel = false, children, className }: { state: StatusState; hideLabel?: boolean; children: ReactNode; className?: string }) {
   return (
     <span className={cn('status', className)} data-state={state}>
       <span className="status__mark" aria-hidden="true" />
-      <span className="truncate">{children}</span>
+      <span className={hideLabel ? 'visually-hidden' : 'truncate'}>{children}</span>
     </span>
   );
 }

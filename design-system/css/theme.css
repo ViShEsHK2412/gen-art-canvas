@@ -49,7 +49,7 @@
   --color-overlay-hover: oklch(1 0 0 / 0.08);
   --color-overlay-image-outline: oklch(1 0 0 / 0.1);
 
-  --font-sans: "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", "Inter Fallback", system-ui, sans-serif;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;

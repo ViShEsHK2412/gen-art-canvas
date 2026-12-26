@@ -19,7 +19,7 @@ if (rel.startsWith('..')) process.exit(0);
 const run = (cmd, args) => spawnSync(cmd, args, { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });
 const runs = [];
 if (/^src\/.*\.(ts|tsx)$/.test(rel) && !rel.startsWith('src/states/')) runs.push(run('npx', ['oxlint', '--deny-warnings', rel]));
-if (/^design-system\/css\/(base|components)\.css$/.test(rel)) runs.push(run('node', ['design-system/scripts/check.mjs']));
+if (/^design-system\/css\/(base|components)\.css$/.test(rel) || (/^src\/.*\.tsx$/.test(rel) && !rel.startsWith('src/states/'))) runs.push(run('node', ['design-system/scripts/check.mjs']));
 if (rel === 'design-system/tokens/tokens.json') runs.push(run('node', ['design-system/scripts/build-tokens.mjs', '--check']));
 if (rel.startsWith('src/design-system/components/') || rel === 'src/design-system/INDEX.md') runs.push(run('npx', ['oxlint', 'src/design-system']));
 

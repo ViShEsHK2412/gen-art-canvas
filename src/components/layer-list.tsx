@@ -2,7 +2,7 @@ import { InlineField } from '@/design-system/components/inline-field';
 import { memo, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { IconButton } from '@/design-system/components/button';
 import { Icon } from '@/design-system/components/icon';
-import { EmptyState } from '@/design-system/components/feedback';
+import { EmptyState, Status } from '@/design-system/components/feedback';
 import { List, ListRow, type DropEdge } from '@/design-system/components/list';
 import { Panel, PanelActions, PanelBody, PanelHeader, PanelTitle } from '@/design-system/components/panel';
 import type { GroupView as LayerGroup, LayerView as Layer } from '@/lib/doc-view';
@@ -156,10 +156,9 @@ function LayerListView({ layers, groups = [], selectedId, statuses, costs, onSel
         }
         meta={
           broken ? (
-            <span className="status" data-state="error">
-              <span className="status__mark" aria-hidden="true" />
-              <span className="visually-hidden">Has a problem</span>
-            </span>
+            <Status state="error" hideLabel>
+              Has a problem
+            </Status>
           ) : (
             (() => {
               const label = layer.mask !== 'off' ? (layer.mask === 'inverted' ? 'mask, inverted' : 'mask') : runtimeLabel(layer);

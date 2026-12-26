@@ -3,6 +3,7 @@ import { sourceDocument } from '@/features/document/views';
 import { Button } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
 import { Message, Progress } from '@/design-system/components/feedback';
+import { Field } from '@/design-system/components/fields';
 import { NumberField } from '@/design-system/components/number-field';
 import { Select } from '@/design-system/components/select';
 import { formatTimecode } from '@/components/timecode';
@@ -56,18 +57,6 @@ function formatSeconds(s: number): string {
   const m = Math.floor(s / 60);
   const r = Math.round(s % 60);
   return r ? `${m} min ${r} s` : `${m} min`;
-}
-
-/** A visible label above a field that already carries the same accessible name. */
-function Labeled({ text, children }: { text: string; children: React.ReactNode }) {
-  return (
-    <div className="field">
-      <span className="field__label" aria-hidden="true">
-        {text}
-      </span>
-      {children}
-    </div>
-  );
 }
 
 const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
@@ -312,12 +301,12 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
             </p>
           ) : animated ? (
             <div className="grid grid-cols-3 gap-4">
-              <Labeled text="Start">
+              <Field label="Start">
                 <NumberField label="Start" letter="S" value={startS} step={0.1} min={0} max={Math.max(0, seconds - 1 / FPS)} unit="s" onChange={v => setStart(Math.min(v, endS - 1 / FPS))} />
-              </Labeled>
-              <Labeled text="End">
+              </Field>
+              <Field label="End">
                 <NumberField label="End" letter="E" value={endS} step={0.1} min={0.1} max={seconds} unit="s" onChange={v => setEnd(Math.max(v, startS + 1 / FPS))} />
-              </Labeled>
+              </Field>
               <Select label="Frame rate" options={rates.map(r => ({ value: String(r), label: `${r} fps` }))} value={String(rate)} onChange={v => setFps(Number(v))} />
             </div>
           ) : (

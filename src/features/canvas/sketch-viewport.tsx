@@ -296,7 +296,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   // Present: `presenting` renders; the ref is what the scene reads, set at once on enter and exit.
   const [presenting, setPresenting] = useState<PresentMode | 'demo' | false>(presentDemo ? 'demo' : false);
   const presentingRef = useRef<PresentMode | 'demo' | false>(presenting);
-  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
+  const [rootEl, setRootEl] = useState<HTMLElement | null>(null);
   const savedCamera = useRef<CameraState | null>(null);
   const restoring = useRef<{ camera: CameraState; until: number } | null>(null);
   // Snapshots: the session's ring, the one being compared, and how (hold F5, or a split at a fraction).
@@ -1411,7 +1411,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
 
   return (
     <PortalContainerContext.Provider value={presenting ? rootEl : null}>
-    <div ref={setRootEl} className={cn('canvas-frame grid min-h-0 min-w-0', className)} data-ground={view.ground} data-present={presenting || undefined}>
+    {/* The canvas is the page's main region, so screen-reader users can jump straight to it. */}
+    <main ref={setRootEl} aria-label="Canvas" className={cn('canvas-frame grid min-h-0 min-w-0', className)} data-ground={view.ground} data-present={presenting || undefined}>
       <div ref={hostRef} className="canvas-host relative min-h-0 min-w-0 overflow-hidden">
         {/* Outside the top-left edge; clicking it shows the artboard's settings in the inspector. */}
         <div ref={labelRef} hidden={layers.length === 0 || !!presenting} className="artboard-label absolute start-(--x) top-(--y) flex w-(--w) -translate-y-full pb-1">
@@ -1525,7 +1526,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           </div>
         )}
       </div>
-    </div>
+    </main>
     </PortalContainerContext.Provider>
   );
 }

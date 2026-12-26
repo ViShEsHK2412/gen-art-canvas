@@ -61,6 +61,7 @@ export function CommandList({ registry = appCommands, initialQuery = '', onChose
               const enabled = !c.when || c.when();
               const keys = shortcut(c);
               return (
+                // ds-allow: no-reach-in (cmdk renders the rows; they take the menu row's look on purpose, see components.css "Command search")
                 <Command.Item key={c.id} value={c.id} keywords={[c.label, c.group, ...(c.keywords ?? [])]} disabled={!enabled} onSelect={() => choose(c)} className="menu__item command-search__item">
                   {c.checked?.() ? <Icon name="check" size="sm" /> : <span />}
                   <span className="command-search__label">{c.label}</span>

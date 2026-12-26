@@ -141,6 +141,44 @@ function checkHtml(html, file) {
   return out;
 }
 
+// ---- no-reach-in: screens never borrow a primitive's inner classes ---------------
+// The owned list is read from the primitives themselves, so it never drifts: every `block__element`
+// class a file in src/design-system/components renders belongs to that primitive.
+const srcRoot = join(root, '..', 'src');
+const primitivesDir = join(srcRoot, 'design-system', 'components');
+const classTokens = line => [...line.matchAll(/["'`]([^"'`]*)["'`]/g)].flatMap(m => m[1].split(/\s+/));
+const ELEMENT = /^[a-z][a-z-]*__[a-z][a-z-]*$/;
+function ownedElements() {
+  const owned = new Map();
+  for (const f of readdirSync(primitivesDir).filter(f => f.endsWith('.tsx') && !f.includes('.test.'))) {
+    for (const line of readFileSync(join(primitivesDir, f), 'utf8').split('\n')) {
+      if (/className|cn\(/.test(line)) for (const t of classTokens(line)) if (ELEMENT.test(t) && !owned.has(t)) owned.set(t, f.replace(/\.tsx$/, ''));
+    }
+  }
+  return owned;
+}
+function checkJsx(text, file, owned) {
+  const out = [];
+  const lines = text.split('\n');
+  lines.forEach((line, i) => {
+    if (!/className|cn\(/.test(line)) return;
+    if (/ds-allow:\s*no-reach-in\b/.test(line) || /ds-allow:\s*no-reach-in\b/.test(lines[i - 1] ?? '')) return;
+    for (const t of classTokens(line)) {
+      if (!owned.has(t)) continue;
+      const from = owned.get(t);
+      out.push(`${file}:${i + 1}  no-reach-in  ${t}\n    fix: ${t} is an inner part of the ${from} primitive. Use the component from @/design-system/components/${from} (add a prop or a part there if it lacks one); if the look is borrowed on purpose, say why with a "ds-allow: no-reach-in (reason)" comment on the line above.`);
+    }
+  });
+  return out;
+}
+function* walkTsx(dir) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) { if (!['design-system', 'states'].includes(e.name)) yield* walkTsx(p); }
+    else if (e.name.endsWith('.tsx') && !e.name.includes('.test.')) yield p;
+  }
+}
+
 function checkFile(path) {
   const text = readFileSync(path, 'utf8');
   const name = path.replace(root, 'design-system').replaceAll('\\', '/');
@@ -163,6 +201,8 @@ const HTML_PLANTS = {
   'icon-button-label': '<button class="button" data-icon-only><svg class="icon" data-i="plus"></svg></button>',
   'no-inline-icon': '<svg viewBox="0 0 16 16"><path d="M0 0h16"/></svg>',
 };
+const JSX_PLANT = '<span className="field__label">Start</span>';
+const JSX_CLEAN = '// ds-allow: no-reach-in (planted allow)\n<span className="field__label">Start</span>\n<span className="palette-row__name">x</span>';
 const CLEAN = '@media (hover: hover) { .a:hover { background: var(--color-control-hover); } } .b { border-radius: 0; color: var(--color-fg-primary); --_h: 4px; height: var(--_h); }\n.c { background: linear-gradient(red, red); /* ds-allow: no-gradient (planted allow) */\n  color: var(--color-fg-primary); }';
 
 const args = process.argv.slice(2);
@@ -180,6 +220,11 @@ if (args.includes('--self-test')) {
     const hit = checkHtml(html, 'plant.html').some(l => l.includes(`  ${rule}  `));
     console.log(`${hit ? 'fails as expected' : 'DID NOT FAIL     '}  ${rule}`); if (!hit) bad++;
   }
+  const owned = ownedElements();
+  const jsxHit = checkJsx(JSX_PLANT, 'plant.tsx', owned).some(l => l.includes('  no-reach-in  '));
+  console.log(`${jsxHit ? 'fails as expected' : 'DID NOT FAIL     '}  no-reach-in`); if (!jsxHit) bad++;
+  const jsxClean = checkJsx(JSX_CLEAN, 'clean.tsx', owned);
+  console.log(`${jsxClean.length ? 'FLAGGED CLEAN JSX ' : 'passes clean JSX  '}  ${jsxClean.join(' | ')}`); if (jsxClean.length) bad++;
   const clean = checkCss(CLEAN, 'clean.css');
   console.log(`${clean.length ? 'FLAGGED CLEAN CODE' : 'passes clean code '}  ${clean.join(' | ')}`); if (clean.length) bad++;
   console.log(bad ? `\nself-test: ${bad} problem(s)` : '\nself-test: all as expected');
@@ -192,9 +237,17 @@ const files = fi > -1 ? args.slice(fi + 1) : [
   ...readdirSync(join(root, 'showcase')).filter(f => f.endsWith('.html')).map(f => join(root, 'showcase', f)),
 ];
 const problems = files.flatMap(checkFile);
+let jsxFiles = 0;
+if (fi < 0) {
+  const owned = ownedElements();
+  for (const p of walkTsx(srcRoot)) {
+    jsxFiles++;
+    problems.push(...checkJsx(readFileSync(p, 'utf8'), p.replace(srcRoot, 'src').replaceAll('\\', '/'), owned));
+  }
+}
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s) in ${files.length} file(s)`);
   process.exit(1);
 }
-console.log(`check: ${files.map(f => basename(f)).join(', ')} clean (${CSS_RULES.length + 2} rules)`);
+console.log(`check: ${files.map(f => basename(f)).join(', ')} and ${jsxFiles} screen files clean (${CSS_RULES.length + 3} rules)`);

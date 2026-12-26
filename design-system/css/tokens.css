@@ -79,7 +79,7 @@
   --color-overlay-image-outline: var(--alpha-white-10);
 
   /* font */
-  --font-family-sans: "Inter", system-ui, sans-serif;
+  --font-family-sans: "Inter", "Inter Fallback", system-ui, sans-serif;
   --font-weight-regular: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;

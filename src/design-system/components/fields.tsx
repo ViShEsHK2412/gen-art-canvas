@@ -1,6 +1,21 @@
 import { useId, useState, type InputHTMLAttributes } from 'react';
 import { cn } from '../cn';
 
+/**
+ * A visible label above a control that already carries the same accessible name (a NumberField with
+ * its letter handle). The text is hidden from screen readers so the name is not read twice.
+ */
+export function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+  return (
+    <div className={cn('field', className)}>
+      <span className="field__label" aria-hidden="true">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 export interface SwitchProps {
   /** Describes the ON state: "Show trails". Visible unless hideLabel, then the accessible name. */
   label: string;
