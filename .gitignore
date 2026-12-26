@@ -19,3 +19,6 @@ perf/results/
 dist-perf/
 public/licences.html
 public/fonts/
+
+# private research and plans (kept locally, not published)
+research/
