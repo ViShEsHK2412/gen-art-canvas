@@ -51,6 +51,10 @@ function formatValue(v: ParamValue): string {
 
 /** Seconds with at most one decimal: 0 s, 2.5 s, 10 s. */
 const seconds = (frame: number, fps: number) => `${Math.round((frame / fps) * 10) / 10} s`;
+/** Ruler labels: "0.3 s", never the float noise of 0.1 + 0.2. */
+const tickFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+/** Shift with an arrow key moves ten frames: on the ruler and on a key alike (DESIGN.md §6.23). */
+const BIG = 10;
 
 /** Ruler step in seconds so labels sit at least ~72px apart. */
 function tickStep(durationSec: number, width: number): number {
@@ -119,7 +123,7 @@ export function Timeline(props: TimelineProps) {
     onSeek(frameAt(e.clientX));
   };
   const onRulerKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.shiftKey ? fps : 1;
+    const step = e.shiftKey ? BIG : 1;
     const next = { ArrowRight: frame + step, ArrowLeft: frame - step, Home: 0, End: duration - 1, PageUp: frame + fps * 5, PageDown: frame - fps * 5 }[e.key];
     if (next === undefined) return;
     e.preventDefault();
@@ -129,8 +133,9 @@ export function Timeline(props: TimelineProps) {
   const selectedTrack = selected ? tracks.find(t => t.layerId === selected.layerId && t.param === selected.param) : undefined;
   const selectedKey = selectedTrack?.keys.find(k => k.id === selected?.keyId);
   const step = inner ? tickStep(duration / fps, inner) : 1;
+  // Counted in whole steps, so 0.1 s steps give 0.3 and not 0.30000000000000004.
   const ticksList: number[] = [];
-  for (let s = 0; s * fps < duration; s += step) ticksList.push(s);
+  for (let i = 0; i * step * fps < duration; i++) ticksList.push(i * step);
 
   return (
     <div ref={root} className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)]" role="region" aria-label="Timeline">
@@ -140,9 +145,19 @@ export function Timeline(props: TimelineProps) {
         <Switch label="Loop" checked={loop} onChange={onLoop} />
         {selectedKey && selected ? (
           <div className="ms-auto flex min-w-0 items-center gap-2">
-            <span className="truncate text-caption text-fg-secondary">
-              Key at {seconds(selectedKey.frame, fps)}: {formatValue(selectedKey.value)}
-            </span>
+            <span className="shrink-0 text-caption text-fg-tertiary">Key at</span>
+            <NumberField
+              className="w-24 shrink-0"
+              label="Key time in seconds"
+              letter="T"
+              unit="s"
+              step={1 / fps}
+              min={0}
+              max={(duration - 1) / fps}
+              value={Math.round((selectedKey.frame / fps) * 1000) / 1000}
+              onChange={v => onMoveKey(selected.layerId, selected.param, selectedKey.id, Math.max(0, Math.min(duration - 1, Math.round(v * fps))))}
+            />
+            <span className="truncate text-caption text-fg-secondary">{formatValue(selectedKey.value)}</span>
             <Select className="w-28 shrink-0" label="Easing to the next key" hideLabel options={EASES} value={selectedKey.ease} onChange={(v: Ease) => onKeyEase(selected.layerId, selected.param, selectedKey.id, v)} />
             <Button
               variant="ghost"
@@ -157,17 +172,16 @@ export function Timeline(props: TimelineProps) {
             </Button>
           </div>
         ) : (
-          <span className="ms-auto hidden truncate text-caption text-fg-tertiary @2xl:inline">
-            {rows.length ? 'Click a key to change its easing or delete it. Drag it to move it in time.' : 'Click the diamond beside a parameter in the Inspector to add a key at the playhead.'}
-          </span>
+          // With nothing animated, the empty state below already says how to start.
+          rows.length > 0 && <span className="ms-auto hidden truncate text-caption text-fg-tertiary @2xl:inline">Click a key to change its easing or delete it. Drag it, or press the arrow keys, to move it in time.</span>
         )}
       </div>
 
-      <div className="relative min-h-0">
+      <div className="relative isolate min-h-0">
       <div className="absolute inset-0 grid grid-cols-[var(--head)_minmax(0,1fr)] content-start overflow-y-auto overscroll-contain" style={{ '--head': `${head}px` } as React.CSSProperties}>
         {/* Ruler row */}
-        <div className="sticky top-0 z-10 h-6 border-e border-b border-line-subtle bg-surface-base" />
-        <div ref={area} className="sticky top-0 z-10 h-6 border-b border-line-subtle bg-surface-base">
+        <div className="sticky top-0 z-(--z-canvas-overlay) h-6 border-e border-b border-line-subtle bg-surface-base" />
+        <div ref={area} className="sticky top-0 z-(--z-canvas-overlay) h-6 border-b border-line-subtle bg-surface-base">
           <div
             role="slider"
             tabIndex={0}
@@ -187,7 +201,7 @@ export function Timeline(props: TimelineProps) {
             <div className="absolute inset-y-0 inset-x-2">
               {ticksList.map(s => (
                 <span key={s} className="timeline__tick" style={{ left: `${((s * fps) / Math.max(1, duration - 1)) * 100}%` }}>
-                  {s} s
+                  {tickFormat.format(s)} s
                 </span>
               ))}
             </div>
@@ -218,6 +232,7 @@ export function Timeline(props: TimelineProps) {
                 onMoveKey(d.sel.layerId, d.sel.param, d.sel.keyId, next);
               }}
               onDragEnd={() => (dragKey.current = null)}
+              onMove={(sel, next) => onMoveKey(sel.layerId, sel.param, sel.keyId, Math.max(0, Math.min(duration - 1, next)))}
               onRemove={sel => {
                 onRemoveKey(sel.layerId, sel.param, sel.keyId);
                 setSelected(null);
@@ -228,11 +243,8 @@ export function Timeline(props: TimelineProps) {
         )}
       </div>
         {/* The playhead sits over the scrolling tracks, not inside them, so it spans the visible height. */}
-        <div
-          ref={playhead}
-          className="playhead z-20 start-(--left)"
-          style={{ '--left': `calc(${head + INSET}px + var(--at, 0) * ${inner}px)` } as React.CSSProperties}
-        />
+        {/* Moved by translate, which the compositor handles: no layout on each frame of playback. */}
+        <div ref={playhead} className="playhead" style={{ insetInlineStart: head + INSET, translate: `calc(var(--at, 0) * ${inner}px) 0` }} />
       </div>
     </div>
   );
@@ -249,10 +261,11 @@ function LayerRows(props: {
   onDragStart: (s: Selected, clientX: number, frame: number) => void;
   onDragMove: (clientX: number) => void;
   onDragEnd: () => void;
+  onMove: (s: Selected, frame: number) => void;
   onRemove: (s: Selected) => void;
   onSeek: (frame: number) => void;
 }) {
-  const { layer, tracks, duration, fps, selected, onSelectLayer, onSelect, onDragStart, onDragMove, onDragEnd, onRemove, onSeek } = props;
+  const { layer, tracks, duration, fps, selected, onSelectLayer, onSelect, onDragStart, onDragMove, onDragEnd, onMove, onRemove, onSeek } = props;
   return (
     <>
       <div className="timeline__head truncate border-e text-fg-primary" title={layer.name}>
@@ -291,6 +304,11 @@ function LayerRows(props: {
                       onRemove(sel);
                     }
                     if (e.key === 'Enter') onSeek(k.frame);
+                    // The keyboard and single-pointer way to move a key in time (dragging is the other).
+                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      onMove(sel, k.frame + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? BIG : 1));
+                    }
                   }}
                   onFocus={() => onSelect(sel)}
                 />

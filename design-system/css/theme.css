@@ -36,6 +36,7 @@
   --color-fg-secondary: oklch(0.87 0 0);
   --color-fg-tertiary: oklch(0.78 0 0);
   --color-fg-disabled: oklch(0.45 0 0);
+  --color-fg-gutter: oklch(0.68 0 0);
   --color-fg-inverse: oklch(0.165 0 0);
   --color-icon-default: oklch(0.78 0 0);
   --color-icon-muted: oklch(0.68 0 0);

@@ -21,10 +21,10 @@ export function TimelineKey({ position, shape, selected, label, className, style
       type="button"
       aria-label={label}
       title={label}
-      aria-pressed={selected}
+      // The selected key is the current one; clicking it again does not unselect it, so not a toggle.
+      aria-current={selected || undefined}
       className={cn('key', className)}
       data-ease={shape === 'smooth' ? undefined : shape}
-      aria-selected={undefined}
       data-selected={selected || undefined}
       style={{ ...style, left: `${position * 100}%` } as CSSProperties}
     />

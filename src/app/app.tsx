@@ -349,7 +349,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const codeNode = (selectedNode && graph?.nodes.find(n => n.id === selectedNode && isCodeNode(n))) || null;
   const layerLog = useLayerLog(pool, selected?.id ?? null);
   const clearLog = useCallback(() => selected && pool.clearLog(selected.id), [pool, selected]);
-  const consoleLog = useMemo(() => (selected ? <ConsoleLog lines={layerLog.lines} dropped={layerLog.dropped} onClear={clearLog} /> : null), [selected, layerLog, clearLog]);
+  const consoleLog = useMemo(() => (selected ? <ConsoleLog lines={layerLog.lines} first={layerLog.first} dropped={layerLog.dropped} onClear={clearLog} /> : null), [selected, layerLog, clearLog]);
   const nodeView = useNodeView(pool, nodeLayer?.id ?? null);
   const nodeInfo = nodeView?.info;
   const onGraph = (g: GraphDef, merge?: string) => nodeLayer && dispatch({ type: 'graph', id: nodeLayer.id, graph: g, merge });

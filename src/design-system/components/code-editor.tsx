@@ -3,10 +3,10 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap, t
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { bracketMatching, HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language';
-import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
-import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, drawSelection, EditorView, GutterMarker, gutterLineClass, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { cn } from '../cn';
 
 export interface CodeEditorProps {
@@ -66,6 +66,15 @@ const errorLineField = StateField.define<DecorationSet>({
   },
   provide: f => EditorView.decorations.from(f),
 });
+// The error line's number is marked too, so the line can be found by scanning the gutter.
+const errorMark = new (class extends GutterMarker {
+  elementClass = 'cm-errorGutter';
+})();
+const errorGutter = gutterLineClass.compute([errorLineField], state => {
+  const b = new RangeSetBuilder<GutterMarker>();
+  state.field(errorLineField).between(0, state.doc.length, from => b.add(from, from, errorMark));
+  return b.finish();
+});
 
 // Syntax in one hue: weight, lightness and italics only (DESIGN.md §6.22).
 const highlight = HighlightStyle.define([
@@ -84,18 +93,19 @@ const theme = EditorView.theme(
     '.cm-scroller': { fontFamily: 'var(--font-family-sans)', lineHeight: '20px', fontFeatureSettings: 'var(--font-features-code)', fontVariantNumeric: 'tabular-nums slashed-zero', overscrollBehavior: 'contain' },
     '.cm-content': { padding: 'var(--space-4) 0', caretColor: 'var(--color-fg-primary)' },
     '.cm-cursor': { borderLeftColor: 'var(--color-fg-primary)', borderLeftWidth: '2px' },
-    '.cm-gutters': { backgroundColor: 'var(--color-surface-base)', color: 'var(--color-fg-disabled)', border: 'none', paddingInlineStart: 'var(--space-4)' },
+    '.cm-gutters': { backgroundColor: 'var(--color-surface-base)', color: 'var(--color-fg-gutter)', border: 'none', paddingInlineStart: 'var(--space-4)' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--color-fg-secondary)' },
     '.cm-activeLine': { backgroundColor: 'var(--color-control-rest)' },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--color-control-selected)' },
-    '.cm-matchingBracket': { backgroundColor: 'transparent', outline: '1px solid var(--color-line-strong)' },
+    '.cm-matchingBracket': { backgroundColor: 'transparent', outline: 'var(--border-width-hairline) solid var(--color-line-strong)' },
     '.cm-tooltip': { backgroundColor: 'var(--color-surface-raised)', border: 'var(--border-width-hairline) solid var(--color-line-subtle)', color: 'var(--color-fg-secondary)' },
     '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-family-sans)', fontSize: 'var(--font-size-caption)', maxHeight: '220px' },
-    '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '2px var(--space-3)', lineHeight: '18px' },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: 'var(--space-1) var(--space-3)', lineHeight: 'var(--font-leading-snug)' },
     '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--color-control-selected)', color: 'var(--color-fg-primary)' },
     '.cm-completionMatchedText': { textDecoration: 'none', color: 'var(--color-fg-primary)', fontWeight: '600' },
     '.cm-completionDetail': { marginInlineStart: 'var(--space-3)', fontStyle: 'normal', color: 'var(--color-fg-tertiary)' },
     '.cm-completionInfo': { padding: 'var(--space-2) var(--space-3)', maxWidth: '320px', fontSize: 'var(--font-size-caption)' },
+    '.cm-gutterElement.cm-errorGutter': { color: 'var(--color-fg-primary)', fontWeight: 'var(--font-weight-semibold)', backgroundColor: 'var(--color-control-rest)' },
     '.cm-errorLine': { textDecoration: 'underline wavy var(--color-fg-primary) 1px', textUnderlineOffset: '4px', backgroundColor: 'var(--color-control-rest)' },
   },
   { dark: true },
@@ -104,6 +114,8 @@ const theme = EditorView.theme(
 /** The code editor: Inter with code features, one-hue syntax, Ctrl+Enter runs, Escape then Tab leaves. */
 export function CodeEditor({ label, value, onChange, onRun, errorLine = null, readOnly = false, completions = NO_COMPLETIONS, className }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
+  // Two editors on one page must not share the help text's id.
+  const helpId = useId();
   const view = useRef<EditorView | null>(null);
   const editable = useRef(new Compartment());
   const latest = useRef({ onChange, onRun, completions });
@@ -133,9 +145,10 @@ export function CodeEditor({ label, value, onChange, onRun, errorLine = null, re
       runKey,
       keymap.of([...closeBracketsKeymap, ...completionKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
       errorLineField,
+      errorGutter,
       editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
       theme,
-      EditorView.contentAttributes.of({ 'aria-label': label, 'aria-describedby': 'code-editor-help' }),
+      EditorView.contentAttributes.of({ 'aria-label': label, 'aria-describedby': helpId }),
       EditorView.updateListener.of(u => u.docChanged && latest.current.onChange(u.state.doc.toString())),
     ];
     const v = new EditorView({ parent: host.current, state: EditorState.create({ doc: value, extensions }) });
@@ -172,7 +185,7 @@ export function CodeEditor({ label, value, onChange, onRun, errorLine = null, re
   return (
     <div className={cn('relative min-h-0 overflow-hidden', className)}>
       <div ref={host} className="h-full" />
-      <span id="code-editor-help" className="visually-hidden">
+      <span id={helpId} className="visually-hidden">
         Press Control Enter to run. Press Escape then Tab to leave the editor.
       </span>
     </div>

@@ -25,11 +25,13 @@ const LIT_MS = 300;
 export interface LayerLog {
   lines: readonly LogLine[];
   dropped: number;
+  /** Sequence number of lines[0]: lines[i] is line first + i ever printed, a key that survives the cap. */
+  first: number;
 }
 
 /** Lines kept per layer; older ones scroll away. */
 const LOG_KEEP = 300;
-const EMPTY_LOG: LayerLog = { lines: [], dropped: 0 };
+const EMPTY_LOG: LayerLog = { lines: [], dropped: 0, first: 0 };
 import { onRasterChange, probeRaster } from './raster';
 import { Transport } from './transport';
 
@@ -405,8 +407,9 @@ export class HostPool {
 
   private onLog(layerId: string, lines: LogLine[], dropped: number) {
     const old = this.logs.get(layerId) ?? EMPTY_LOG;
-    const all = old.lines.length + lines.length > LOG_KEEP ? [...old.lines, ...lines].slice(-LOG_KEEP) : [...old.lines, ...lines];
-    this.logs.set(layerId, { lines: all, dropped: old.dropped + dropped });
+    const joined = [...old.lines, ...lines];
+    const cut = Math.max(0, joined.length - LOG_KEEP);
+    this.logs.set(layerId, { lines: cut ? joined.slice(cut) : joined, dropped: old.dropped + dropped, first: old.first + cut });
     this.emitNodes();
   }
 
