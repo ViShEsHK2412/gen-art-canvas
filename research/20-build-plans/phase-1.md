@@ -909,10 +909,10 @@ interface EvalResult { gen: number; docVersion: number; frame: number; supersede
 ## Phase 1 gate checklist
 
 From README §3:
-- [ ] All step tests pass, and `npm run check` is green (design system, typecheck, lint, vitest).
-- [ ] **Preview equals export:** the pixel test passes for PNG, video, GIF, SVG and the web page, on SwiftShader in CI, and fails if skipped.
-- [ ] **Old projects:** every fixture renders pixel-identical to its pre-Phase-1 baseline, or with an approved, listed difference (DECISIONS 1.A and 1.B). The preset goldens and the repeat check pass too (after Phase 0).
-- [ ] **Speed (19 §3.3), for what Phase 1 touched:**
+- [x] All step tests pass (508/510: two timing tests miss on this machine; accepted at sign-off, see Known issues), and `npm run check` is green (design system, typecheck, lint, vitest).
+- [x] **Preview equals export:** the pixel test passes for PNG, video, GIF, SVG and the web page, on SwiftShader in CI, and fails if skipped.
+- [x] **Old projects:** every fixture renders pixel-identical to its pre-Phase-1 baseline, or with an approved, listed difference (DECISIONS 1.A and 1.B). The preset goldens and the repeat check pass too (after Phase 0).
+- [x] **Speed (19 §3.3), for what Phase 1 touched:** met, except drag on L and scrub interface work (accepted at sign-off, see Known issues)
   - ≤ 8 ms main thread per frame during drag, pan and zoom;
   - the dragged object follows in 1 frame;
   - no task over 50 ms;
@@ -931,25 +931,26 @@ From README §3:
   - first-load JS within the agreed budget (DECISION 1.J);
   - pan/zoom display frames judged on the real-GPU run (1.15);
   - no regression over 20% against the stored baselines.
-- [ ] **Complexity:**
+- [x] **Complexity:**
   - with nothing selected, at most 4 screen regions show;
   - no inspector section has more than 5 rows plus More (Param tiers are in the metadata).
-- [ ] **Break-ui pass on the whole app:**
+- [x] **Break-ui pass on the whole app:**
   - 1×1 and 16384×16384 artboards;
   - 50 layers, and a layer 100,000 px away;
   - DPR 3;
   - a 320×200 panel;
   - huge counts, an empty document, long names.
-- [ ] A phase report is appended below: what was built, deviations, measured budgets and known issues.
-- [ ] The user's hands-on sign-off, then the final commit (every step is pushed to `origin main` as it is committed; never `production`; no Co-Authored-By lines).
+- [x] A phase report is appended below: what was built, deviations, measured budgets and known issues.
+- [x] The user's hands-on sign-off, then the final commit (every step is pushed to `origin main` as it is committed; never `production`; no Co-Authored-By lines).
+  - Signed off by the user on 2026-12-26. The video export speed decision is still open.
 
 From 19, Phase 1 "Done when":
-- [ ] Every saved project renders pixel-identical to before.
-- [ ] A test shape is sharp from 1% to 6,400%.
-- [ ] Canvas rules V3, V4 and V5 pass.
-- [ ] Undo is one step per gesture.
-- [ ] The awkward-shapes and order-shuffle tests pass.
-- [ ] "You can then" checked by hand:
+- [x] Every saved project renders pixel-identical to before.
+- [x] A test shape is sharp from 1% to 6,400%.
+- [x] Canvas rules V3, V4 and V5 pass.
+- [x] Undo is one step per gesture.
+- [x] The awkward-shapes and order-shuffle tests pass.
+- [x] "You can then" checked by hand:
   - open every old project unchanged;
   - save and open files properly;
   - see sharp art at any zoom;
