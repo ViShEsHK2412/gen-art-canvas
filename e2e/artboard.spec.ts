@@ -35,7 +35,7 @@ test('choosing Portrait 4:5 makes the artboard 1080 × 1350, and one undo revert
 test('typing 99999 keeps the side at 16384 and says so', async ({ page }) => {
   await openStarter(page);
   await page.getByRole('button', { name: /^Artboard settings:/ }).click();
-  const width = page.getByRole('region', { name: 'Inspector' }).getByRole('textbox', { name: 'Width' });
+  const width = page.getByRole('region', { name: 'Inspector' }).getByRole('spinbutton', { name: 'Width' });
   await width.fill('99999');
   await width.press('Enter');
   await expect.poll(() => page.evaluate(() => (window.__gac.store.getState() as unknown as { artboard: unknown }).artboard)).toEqual({ width: 16384, height: 1080 });

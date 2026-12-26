@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { cn } from '../cn';
 import { formatNumber, parseNumber, snap } from '../number';
 
@@ -27,9 +27,31 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
   const span = max - min;
   const ratio = span > 0 ? Math.min(1, Math.max(0, (value - min) / span)) : 1;
   const text = `${formatNumber(value, step)}${unit ?? ''}`;
+  // The text to type into never groups thousands: "12,345" would read back as 12.345.
+  const editText = () => formatNumber(value, step, false);
+  // Measured once per drag, not on every pointer move; `base` is where Escape puts the value back.
+  const drag = useRef<{ rect: DOMRect | null; base: number }>({ rect: null, base: value });
+  // Enter and Escape in the typing box hand focus back to the slider once it is mounted again.
+  const refocus = useRef(false);
+  useLayoutEffect(() => {
+    if (typing === null && refocus.current) {
+      refocus.current = false;
+      ref.current?.focus();
+    }
+  }, [typing]);
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      onChange(drag.current.base);
+      setDragging(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dragging, onChange]);
 
   const fromPointer = (clientX: number) => {
-    const r = ref.current?.getBoundingClientRect();
+    const r = drag.current.rect;
     if (!r || r.width === 0 || span <= 0) return;
     const next = snap(min + ((clientX - r.left) / r.width) * span, step, min, max);
     if (next !== value) onChange(next);
@@ -38,6 +60,7 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (disabled || e.button !== 0 || e.detail > 1) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { rect: e.currentTarget.getBoundingClientRect(), base: value };
     setDragging(true);
     fromPointer(e.clientX);
   };
@@ -51,15 +74,14 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
       onChange(snap(next, step, min, max));
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      setTyping(formatNumber(value, step));
+      setTyping(editText());
     }
   };
 
   const commit = (raw: string) => {
     const n = parseNumber(raw);
-    if (Number.isFinite(n)) onChange(snap(n, step, min, max));
+    if (Number.isFinite(n) && raw !== editText()) onChange(snap(n, step, min, max));
     setTyping(null);
-    ref.current?.focus();
   };
 
   if (typing !== null) {
@@ -73,10 +95,13 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
           onChange={e => setTyping(e.target.value)}
           onBlur={e => commit(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter') commit(e.currentTarget.value);
+            if (e.key === 'Enter') {
+              refocus.current = true;
+              commit(e.currentTarget.value);
+            }
             if (e.key === 'Escape') {
+              refocus.current = true;
               setTyping(null);
-              ref.current?.focus();
             }
           }}
         />
@@ -103,7 +128,7 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
       onPointerMove={e => dragging && fromPointer(e.clientX)}
       onPointerUp={() => setDragging(false)}
       onPointerCancel={() => setDragging(false)}
-      onDoubleClick={() => !disabled && setTyping(formatNumber(value, step))}
+      onDoubleClick={() => !disabled && setTyping(editText())}
       onKeyDown={onKeyDown}
     >
       <div className="slider__fill" />
