@@ -1,4 +1,4 @@
-import { memo, useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DriverMark, type DriverState } from '@/design-system/components/driver-mark';
 import { keyAt, type Track } from '@/lib/animation';
 import { Button, IconButton } from '@/design-system/components/button';
@@ -17,7 +17,9 @@ import { detectLibraries, LIBRARIES, libraryBlocker, libraryById, type Library }
 import type { P5Major } from '@/lib/presets';
 import { isPalette } from '@/lib/palettes';
 import { rolled, seedHistories, stepped } from '@/lib/seed-history';
-import { PaletteField } from './palette-field';
+import { PaletteField } from '../palette-field';
+import { FilterProvider, Row, useFiltering } from './filter';
+import { splitRows } from './section-rows';
 import { isTransformKey, MASK_MODES, TRANSFORM_SPECS, type LayerTransform, type MaskMode } from '@/lib/transform';
 
 /** Version labels for the p5 choice, injected at build time. */
@@ -58,6 +60,8 @@ export interface InspectorProps {
   onDelete: () => void;
   /** Shown when nothing is selected: the artboard's settings. */
   empty?: ReactNode;
+  /** The artboard in pixels: a typed "50%" in X or Y is half of it (D-2b). */
+  artboardSize?: { width: number; height: number };
   /** For a node layer: the node section shown instead of the code's parameters. */
   nodes?: ReactNode;
   className?: string;
@@ -65,8 +69,21 @@ export interface InspectorProps {
 
 const MAX_SEED = 999_999_999;
 
-/** The selected layer's settings and the parameters its code declares. */
-export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, className }: InspectorProps) {
+/**
+ * The selected layer's settings and the parameters its code declares (AD §1–2). Each section shows at
+ * most five rows and one More fold; a changed More row is lifted above the fold, so a change is never
+ * hidden. The filter bar narrows every section to changed rows (Changed only) or to rows whose label
+ * or description matches the search, opening the sections and folds that hold them.
+ */
+export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, artboardSize, className }: InspectorProps) {
+  const [changedOnly, setChangedOnly] = useState(false);
+  const [query, setQuery] = useState('');
+  const filtering = changedOnly || query.trim() !== '';
+  // One object until a filter changes: a new one each render would re-render every memoized section on a scrub.
+  const filter = useMemo(() => ({ changedOnly, query }), [changedOnly, query]);
+  // Layer, Transform and Libraries always; Group, Nodes and Parameters when present. Search earns its
+  // place once there are more than three.
+  const sections = 3 + (group ? 1 : 0) + (nodes ? 1 : 0) + (!nodes || (layer?.params.some(p => p.key !== 'graph') ?? false) ? 1 : 0);
   return (
     <Panel label="Inspector" className={className}>
       <PanelHeader>
@@ -74,16 +91,41 @@ export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onP
       </PanelHeader>
       <PanelBody>
         {!layer ? (
-          (empty ?? <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>)
+          <>
+            {empty ?? <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>}
+            {empty && <p className="px-3 py-2 text-caption text-fg-tertiary">Select a layer in the Layers panel to edit it.</p>}
+          </>
         ) : (
-          <LayerSettings key={layer.id} layer={layer} resolve={resolve} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onTransform={onTransform} onResetTransform={onResetTransform} canMask={canMask} groupLocked={groupLocked} group={group} onGroupSet={onGroupSet} onUngroup={onUngroup} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} />
+          <FilterProvider value={filter}>
+            <div className="inspector-filter">
+              {sections > 3 && <TextField className="min-w-0 flex-1" label="Search settings" hideLabel type="search" placeholder="Search settings" value={query} onChange={setQuery} />}
+              <Button size="sm" variant="ghost" aria-pressed={changedOnly} onClick={() => setChangedOnly(v => !v)}>
+                Changed only
+              </Button>
+            </div>
+            <div className="inspector-body" data-filtering={filtering || undefined}>
+              <LayerSettings key={layer.id} layer={layer} resolve={resolve} tracks={tracks} frame={frame} fps={fps} onToggleKey={onToggleKey} onParam={onParam} onSet={onSet} onTransform={onTransform} onResetTransform={onResetTransform} canMask={canMask} groupLocked={groupLocked} group={group} onGroupSet={onGroupSet} onUngroup={onUngroup} onResetParams={onResetParams} onNewSeed={onNewSeed} onDelete={onDelete} nodes={nodes} artboardSize={artboardSize} />
+              {/* Shown by CSS only while filtering leaves no row at all. */}
+              <div className="inspector-filter-empty">
+                {query.trim() !== '' ? (
+                  <EmptyState title="No settings match" action={<Button size="sm" onClick={() => setQuery('')}>Clear search</Button>}>
+                    Nothing in {layer.name} has “{query.trim()}” in its name or description{changedOnly ? ' among its changed settings' : ''}.
+                  </EmptyState>
+                ) : (
+                  <EmptyState title="No changes" action={<Button size="sm" onClick={() => setChangedOnly(false)}>Show all</Button>}>
+                    Every setting of {layer.name} is at its default.
+                  </EmptyState>
+                )}
+              </div>
+            </div>
+          </FilterProvider>
         )}
       </PanelBody>
     </Panel>
   );
 }
 
-function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes }: Omit<InspectorProps, 'layer' | 'className' | 'empty'> & { layer: Layer }) {
+function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, artboardSize }: Omit<InspectorProps, 'layer' | 'className' | 'empty'> & { layer: Layer }) {
   const id = useId();
   const locked = layer.locked || !!groupLocked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.
@@ -92,15 +134,22 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
   // A node layer's graph is edited in the Nodes tab; its other parameters are the inputs it exposes.
   const params = nodes ? layer.params.filter(p => p.key !== 'graph') : layer.params;
   const changed = params.some(p => layer.values[p.key] !== p.value) || tracks.some(t => t.keys.length > 0 && !isTransformKey(t.param));
+  const filtering = useFiltering();
+  const rows = splitRows(
+    params.map(spec => ({ spec, more: !!spec.more, changed: paramChanged(layer, spec) || driverState(tracks, spec.key, frame) !== 'none' })),
+    SECTION_ROWS,
+  );
   return (
     <>
       {locked && <p className="border-b border-line-subtle px-3 py-2 text-caption text-fg-tertiary">{groupLocked && !layer.locked ? `${layer.name} is in a locked group. Unlock the group to change it.` : `${layer.name} is locked. Unlock it to change its settings.`}</p>}
       <LayerSection layer={layer} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
       {group && (
-        <Section title={`Group: ${group.name}`}>
-          <PropertyRow label="Opacity" focuses={`${id}-group-opacity`}>
-            <ParamSlider id={`${id}-group-opacity`} label="Group opacity" value={Math.round(group.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={group.locked} onChange={v => onGroupSet?.({ opacity: v / 100 })} />
-          </PropertyRow>
+        <Section title={`Group: ${group.name}`} forceOpen={filtering}>
+          <Row label="Group opacity" changed={group.opacity !== 1}>
+            <PropertyRow label="Opacity" focuses={`${id}-group-opacity`}>
+              <ParamSlider id={`${id}-group-opacity`} label="Group opacity" value={Math.round(group.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={group.locked} onChange={v => onGroupSet?.({ opacity: v / 100 })} />
+            </PropertyRow>
+          </Row>
           <p className="text-caption text-fg-tertiary">Hiding, locking or fading the group applies to all its layers. Fold, rename and hide it in the Layers panel.</p>
           <div className="pt-1">
             <Button variant="ghost" size="sm" icon="layers" disabled={group.locked} onClick={onUngroup}>
@@ -109,12 +158,13 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
           </div>
         </Section>
       )}
-      <TransformSettings layer={layer} resolve={resolve} tracks={tracks} frame={frame} at={at} locked={locked} canMask={!!canMask} onToggleKey={onToggleKey} onParam={onParam} onTransform={onTransform} onResetTransform={onResetTransform} onSet={onSet} />
+      <TransformSettings layer={layer} resolve={resolve} tracks={tracks} frame={frame} at={at} locked={locked} canMask={!!canMask} onToggleKey={onToggleKey} onParam={onParam} onTransform={onTransform} onResetTransform={onResetTransform} onSet={onSet} artboardSize={artboardSize} />
       {nodes}
       {(!nodes || params.length > 0) && (
       <Section
         remember="layer:parameters"
         title="Parameters"
+        forceOpen={filtering}
         action={
           changed && !locked ? (
             <Button
@@ -132,10 +182,12 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
             This sketch has no parameters. Add <code className="text-fg-secondary">export const params = {'{ size: 200 }'}</code> to its code to get a slider.
           </p>
         ) : (
-          // Core settings first (at most five), then the rest and those the code marks more: true, under More.
-          <MoreRows show={Math.min(SECTION_ROWS, params.filter(p => !p.more).length)}>
-            {[...params.filter(p => !p.more), ...params.filter(p => p.more)].map(spec => (
-              <ParamRow key={spec.key} id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} driver={spec.kind === 'palette' ? null : driverState(tracks, spec.key, frame)} at={at} onParam={onParam} onToggleKey={onToggleKey} />
+          // Core settings first (at most five), then changed More rows, then the rest under More.
+          <MoreRows show={rows.shown.length} open={filtering} note={rows.lifted ? `${rows.lifted} changed above` : undefined}>
+            {[...rows.shown, ...rows.folded].map(({ spec, changed }) => (
+              <Row key={spec.key} label={spec.label} description={spec.description} changed={changed}>
+                <ParamRow id={`${id}-${spec.key}`} spec={spec} value={shown[spec.key] ?? spec.value} disabled={locked} driver={spec.kind === 'palette' ? null : driverState(tracks, spec.key, frame)} at={at} onParam={onParam} onToggleKey={onToggleKey} />
+              </Row>
             ))}
           </MoreRows>
         )}
@@ -177,16 +229,17 @@ interface TransformSettingsProps {
   onTransform: InspectorProps['onTransform'];
   onResetTransform: InspectorProps['onResetTransform'];
   onSet: InspectorProps['onSet'];
+  artboardSize?: InspectorProps['artboardSize'];
 }
 
 /** Memoized on the layer fields it shows: a parameter scrub changes the layer, not its transform. */
 const TransformSettings = memo(TransformSettingsView, (a, b) =>
   (Object.keys(a) as (keyof TransformSettingsProps)[]).every(k =>
-    k === 'layer' ? a.layer.id === b.layer.id && a.layer.mask === b.layer.mask && sameFields(a.layer.transform, b.layer.transform) : Object.is(a[k], b[k]),
+    k === 'artboardSize' ? a.artboardSize?.width === b.artboardSize?.width && a.artboardSize?.height === b.artboardSize?.height : k === 'layer' ? a.layer.id === b.layer.id && a.layer.mask === b.layer.mask && sameFields(a.layer.transform, b.layer.transform) : Object.is(a[k], b[k]),
   ),
 );
 
-function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canMask, onToggleKey, onParam, onTransform, onResetTransform, onSet }: TransformSettingsProps) {
+function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canMask, onToggleKey, onParam, onTransform, onResetTransform, onSet, artboardSize }: TransformSettingsProps) {
   const id = useId();
   const driver = (key: string, label: string) => <DriverMark state={driverState(tracks, key, frame)} label={driverLabel(driverState(tracks, key, frame), label, at)} disabled={locked} onToggle={() => onToggleKey(key)} />;
   const t = resolve.transform(layer, frame, tracks);
@@ -195,10 +248,89 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
   const [startOpen] = useState(() => moved || layer.mask !== 'off');
   const anchor = ANCHORS.find(a => a.x === layer.transform.anchorX && a.y === layer.transform.anchorY)?.value ?? 'custom';
   const [sx, sy, ss, sr] = TRANSFORM_SPECS;
+  const filtering = useFiltering();
+  const keyed = (key: string) => tracks.some(k => k.param === key && k.keys.length > 0);
+  const rows = splitRows(
+    [
+      {
+        label: 'X',
+        more: false,
+        changed: t.x !== 0 || keyed(sx!.key),
+        node: (
+          <PropertyRow label="X" htmlFor={`${id}-x`} lead={driver(sx!.key, 'X')}>
+            <NumberField id={`${id}-x`} label="X" letter="X" value={Math.round(t.x * 10) / 10} step={1} min={sx!.min} max={sx!.max} percentOf={artboardSize?.width} disabled={locked} onChange={v => onParam(sx!.key, v)} />
+          </PropertyRow>
+        ),
+      },
+      {
+        label: 'Y',
+        more: false,
+        changed: t.y !== 0 || keyed(sy!.key),
+        node: (
+          <PropertyRow label="Y" htmlFor={`${id}-y`} lead={driver(sy!.key, 'Y')}>
+            <NumberField id={`${id}-y`} label="Y" letter="Y" value={Math.round(t.y * 10) / 10} step={1} min={sy!.min} max={sy!.max} percentOf={artboardSize?.height} disabled={locked} onChange={v => onParam(sy!.key, v)} />
+          </PropertyRow>
+        ),
+      },
+      {
+        label: 'Scale',
+        more: false,
+        changed: t.scale !== 1 || keyed(ss!.key),
+        node: (
+          <PropertyRow label="Scale" htmlFor={`${id}-s`} lead={driver(ss!.key, 'Scale')}>
+            <NumberField id={`${id}-s`} label="Scale" letter="%" value={Math.round(t.scale * 1000) / 10} step={1} min={ss!.min! * 100} max={ss!.max! * 100} disabled={locked} onChange={v => onParam(ss!.key, v / 100)} />
+          </PropertyRow>
+        ),
+      },
+      {
+        label: 'Rotation',
+        more: false,
+        changed: t.rotation !== 0 || keyed(sr!.key),
+        node: (
+          <PropertyRow label="Rotation" htmlFor={`${id}-r`} lead={driver(sr!.key, 'Rotation')}>
+            <NumberField id={`${id}-r`} label="Rotation" letter="°" value={Math.round(t.rotation * 10) / 10} step={1} min={sr!.min} max={sr!.max} disabled={locked} onChange={v => onParam(sr!.key, v)} />
+          </PropertyRow>
+        ),
+      },
+      {
+        label: 'Mask',
+        more: false,
+        changed: layer.mask !== 'off',
+        node: (
+          <PropertyRow label="Mask" htmlFor={`${id}-mask`}>
+            <Select id={`${id}-mask`} label="Mask" hideLabel options={MASK_MODES} value={layer.mask} disabled={locked || (!canMask && layer.mask === 'off')} onChange={(v: MaskMode) => onSet({ mask: v })} />
+          </PropertyRow>
+        ),
+      },
+      {
+        label: 'Anchor',
+        more: true,
+        changed: anchor !== 'c',
+        node: (
+          <PropertyRow label="Anchor" htmlFor={`${id}-anchor`}>
+            <Select
+              id={`${id}-anchor`}
+              label="Anchor"
+              hideLabel
+              options={anchor === 'custom' ? [...ANCHORS, { value: 'custom', label: 'Custom' }] : ANCHORS}
+              value={anchor}
+              disabled={locked}
+              onChange={(v: string) => {
+                const a = ANCHORS.find(x => x.value === v);
+                if (a) onTransform?.({ anchorX: a.x, anchorY: a.y });
+              }}
+            />
+          </PropertyRow>
+        ),
+      },
+    ],
+    SECTION_ROWS,
+  );
   return (
     <Section
       remember="layer:transform"
       title="Transform"
+      forceOpen={filtering}
       defaultOpen={startOpen}
       action={
         moved && !locked ? (
@@ -212,37 +344,13 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
         ) : undefined
       }
     >
-      {/* At most five rows, the rest under More (AC §9): the anchor is set rarely. */}
-      <MoreRows>
-      <PropertyRow label="X" htmlFor={`${id}-x`} lead={driver(sx!.key, 'X')}>
-        <NumberField id={`${id}-x`} label="X" letter="X" value={Math.round(t.x * 10) / 10} step={1} min={sx!.min} max={sx!.max} disabled={locked} onChange={v => onParam(sx!.key, v)} />
-      </PropertyRow>
-      <PropertyRow label="Y" htmlFor={`${id}-y`} lead={driver(sy!.key, 'Y')}>
-        <NumberField id={`${id}-y`} label="Y" letter="Y" value={Math.round(t.y * 10) / 10} step={1} min={sy!.min} max={sy!.max} disabled={locked} onChange={v => onParam(sy!.key, v)} />
-      </PropertyRow>
-      <PropertyRow label="Scale" htmlFor={`${id}-s`} lead={driver(ss!.key, 'Scale')}>
-        <NumberField id={`${id}-s`} label="Scale" letter="%" value={Math.round(t.scale * 1000) / 10} step={1} min={ss!.min! * 100} max={ss!.max! * 100} disabled={locked} onChange={v => onParam(ss!.key, v / 100)} />
-      </PropertyRow>
-      <PropertyRow label="Rotation" htmlFor={`${id}-r`} lead={driver(sr!.key, 'Rotation')}>
-        <NumberField id={`${id}-r`} label="Rotation" letter="°" value={Math.round(t.rotation * 10) / 10} step={1} min={sr!.min} max={sr!.max} disabled={locked} onChange={v => onParam(sr!.key, v)} />
-      </PropertyRow>
-      <PropertyRow label="Mask" htmlFor={`${id}-mask`}>
-        <Select id={`${id}-mask`} label="Mask" hideLabel options={MASK_MODES} value={layer.mask} disabled={locked || (!canMask && layer.mask === 'off')} onChange={(v: MaskMode) => onSet({ mask: v })} />
-      </PropertyRow>
-      <PropertyRow label="Anchor" htmlFor={`${id}-anchor`}>
-        <Select
-          id={`${id}-anchor`}
-          label="Anchor"
-          hideLabel
-          options={anchor === 'custom' ? [...ANCHORS, { value: 'custom', label: 'Custom' }] : ANCHORS}
-          value={anchor}
-          disabled={locked}
-          onChange={(v: string) => {
-            const a = ANCHORS.find(x => x.value === v);
-            if (a) onTransform?.({ anchorX: a.x, anchorY: a.y });
-          }}
-        />
-      </PropertyRow>
+      {/* At most five rows, the rest under More (AC §9): the anchor is set rarely, and lifted once set. */}
+      <MoreRows show={rows.shown.length} open={filtering} note={rows.lifted ? `${rows.lifted} changed above` : undefined}>
+        {[...rows.shown, ...rows.folded].map(r => (
+          <Row key={r.label} label={r.label} changed={r.changed}>
+            {r.node}
+          </Row>
+        ))}
       </MoreRows>
       {layer.mask !== 'off' ? (
         <p className="text-caption text-fg-tertiary">{canMask ? `This layer is not drawn. Where it is ${layer.mask === 'inverted' ? 'dark' : 'light'}, the layer below shows; where it is ${layer.mask === 'inverted' ? 'light' : 'dark'}, it is hidden.` : 'There is no layer below this one in its group, so it masks nothing.'}</p>
@@ -251,6 +359,13 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
       ) : null}
     </Section>
   );
+}
+
+/** Whether the layer holds a value for this Param that differs from the code's default. */
+function paramChanged(layer: Layer, spec: ParamSpec): boolean {
+  if (!Object.hasOwn(layer.values, spec.key)) return false;
+  const v = layer.values[spec.key];
+  return typeof v === 'object' && v !== null ? JSON.stringify(v) !== JSON.stringify(spec.value) : v !== spec.value;
 }
 
 const sameFields = <T extends object>(a: T, b: T) => a === b || (Object.keys(a) as (keyof T)[]).every(k => Object.is(a[k], b[k]));
@@ -271,41 +386,97 @@ const LAYER_FIELDS = ['id', 'visible', 'locked', 'opacity', 'blend', 'runtime', 
 const LayerSection = memo(
   function LayerSection({ layer, locked, onSet, onNewSeed }: LayerSectionProps) {
     const id = useId();
+    const filtering = useFiltering();
+    const rows = splitRows(
+      [
+        {
+          label: 'Visible',
+          more: false,
+          changed: !layer.visible,
+          node: (
+            <PropertyRow label="Visible" htmlFor={`${id}-visible`}>
+              <Switch id={`${id}-visible`} label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
+            </PropertyRow>
+          ),
+        },
+        {
+          label: 'Locked',
+          more: false,
+          changed: layer.locked,
+          node: (
+            <PropertyRow label="Locked" htmlFor={`${id}-locked`}>
+              <Switch id={`${id}-locked`} label="Locked" hideLabel checked={layer.locked} onChange={v => onSet({ locked: v })} />
+            </PropertyRow>
+          ),
+        },
+        {
+          label: 'Opacity',
+          more: false,
+          changed: layer.opacity !== 1,
+          node: (
+            <PropertyRow label="Opacity" focuses={`${id}-opacity`}>
+              <ParamSlider id={`${id}-opacity`} label="Opacity" value={Math.round(layer.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={locked} onChange={v => onSet({ opacity: v / 100 })} />
+            </PropertyRow>
+          ),
+        },
+        {
+          label: 'Blend',
+          more: false,
+          changed: layer.blend !== 'normal',
+          node: (
+            <PropertyRow label="Blend" htmlFor={`${id}-blend`}>
+              <Select id={`${id}-blend`} label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
+            </PropertyRow>
+          ),
+        },
+        // Every layer has a seed and none is the default, so it never counts as changed.
+        {
+          label: 'Seed',
+          more: false,
+          changed: false,
+          node: (
+            <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
+              <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
+            </PropertyRow>
+          ),
+        },
+        ...(layer.runtime === 'p5'
+          ? [
+              {
+                label: 'Version',
+                more: true,
+                changed: layer.p5 !== '2',
+                node: (
+                  <PropertyRow label="Version" htmlFor={`${id}-p5`}>
+                    <Select
+                      id={`${id}-p5`}
+                      label="p5 version"
+                      hideLabel
+                      options={[
+                        { value: '2', label: P5_LABELS['2'] },
+                        { value: '1', label: P5_LABELS['1'] },
+                        { value: 'q5', label: P5_LABELS.q5 },
+                      ]}
+                      value={layer.p5}
+                      disabled={locked}
+                      onChange={(v: P5Major) => onSet({ p5: v })}
+                    />
+                  </PropertyRow>
+                ),
+              },
+            ]
+          : []),
+      ],
+      SECTION_ROWS,
+    );
     return (
-      <Section title="Layer" remember="layer:layer">
-        <MoreRows>
-        <PropertyRow label="Visible" htmlFor={`${id}-visible`}>
-          <Switch id={`${id}-visible`} label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
-        </PropertyRow>
-        <PropertyRow label="Locked" htmlFor={`${id}-locked`}>
-          <Switch id={`${id}-locked`} label="Locked" hideLabel checked={layer.locked} onChange={v => onSet({ locked: v })} />
-        </PropertyRow>
-        <PropertyRow label="Opacity" focuses={`${id}-opacity`}>
-          <ParamSlider id={`${id}-opacity`} label="Opacity" value={Math.round(layer.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={locked} onChange={v => onSet({ opacity: v / 100 })} />
-        </PropertyRow>
-        <PropertyRow label="Blend" htmlFor={`${id}-blend`}>
-          <Select id={`${id}-blend`} label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
-        </PropertyRow>
-        <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
-          <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
-        </PropertyRow>
-        {layer.runtime === 'p5' && (
-          <PropertyRow label="Version" htmlFor={`${id}-p5`}>
-            <Select
-              id={`${id}-p5`}
-              label="p5 version"
-              hideLabel
-              options={[
-                { value: '2', label: P5_LABELS['2'] },
-                { value: '1', label: P5_LABELS['1'] },
-                { value: 'q5', label: P5_LABELS.q5 },
-              ]}
-              value={layer.p5}
-              disabled={locked}
-              onChange={(v: P5Major) => onSet({ p5: v })}
-            />
-          </PropertyRow>
-        )}
+      <Section title="Layer" remember="layer:layer" forceOpen={filtering}>
+        <MoreRows show={rows.shown.length} open={filtering} note={rows.lifted ? `${rows.lifted} changed above` : undefined}>
+          {[...rows.shown, ...rows.folded].map(r => (
+            <Row key={r.label} label={r.label} changed={r.changed}>
+              {r.node}
+            </Row>
+          ))}
         </MoreRows>
       </Section>
     );
@@ -431,8 +602,9 @@ function LibrarySettingsView({ layer, onSet }: { layer: Layer; onSet: InspectorP
   const needsP5 = missing.filter(l => blockerOf(l) && runtime === 'p5' && l.runtimes.includes('p5'));
   const mentioned = new Set(missing.map(l => l.id));
   const quietBlocked = LIBRARIES.filter(l => blockerOf(l) && !mentioned.has(l.id));
+  const filtering = useFiltering();
   return (
-    <Section title={on.size ? `Libraries (${on.size})` : 'Libraries'} defaultOpen={on.size > 0 || missing.length > 0}>
+    <Section title={on.size ? `Libraries (${on.size})` : 'Libraries'} defaultOpen={on.size > 0 || missing.length > 0} forceOpen={filtering}>
       {offerable.length > 0 && (
         <Message
           tone="info"
@@ -465,12 +637,13 @@ function LibrarySettingsView({ layer, onSet }: { layer: Layer; onSet: InspectorP
           </Message>
         );
       })}
-      {/* The ones switched on first; past five, the rest fold under More. */}
-      <MoreRows>
+      {/* The ones switched on first (they count as changed); past five, the rest fold under More. */}
+      <MoreRows open={filtering}>
       {[...LIBRARIES.filter(l => on.has(l.id)), ...LIBRARIES.filter(l => !on.has(l.id))].map(l => {
         const blocker = blockerOf(l);
         return (
-          <PropertyRow key={l.id} label={l.name}>
+          <Row key={l.id} label={l.name} description={l.description} changed={on.has(l.id)}>
+          <PropertyRow label={l.name}>
             <div className="flex items-center gap-2">
               <Switch label={`${l.name}: ${l.description}`} hideLabel checked={on.has(l.id)} disabled={locked || !!blocker} onChange={v => toggle(l.id, v)} />
               <code className="min-w-0 truncate text-caption text-fg-tertiary" title={`${l.name} defines the global ${l.global}`}>
@@ -478,6 +651,7 @@ function LibrarySettingsView({ layer, onSet }: { layer: Layer; onSet: InspectorP
               </code>
             </div>
           </PropertyRow>
+          </Row>
         );
       })}
       </MoreRows>

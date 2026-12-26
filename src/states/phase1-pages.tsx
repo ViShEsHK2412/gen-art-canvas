@@ -3,7 +3,7 @@
 import { VIEW_RESOLVE } from '@/features/document/views';
 import { useState } from 'react';
 import { CodePanel } from '@/components/code-panel';
-import { Inspector } from '@/components/inspector';
+import { Inspector } from '@/components/inspector/inspector';
 import { LayerList } from '@/components/layer-list';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { emptyDocument, tidyLayers, type DocumentState, type Layer, type LayerGroup } from '@/lib/document';

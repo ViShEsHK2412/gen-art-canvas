@@ -2,7 +2,7 @@
 import { VIEW_RESOLVE } from '@/features/document/views';
 import { useState } from 'react';
 import { PaletteField } from '@/components/palette-field';
-import { Inspector } from '@/components/inspector';
+import { Inspector } from '@/components/inspector/inspector';
 import { layerFromPreset, type Layer } from '@/lib/document';
 import { applyDocAction } from './doc-actions';
 import { DEFAULT_PALETTES, type Palette } from '@/lib/palettes';
