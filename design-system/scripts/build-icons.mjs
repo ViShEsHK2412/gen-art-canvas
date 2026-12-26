@@ -57,6 +57,16 @@ export const ICONS = {
   'more': 'ellipsis',
   'delete': 'trash-2',
   'paste': 'clipboard-paste',
+  // arrange (2.16)
+  'align-left': 'align-start-vertical',
+  'align-center-x': 'align-center-vertical',
+  'align-right': 'align-end-vertical',
+  'align-top': 'align-start-horizontal',
+  'align-center-y': 'align-center-horizontal',
+  'align-bottom': 'align-end-horizontal',
+  'distribute-x': 'align-horizontal-distribute-center',
+  'distribute-y': 'align-vertical-distribute-center',
+  'tidy': 'layout-grid',
   // navigation
   'chevron-left': 'chevron-left',
   'chevron-right': 'chevron-right',

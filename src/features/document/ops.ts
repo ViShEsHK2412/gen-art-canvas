@@ -208,6 +208,11 @@ export const moveObjects = (ids: readonly Id[], dx: number, dy: number, frame?: 
   }
 };
 
+/** Moves each object by its own (dx, dy), all in one recipe: align, distribute and tidy (2.16). */
+export const moveEach = (moves: readonly (readonly [Id, number, number])[], frame?: number): Recipe => s => {
+  for (const [id, dx, dy] of moves) moveObjects([id], dx, dy, frame)(s);
+};
+
 /**
  * Fresh ids for copies of `ids` and everything inside them, picked once so a gesture that re-applies
  * the copy every frame (Alt-drag) makes the same objects each time.

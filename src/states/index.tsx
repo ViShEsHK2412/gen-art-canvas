@@ -21,6 +21,7 @@ import { RulersPage } from './rulers/page';
 import { LiveShapesPage } from './live-shapes/page';
 import { ShapeHandlesPage } from './shape-handles/page';
 import { StyleSectionPage } from './style-section/page';
+import { AlignRowPage } from './align-row/page';
 import { CommandSearchPage } from './command-search/page';
 import { DsFloatingPage } from './ds-floating-page';
 import { NumberFieldPage } from './number-field-page';
@@ -67,6 +68,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/live-shapes': () => <LiveShapesPage />,
   'states/shape-handles': () => <ShapeHandlesPage />,
   'states/style-section': () => <StyleSectionPage />,
+  'states/align-row': () => <AlignRowPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

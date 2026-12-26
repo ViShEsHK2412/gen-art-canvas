@@ -62,6 +62,8 @@ export interface InspectorProps {
   empty?: ReactNode;
   /** A selected object with no layer (a live shape, 2.14): its rows, in place of the empty state. */
   object?: ReactNode;
+  /** The align row (2.16), above everything else while anything movable is selected. */
+  arrange?: ReactNode;
   /** The artboard in pixels: a typed "50%" in X or Y is half of it (D-2b). */
   artboardSize?: { width: number; height: number };
   /** For a node layer: the node section shown instead of the code's parameters. */
@@ -77,7 +79,7 @@ const MAX_SEED = 999_999_999;
  * hidden. The filter bar narrows every section to changed rows (Changed only) or to rows whose label
  * or description matches the search, opening the sections and folds that hold them.
  */
-export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, object, artboardSize, className }: InspectorProps) {
+export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, object, arrange, artboardSize, className }: InspectorProps) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [query, setQuery] = useState('');
   const filtering = changedOnly || query.trim() !== '';
@@ -92,6 +94,7 @@ export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onP
         <PanelTitle>Inspector</PanelTitle>
       </PanelHeader>
       <PanelBody>
+        {arrange}
         {!layer && object ? (
           object
         ) : !layer ? (
@@ -129,7 +132,7 @@ export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onP
   );
 }
 
-function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, artboardSize }: Omit<InspectorProps, 'layer' | 'className' | 'empty' | 'object'> & { layer: Layer }) {
+function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, artboardSize }: Omit<InspectorProps, 'layer' | 'className' | 'empty' | 'object' | 'arrange'> & { layer: Layer }) {
   const id = useId();
   const locked = layer.locked || !!groupLocked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.

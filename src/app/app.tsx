@@ -52,6 +52,8 @@ import { LIMITS, useLayout } from './use-layout';
 import { createThumbnailCache, encodeThumbnail, THUMB_SIZE, type RenderThumbnail } from '@/features/presets/thumbnails';
 import { renderFirstFrame } from '@/features/sketch-host/render-first-frame';
 import { ToolStrip, useToolCommands } from '@/features/tools/tool-strip';
+import { AlignRow } from '@/features/tools/arrange/align-row';
+import { useArrange } from '@/features/tools/arrange/use-arrange';
 import { useSelectTool } from '@/features/tools/select/use-select-tool';
 import { selectedShape, ShapeInspector } from '@/features/tools/shapes/shape-inspector';
 import { tools } from '@/features/input/tool-state';
@@ -475,6 +477,9 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const currentFrame = useStableCallback(() => pool.transport.getState().frame);
   const flushFrames = useStableCallback(() => frames.flush());
   const onCanvas = useSelectTool(store.doc, onSetSelection, currentFrame, flushFrames);
+  // Align, distribute and tidy (2.16): commands and the Inspector's row.
+  const artboardNow = useStableCallback(() => artboard);
+  const arrange = useArrange({ store: store.doc, frame: currentFrame, artboard: artboardNow });
   // Shapes and groups count: a document of shapes alone is not empty (the viewport's layers are sketches only).
   const docEmpty = useSyncExternalStore(store.doc.subscribe, () => store.doc.getState().doc.root.length === 0);
   const onRenameLayer = useStableCallback((id: string, nm: string) => dispatch({ type: 'rename', id, name: nm }));
@@ -660,6 +665,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
             onGroupSet={onGroupSet}
             onUngroup={onUngroup}
             onDelete={askDeleteStable}
+            arrange={<AlignRow store={store.doc} run={arrange.run} />}
             nodes={nodeLayer && graph ? <NodeProperties graph={graph} nodeId={selectedNode} info={nodeInfo} locked={nodeLayer.locked} onGraph={onGraph} onEditCode={() => setBottomTab('code')} /> : undefined}
           />
           </Counted>
@@ -804,7 +810,7 @@ function editorSlice(s: DocView, shells: (layers: readonly LayerView[]) => Layer
   };
 }
 
-type InspectorHostProps = Pick<InspectorProps, 'nodes'> & {
+type InspectorHostProps = Pick<InspectorProps, 'nodes' | 'arrange'> & {
   store: AppStore;
   frames: FrameDispatch;
   frame: number;
@@ -816,7 +822,7 @@ type InspectorHostProps = Pick<InspectorProps, 'nodes'> & {
 };
 
 /** The inspector on the selected layer's slice. Parameter scrubs apply once a frame. */
-function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSet, onUngroup, onDelete, nodes }: InspectorHostProps) {
+function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSet, onUngroup, onDelete, nodes, arrange }: InspectorHostProps) {
   const s = useDoc(store, selectedSlice, shallowEqual);
   const id = s.layer?.id;
   const group = s.group?.id;
@@ -853,6 +859,7 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
       resolve={VIEW_RESOLVE}
       empty={<ArtboardSettings artboard={s.artboard} size={artboardSize} onChange={onArtboard} />}
       object={shape ? <ShapeInspector store={store.doc} frame={frame} /> : undefined}
+      arrange={arrange}
       tracks={s.tracks}
       frame={frame}
       fps={FPS}
