@@ -16,10 +16,13 @@ export interface LayerListProps {
   layers: readonly LayerRow[];
   groups?: readonly LayerGroup[];
   selectedId: string | null;
+  /** Every selected object (2.8); without it, only `selectedId` shows selected. */
+  selection?: readonly string[];
   statuses: Readonly<Record<string, SketchStatus>>;
   /** Milliseconds a layer takes per frame; a row shows its time only above COST_BADGE_MS. */
   costs?: Readonly<Record<string, number>>;
-  onSelect: (id: string) => void;
+  /** `toggle`: Shift, Ctrl or ⌘ held, to add the layer to the selection or take it out (2.8). */
+  onSelect: (id: string, toggle?: boolean) => void;
   onRename: (id: string, name: string) => void;
   /** Move to an index in the bottom-to-top order; `group` also moves it into (or out of) a group. */
   onMove: (id: string, to: number, group?: string | null) => void;
@@ -46,7 +49,7 @@ const runtimeLabel = (l: LayerRow) => (l.runtime === 'canvas' ? 'canvas' : l.run
 /** Memoized: playback and other panels' changes do not re-render the list. */
 export const LayerList = memo(LayerListView);
 
-function LayerListView({ layers, groups = [], selectedId, statuses, costs, onSelect, onRename, onMove, onGroup, onUngroup, onGroupSet, onToggle, onRemove, onAdd, className }: LayerListProps) {
+function LayerListView({ layers, groups = [], selectedId, selection, statuses, costs, onSelect, onRename, onMove, onGroup, onUngroup, onGroupSet, onToggle, onRemove, onAdd, className }: LayerListProps) {
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
   const [drag, setDrag] = useState<{ id: string; over: string | null; edge: DropEdge } | null>(null);
   // Polite note for actions the panel refused (Delete on a locked layer).
@@ -130,13 +133,13 @@ function LayerListView({ layers, groups = [], selectedId, statuses, costs, onSel
         key={layer.id}
         depth={g ? 1 : 0}
         data-layer={layer.id}
-        selected={layer.id === selectedId}
+        selected={selection ? selection.includes(layer.id) : layer.id === selectedId}
         icon="sketch"
         title={layer.name}
         dimmed={!layer.visible || g?.visible === false}
         draggable={!isRenaming}
         drop={drag?.over === layer.id && drag.id !== layer.id ? drag.edge : null}
-        onClick={() => onSelect(layer.id)}
+        onClick={e => onSelect(layer.id, e.shiftKey || e.ctrlKey || e.metaKey)}
         onDoubleClick={() => setRenaming({ id: layer.id, text: layer.name })}
         onKeyDown={e => onRowKey(e, layer)}
         onDragStart={e => {

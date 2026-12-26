@@ -19,7 +19,7 @@ import type { RunView } from '@/features/canvas/settled-layer';
 import type { LiveDraw } from '@/features/canvas/live-layer';
 import { exposeForTests } from '@/lib/dev-hook';
 import { evaluated } from '@/lib/perf';
-import { SceneIndex } from '@/features/geometry/scene-index';
+import { sceneIndex } from '@/features/canvas/scene';
 import { hitTest } from '@/features/tools/hit-test';
 
 interface Clock {
@@ -60,20 +60,21 @@ export const settledRuns = {
 };
 
 /**
- * The main thread's scene index (2.5): each drawn object's placed bounds from the latest answer, in
- * artboard units, for hit testing (2.6) and the on-screen query. Only boxes that changed move.
+ * The Shapes' placed bounds from the latest answer go into the scene index (canvas/scene.ts); only boxes
+ * that changed move. Sketch layers are the viewport's to index, so they are left alone here.
  */
-export const sceneIndex = new SceneIndex();
-
-function indexBounds(result: EvalResult): void {
+let indexed = new Set<string>();
+function indexBounds(result: EvalResult, doc: DocumentV2): void {
   const seen = new Set<string>();
   const b = result.bounds;
   for (let i = 0; i < b.length; i += 5) {
     const id = result.order[b[i]!]!;
+    if (doc.objects[id]?.kind !== 'shape') continue;
     seen.add(id);
     sceneIndex.update(id, { x: b[i + 1]!, y: b[i + 2]!, w: b[i + 3]! - b[i + 1]!, h: b[i + 4]! - b[i + 2]! });
   }
-  if (sceneIndex.size > seen.size) sceneIndex.retain(id => seen.has(id));
+  for (const id of indexed) if (!seen.has(id)) sceneIndex.remove(id);
+  indexed = seen;
 }
 
 /** Returns false when a picture the worker skipped is no longer cached (the next ask must send `have` again). */
@@ -116,7 +117,7 @@ function take(result: EvalResult, doc: DocumentV2): boolean {
   evaluated.objects = Object.keys(result.timings).length;
   evaluated.culled = result.culled;
   evaluated.drawn = result.order.length - result.culled;
-  indexBounds(result);
+  indexBounds(result, doc);
   const live: LiveDraw[] = result.live.map(l => ({ id: l.id, items: l.style, matrix: l.matrix, opacity: l.placement.opacity }));
   settled = { frame: result.frame, runs, views, live, result };
   // The answer is for the document as it was asked about; a drag has moved on since. Its live objects

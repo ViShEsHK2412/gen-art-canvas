@@ -100,9 +100,11 @@ export function createDocumentStore(initial: StoreState, clock: { now(): number 
    */
   const restore = (doc: DocumentV2, to: Session): StoreState => {
     const s = { doc, session: to };
-    const current = state.session.selectedId;
-    const selectedId = exists(s, current) ? current : exists(s, to.selectedId) ? to.selectedId : null;
-    return { doc, session: selectedId === to.selectedId ? to : { ...to, selectedId } };
+    const kept = (ids: Id[]) => ids.filter(id => exists(s, id));
+    const current = kept(state.session.selection);
+    const selection = current.length ? current : kept(to.selection);
+    const same = selection.length === to.selection.length && selection.every((id, i) => id === to.selection[i]);
+    return { doc, session: same ? to : { ...to, selection } };
   };
 
   /** Records a change from `before` to `after` as an undo step, merging when asked. */

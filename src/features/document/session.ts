@@ -23,7 +23,11 @@ export interface ObjectSession {
 }
 
 export interface Session {
-  selectedId: Id | null;
+  /**
+   * The selected objects (2.8), in the order they were picked; the last is the primary one the
+   * single-object panels show. View state: never in history.
+   */
+  selection: Id[];
   /** Sketches and generators only: groups and shapes have no code. */
   objects: Record<Id, ObjectSession>;
 }
@@ -49,11 +53,16 @@ export function sessionOf(object: DocObject): ObjectSession | null {
 }
 
 /** A session for a document just opened: every object with code analysed, nothing selected. */
-export function sessionFor(doc: Pick<DocumentV2, 'objects'>, selectedId: Id | null = null): Session {
+export function sessionFor(doc: Pick<DocumentV2, 'objects'>, selection: Id[] = []): Session {
   const objects: Record<Id, ObjectSession> = {};
   for (const o of Object.values(doc.objects)) {
     const s = sessionOf(o);
     if (s) objects[o.id] = s;
   }
-  return { selectedId, objects };
+  return { selection, objects };
+}
+
+/** The primary selected object: the last picked, or null with nothing selected. */
+export function primaryOf(session: Pick<Session, 'selection'>): Id | null {
+  return session.selection.at(-1) ?? null;
 }

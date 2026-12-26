@@ -3,6 +3,10 @@ import { Toolbar, ToolButton } from '@/design-system/components/toolbar';
 import { useCommands } from '@/features/input/commands';
 import { tools as appTools, type ToolState } from '@/features/input/tool-state';
 import { TOOLS, type ToolId } from './registry';
+import { selectTool } from './select/machine';
+
+/** Focus in a dialog, menu or list: Esc is theirs. */
+const inOverlay = () => !!document.activeElement?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 
 /** Each tool as a command (2.7): its key, and its name in command search. Z is held as well as tapped, so the canvas keys own it. */
 export function useToolCommands(state: ToolState = appTools): void {
@@ -12,8 +16,16 @@ export function useToolCommands(state: ToolState = appTools): void {
         ? { id: `tool.${t.id}`, label: `${t.label} tool`, group: 'Tools', keywords: t.keywords, shownKeys: [t.key], checked: () => state.get() === t.id, run: () => state.set(t.id) }
         : { id: `tool.${t.id}`, label: `${t.label} tool`, group: 'Tools', keywords: t.keywords, keys: [t.code], checked: () => state.get() === t.id, run: () => state.set(t.id) },
     ),
-    // Esc puts a tool down. Only when another tool is up: otherwise Esc belongs to whatever else uses it.
-    { id: 'tool.escape', label: 'Back to Select', group: 'Tools', keys: ['Escape'], when: () => state.get() !== 'select', run: () => state.set('select') },
+    // Esc puts a tool down; with Select up it leaves an entered group or clears the selection (2.8). Only
+    // then: otherwise Esc belongs to whatever else uses it (a dialog, a menu, focus mode).
+    {
+      id: 'tool.escape',
+      label: 'Back to Select',
+      group: 'Tools',
+      keys: ['Escape'],
+      when: () => !inOverlay() && (state.get() !== 'select' || !!selectTool.current?.canEscape()),
+      run: () => (state.get() !== 'select' ? state.set('select') : void selectTool.current?.escape()),
+    },
   ]);
 }
 

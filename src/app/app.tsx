@@ -52,6 +52,7 @@ import { LIMITS, useLayout } from './use-layout';
 import { createThumbnailCache, encodeThumbnail, THUMB_SIZE, type RenderThumbnail } from '@/features/presets/thumbnails';
 import { renderFirstFrame } from '@/features/sketch-host/render-first-frame';
 import { ToolStrip, useToolCommands } from '@/features/tools/tool-strip';
+import { useSelectTool } from '@/features/tools/select/use-select-tool';
 import { tools } from '@/features/input/tool-state';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
@@ -464,7 +465,16 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   }, [adding]);
 
   // Stable handlers for the memoized panels.
-  const onSelectLayer = useStableCallback((id: string) => dispatch({ type: 'select', id }));
+  const onSelectLayer = useStableCallback((id: string, toggle?: boolean) => {
+    if (!toggle) return dispatch({ type: 'select', id });
+    const sel = store.doc.getState().session.selection;
+    dispatch({ type: 'selectMany', ids: sel.includes(id) ? sel.filter(x => x !== id) : [...sel, id] });
+  });
+  const onSetSelection = useStableCallback((ids: readonly string[]) => dispatch({ type: 'selectMany', ids: [...ids] }));
+  const currentFrame = useStableCallback(() => pool.transport.getState().frame);
+  const onCanvas = useSelectTool(store.doc, onSetSelection, currentFrame);
+  // Shapes and groups count: a document of shapes alone is not empty (the viewport's layers are sketches only).
+  const docEmpty = useSyncExternalStore(store.doc.subscribe, () => store.doc.getState().doc.root.length === 0);
   const onRenameLayer = useStableCallback((id: string, nm: string) => dispatch({ type: 'rename', id, name: nm }));
   const onMoveLayer = useStableCallback((id: string, to: number, group?: string | null) => dispatch({ type: 'move', id, to, group }));
   const onGroupLayer = useStableCallback((id: string) => dispatch({ type: 'group', ids: [id] }));
@@ -615,6 +625,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
             layers={doc.layers}
             groups={doc.groups}
             selectedId={doc.selectedId}
+            selection={doc.selection}
             onGroup={onGroupLayer}
             onUngroup={onUngroup}
             onGroupSet={onGroupSet}
@@ -633,7 +644,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <ViewportHost tools={<ToolStrip />} pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} onTransformGesture={onTransformGesture} selectedLocked={!!selected && !editable(doc, selected)} />
+          <ViewportHost tools={<ToolStrip />} pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} selectionCount={doc.selection.length} onCanvas={onCanvas} empty={docEmpty} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} onTransformGesture={onTransformGesture} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (
@@ -781,6 +792,8 @@ function editorSlice(s: DocView, shells: (layers: readonly LayerView[]) => Layer
     layers,
     groups: s.groups,
     selectedId: s.selectedId,
+    // The session's own array: a new one only when the selection changes.
+    selection: s.selection,
     artboard: s.artboard,
     trackCount: s.tracks.length,
     transformTracks: transformTracksOf(s),

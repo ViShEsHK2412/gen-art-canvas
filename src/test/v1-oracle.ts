@@ -57,7 +57,14 @@ export function savedPart(s: DocumentState) {
 }
 
 const byKey = <T>(list: readonly T[], key: (x: T) => string) => [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
-export const canonical = (s: DocumentState): DocumentState => ({ ...s, groups: byKey(s.groups, g => g.id), tracks: byKey(s.tracks, t => `${t.layerId}\u0000${t.param}`) });
+/** v1 compares as one selected layer: the view's `selection` list (2.8) has no v1 form, and its primary is `selectedId`. */
+export const withoutSelection = (s: DocumentState): DocumentState => {
+  const copy = { ...s } as DocumentState & { selection?: unknown };
+  delete copy.selection;
+  return copy;
+};
+
+export const canonical = (s: DocumentState): DocumentState => ({ ...withoutSelection(s), groups: byKey(s.groups, g => g.id), tracks: byKey(s.tracks, t => `${t.layerId}\u0000${t.param}`) });
 
 /**
  * v1's createDocumentStore, except: an action that changes nothing saved is not an undo step (v1

@@ -10,7 +10,7 @@ import type { LayerTransform } from '@/lib/transform';
 import { metaFromSpec } from './meta-registry';
 import { contextAt, resolveParam, resolveTransform } from './resolve';
 import type { ObjectSession, Session } from './session';
-import { codeOf } from './session';
+import { codeOf, primaryOf } from './session';
 import type { DocObject, DocumentV2, GeneratorObject, GroupObject, Id, Param, SketchObject } from './types';
 
 export type { DocView, GroupView, LayerView } from '@/lib/doc-view';
@@ -126,7 +126,7 @@ export function docView(doc: DocumentV2, session: Session): DocView {
     }
   };
   visit(doc.root, null);
-  const view: DocView = { layers, groups, selectedId: session.selectedId, artboard: doc.artboard, tracks, duration: doc.duration, loop: doc.loop };
+  const view: DocView = { layers, groups, selectedId: primaryOf(session), selection: session.selection, artboard: doc.artboard, tracks, duration: doc.duration, loop: doc.loop };
   documentOf.set(view, doc);
   return view;
 }

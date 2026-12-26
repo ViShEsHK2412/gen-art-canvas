@@ -101,6 +101,7 @@ export async function fromProject(raw: unknown, readCode: (path: string) => Prom
     throw new ProjectError(`This project file is damaged and cannot be opened. ${shown}${more}`);
   }
   const doc = parsed.doc;
-  const session = sessionFor(doc, topmost(doc));
+  const top = topmost(doc);
+  const session = sessionFor(doc, top === null ? [] : [top]);
   return { doc, session, problems };
 }

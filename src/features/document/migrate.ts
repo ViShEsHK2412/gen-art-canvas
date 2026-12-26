@@ -179,5 +179,5 @@ export function fromLegacy(state: DocumentState, name: string): Migrated {
     assets: {},
     markers: [],
   };
-  return { doc, session: { selectedId, objects: sessions }, problems };
+  return { doc, session: { selection: selectedId === null ? [] : [selectedId], objects: sessions }, problems };
 }

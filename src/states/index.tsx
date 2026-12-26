@@ -15,6 +15,7 @@ import { ArtboardSettingsPage } from './artboard-settings-page';
 import { PaletteFieldPage } from './palette-field-page';
 import { PresetPickerPage } from './preset-picker-page';
 import { CanvasOverlayPage } from './canvas-overlay/page';
+import { SelectOverlayPage } from './select-overlay/page';
 import { CommandSearchPage } from './command-search/page';
 import { DsFloatingPage } from './ds-floating-page';
 import { NumberFieldPage } from './number-field-page';
@@ -54,6 +55,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/widgets': () => <WidgetsPage />,
   'states/inspector-v2': () => <InspectorV2Page />,
   'states/tool-strip': () => <ToolStripPage />,
+  'states/select-overlay': () => <SelectOverlayPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

@@ -13,9 +13,11 @@ export interface ViewOptions {
   ground: Ground;
   outside: Outside;
   hud: boolean;
+  /** A 1 px outline on the object under the pointer (2.8). */
+  hoverOutline: boolean;
 }
 
-export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false };
+export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false, hoverOutline: true };
 
 /** The token each ground uses, for Pixi (read through the browser) and the CSS around the canvas. */
 export const GROUND_TOKEN: Record<Ground, string> = {
@@ -41,6 +43,7 @@ export function viewOptions(saved: Record<string, unknown>): ViewOptions {
     ground: v.ground === 'dark' || v.ground === 'grey' || v.ground === 'light' ? v.ground : DEFAULT_VIEW.ground,
     outside: v.outside === 'clip' || v.outside === 'dim' ? v.outside : DEFAULT_VIEW.outside,
     hud: typeof v.hud === 'boolean' ? v.hud : DEFAULT_VIEW.hud,
+    hoverOutline: typeof v.hoverOutline === 'boolean' ? v.hoverOutline : DEFAULT_VIEW.hoverOutline,
   };
 }
 
@@ -78,6 +81,7 @@ export function ViewMenu({ options, onChange, commands, compare, trigger }: { op
         <Menu.Separator />
         <Menu.CheckboxItem label="Checkerboard" checked={options.checkerboard} onCheckedChange={checkerboard => onChange({ checkerboard })} />
         <Menu.CheckboxItem label="HUD" shortcut={['Alt', 'H']} checked={options.hud} onCheckedChange={hud => onChange({ hud })} />
+        <Menu.CheckboxItem label="Hover outline" checked={options.hoverOutline} onCheckedChange={hoverOutline => onChange({ hoverOutline })} />
         <Menu.Separator />
         <Menu.Group label="Canvas ground">
           <Menu.RadioGroup value={options.ground} onValueChange={v => onChange({ ground: v as Ground })}>

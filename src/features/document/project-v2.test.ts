@@ -34,7 +34,7 @@ describe('v1 fixtures saved as v2', () => {
       expect(folder.problems).toEqual([]);
       const single = await fromProject(JSON.parse(JSON.stringify(toProjectV2(first.doc, { inline: true }).project)), noFiles);
       expect(single.doc).toEqual(first.doc);
-      expect(single.session.selectedId).toBe(folder.session.selectedId);
+      expect(single.session.selection).toEqual(folder.session.selection);
     });
   }
 });

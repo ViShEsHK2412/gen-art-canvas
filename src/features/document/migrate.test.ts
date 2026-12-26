@@ -9,6 +9,7 @@ import { v1State } from '@/test/v1-arbitrary';
 import { PRESETS } from '@/lib/presets';
 import { EMPTY_GRAPH, NODE_PRESET } from '@/nodes/node-layer';
 import { docView as toLegacy } from './views';
+import { withoutSelection } from '@/test/v1-oracle';
 import { fromLegacy, migrateV1 } from './migrate';
 import { parseDocument } from './schema';
 
@@ -25,7 +26,7 @@ function fixture(name: string): { raw: unknown; readCode: (path: string) => Prom
 const expected = (v1: DocumentState): DocumentState => canonical(v1);
 const byKey = <T>(list: readonly T[], key: (x: T) => string) => [...list].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 const canonical = (s: DocumentState): DocumentState => ({
-  ...s,
+  ...withoutSelection(s),
   groups: byKey(s.groups, g => g.id),
   tracks: byKey(s.tracks, t => `${t.layerId}\u0000${t.param}`),
 });

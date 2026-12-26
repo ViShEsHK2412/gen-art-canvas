@@ -12,8 +12,10 @@ import { layerFromPreset, type Layer } from '@/lib/document';
 import { EMPTY_GRAPH, exposedTarget, exposureOf, isNodeLayer, nodeLayerCode, NODES, noiseOf } from '@/nodes/node-layer';
 import type { GraphDef } from '@/nodes/nodes';
 import { fixed, fromLegacy } from './migrate';
+
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 import { MAX_NAME } from './schema';
-import type { ObjectSession } from './session';
+import { primaryOf, type ObjectSession } from './session';
 import type { StoreState } from './store';
 import type { BlendMode, DocumentV2, GeneratorObject, GroupObject, Id, Key, Param, ParamValue as DocValue, SketchObject } from './types';
 
@@ -48,6 +50,8 @@ export type DocAction =
   | { type: 'add'; preset: Preset; seed?: number }
   | { type: 'remove'; id: string }
   | { type: 'select'; id: string | null }
+  /** The whole selection (2.8), in pick order: the canvas's clicks, Shift-clicks and marquee. */
+  | { type: 'selectMany'; ids: string[] }
   | { type: 'rename'; id: string; name: string }
   /** Move to an index, bottom to top. `group` also moves it into that group (null: out of any). */
   | { type: 'move'; id: string; to: number; group?: string | null }
@@ -310,7 +314,7 @@ export function recipeFor(before: StoreState, action: DocAction): Recipe | null 
         s.doc.objects[id] = m.doc.objects[id] as Draft<CodeObject>;
         s.session.objects[id] = m.session.objects[id]!;
         s.doc.root.push(id); // on top
-        s.session.selectedId = id;
+        s.session.selection = [id];
       };
     }
     case 'remove': {
@@ -325,13 +329,22 @@ export function recipeFor(before: StoreState, action: DocAction): Recipe | null 
         else s.doc.root.splice(s.doc.root.indexOf(action.id), 1);
         delete s.doc.objects[action.id];
         delete s.session.objects[action.id];
-        if (s.session.selectedId === action.id) s.session.selectedId = rest[Math.min(i, rest.length - 1)]?.id ?? null;
+        if (primaryOf(s.session) === action.id) {
+          const next = rest[Math.min(i, rest.length - 1)]?.id;
+          s.session.selection = next ? [next] : [];
+        } else s.session.selection = s.session.selection.filter(x => x !== action.id);
         // A group left with no layers goes, as in v1.
         if (topGroups(s.doc).some(g => !kept.has(g.id))) writeOrder(s, rest, kept);
       };
     }
-    case 'select':
-      return session.selectedId === action.id ? null : s => void (s.session.selectedId = action.id);
+    case 'select': {
+      const ids = action.id === null ? [] : [action.id];
+      return sameIds(session.selection, ids) ? null : s => void (s.session.selection = ids);
+    }
+    case 'selectMany': {
+      const ids = action.ids.filter(id => Object.hasOwn(doc.objects, id));
+      return sameIds(session.selection, ids) ? null : s => void (s.session.selection = ids);
+    }
     case 'rename': {
       const name = cleanName(action.name);
       const o = obj(action.id);

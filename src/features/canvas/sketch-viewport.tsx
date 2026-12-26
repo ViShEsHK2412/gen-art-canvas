@@ -20,6 +20,8 @@ import { createCameraWorld, display } from './display';
 import type { RunView, SettledLayer } from './settled-layer';
 import type { LiveDraw, LiveLayer } from './live-layer';
 import type { Overlay, OverlayColors } from './overlay';
+import type { CanvasApi } from './canvas-api';
+import { sceneIndex } from './scene';
 import type { Drag, Grip, HandleLayout } from './handles';
 import { cssColor } from './css-color';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
@@ -54,8 +56,14 @@ export interface SketchViewportProps {
   /** Bottom to top. */
   layers: readonly ViewLayer[];
   artboard: { width: number; height: number };
-  /** The layer whose problem is shown when several have one. */
+  /** The primary selected object: its handles, and its problem shown when several layers have one. */
   selectedId: string | null;
+  /** The document holds nothing at all (no layers, shapes or groups): the empty state shows. Default: no layers. */
+  empty?: boolean;
+  /** How many objects are selected: with two or more, no single layer's handles show (2.8). */
+  selectionCount?: number;
+  /** The canvas tools' way in (2.8): called once the canvas is ready; returns a cleanup. */
+  onCanvas?: (api: CanvasApi) => (() => void) | void;
   onRestart?: (id: string) => void;
   onNewLayer?: () => void;
   /**
@@ -280,7 +288,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, tools: toolStrip, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, tools: toolStrip, selectionCount = selectedId ? 1 : 0, onCanvas, empty = layers.length === 0, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -291,6 +299,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   const placed = useRef<{ layout: HandleLayout; anchorArt: [number, number] } | null>(null);
   const ink = useRef<OverlayColors | null>(null);
   const syncHandles = useRef(() => {});
+  const handleClick = useRef<Parameters<CanvasApi['onHandleClick']>[0]>(null);
   const scene = useRef<Scene | null>(null);
   const own = useMemo(() => (given ? null : createCamera()), [given]);
   const camera = given ?? own!;
@@ -340,7 +349,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   const onTransformGestureRef = useRef(onTransformGesture);
   const sel = layers.find(l => l.id === selectedId);
   const selSize = sel ? sizes[sel.id] : undefined;
-  const handlesOn = ready && !!onTransform && !presenting && !!sel && !!selSize && (sel.visible || !!sel.isMask);
+  const handlesOn = ready && !!onTransform && !presenting && selectionCount <= 1 && !!sel && !!selSize && (sel.visible || !!sel.isMask);
   const handleKey = handlesOn ? `${sel.id}|${selSize.w}x${selSize.h}|${JSON.stringify(sel.transform ?? IDENTITY)}|${selectedLocked}|${artboard.width}x${artboard.height}|${view.ground}` : '';
   useLayoutEffect(() => {
     onTransformRef.current = onTransform;
@@ -450,6 +459,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         },
         commit: () => change?.commit(),
         cancel: () => change?.cancel(),
+        // No drag: the select tool decides what the click selects.
+        click: (from, k, count) => handleClick.current?.(from, k, count),
       });
       machine.down(at, keys.get(), e.pointerType);
       gesture.current.busy = true;
@@ -490,6 +501,67 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       el.removeEventListener('pointermove', move);
     };
   }, [ready, camera, gesture]);
+
+  // ---- Canvas tools (2.8) ---------------------------------------------------------------------------
+  // The sketch layers' placed boxes go into the scene index, for hit testing and the marquee (the
+  // evaluator hook indexes the Shapes).
+  const [indexed] = useState(() => new Set<string>());
+  useEffect(() => {
+    const now = new Set<string>();
+    for (const l of layers) {
+      const size = sizes[l.id];
+      if (!size || !l.visible) continue;
+      const m = placement(size.w, size.h, artboard.width, artboard.height, l.transform ?? IDENTITY);
+      const pts = [applyMatrix(m, 0, 0), applyMatrix(m, size.w, 0), applyMatrix(m, size.w, size.h), applyMatrix(m, 0, size.h)];
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys);
+      sceneIndex.update(l.id, { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 });
+      now.add(l.id);
+    }
+    for (const id of indexed) if (!now.has(id)) sceneIndex.remove(id);
+    indexed.clear();
+    for (const id of now) indexed.add(id);
+  }, [layers, sizes, artboard.width, artboard.height, indexed]);
+  useEffect(() => () => {
+    for (const id of indexed) sceneIndex.remove(id);
+  }, [indexed]);
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || !ready || !onCanvas) return;
+    const api: CanvasApi = {
+      el,
+      camera,
+      gesture,
+      onArt: e => e.target === scene.current?.app.canvas,
+      artboard: () => art.current,
+      showSelection(d) {
+        const sc = scene.current;
+        if (!sc) return;
+        const frame = hostRef.current?.closest('.canvas-frame') ?? undefined;
+        ink.current ??= { ink: cssColor('--_ink', frame), fill: cssColor('--_ink-fill', frame) };
+        // Presenting shows the art alone; the View menu can turn the hover outline off.
+        const shown = !d || presentingRef.current ? null : viewRef.current.hoverOutline ? d : { ...d, hover: [] };
+        sc.overlay.showSelection(shown, sc.app.renderer.resolution, ink.current);
+        sc.requestRender();
+      },
+      onHandleClick(fn) {
+        handleClick.current = fn;
+      },
+    };
+    const off = onCanvas(api);
+    return () => {
+      off?.();
+      handleClick.current = null;
+      scene.current?.overlay.showSelection(null, 1, ink.current ?? { ink: '', fill: '' });
+    };
+  }, [ready, onCanvas, camera, gesture]);
+  useEffect(() => {
+    const sc = scene.current;
+    if (presenting && sc) {
+      sc.overlay.showSelection(null, 1, ink.current ?? { ink: '', fill: '' });
+      sc.requestRender();
+    }
+  }, [presenting]);
   const nudgeKey = (e: React.KeyboardEvent) => {
     const sc = scene.current, tg = target.current;
     if (!sc || !tg || tg.locked) return;
@@ -1548,7 +1620,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           />
         </div>
 
-        {layers.length === 0 && (
+        {empty && (
           <div className="absolute inset-0 grid place-items-center">
             <EmptyState
               title="The artboard is empty"
@@ -1574,7 +1646,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         )}
 
         {booting && (
-          <div className="absolute inset-0 grid place-items-center">
+          <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="flex items-center gap-3 text-ui text-fg-secondary">
               <Spinner />
               Starting {layers.length === 1 ? 'sketch' : `${layers.length} sketches`}

@@ -72,6 +72,12 @@ export class SceneIndex {
     return this.byId.has(id);
   }
 
+  /** An item's box, or undefined when it is not indexed. */
+  get(id: string): Rect | undefined {
+    const e = this.byId.get(id);
+    return e && { x: e.minX, y: e.minY, w: e.maxX - e.minX, h: e.maxY - e.minY };
+  }
+
   /** Removes every id the predicate rejects (objects deleted from the document). */
   retain(keep: (id: string) => boolean): void {
     for (const [id, e] of this.byId) {

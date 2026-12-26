@@ -18,7 +18,7 @@ describe('the app store', () => {
     expect(bridge.getHistory().canUndo).toBe(true);
     const other: DocumentState = { layers: [], groups: [], selectedId: null, artboard: { width: 800, height: 600 }, tracks: [], duration: 120, loop: false };
     bridge.load(fromLegacy(other, ''));
-    expect(bridge.getState()).toEqual(other);
+    expect(bridge.getState()).toEqual({ ...other, selection: [] });
     expect(bridge.getHistory()).toMatchObject({ canUndo: false, canRedo: false });
   });
 

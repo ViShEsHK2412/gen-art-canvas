@@ -56,10 +56,10 @@ describe('frame dispatch', () => {
 });
 
 describe('layer shells', () => {
-  const doc = (): DocumentState => {
+  const doc = (): DocumentState & { selection: string[] } => {
     const a = layerFromPreset(PRESETS.find(p => p.runtime === 'canvas')!, [], 1);
     const b = layerFromPreset(NODE_PRESET, [a], 2);
-    return { layers: [a, b], groups: [], selectedId: a.id, artboard: 'auto', tracks: [], duration: 600, loop: true };
+    return { layers: [a, b], groups: [], selectedId: a.id, selection: [a.id], artboard: 'auto', tracks: [], duration: 600, loop: true };
   };
 
   it('keep their identity while only values, code or draft change', () => {

@@ -53,7 +53,10 @@ export interface DocView {
   /** Bottom to top. */
   layers: LayerView[];
   groups: GroupView[];
+  /** The primary selected object (the last picked), or null. */
   selectedId: string | null;
+  /** Every selected object, in pick order (2.8). */
+  selection: readonly string[];
   artboard: 'auto' | { width: number; height: number };
   tracks: Track[];
   duration: number;

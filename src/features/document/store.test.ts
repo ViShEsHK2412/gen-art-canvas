@@ -39,7 +39,7 @@ const nOf = (store: DocumentStore) => (store.getState().doc.objects.a as SketchO
 function setup() {
   let t = 0;
   const clock = { now: () => t };
-  const initial: StoreState = { doc: docOf({ a: sketch('a'), b: sketch('b'), g: group('g', []) }, ['a', 'b', 'g']), session: { selectedId: 'a', objects: {} } };
+  const initial: StoreState = { doc: docOf({ a: sketch('a'), b: sketch('b'), g: group('g', []) }, ['a', 'b', 'g']), session: { selection: ['a'], objects: {} } };
   const store = createDocumentStore(initial, clock);
   return { store, initial, tick: (ms: number) => (t += ms) };
 }
@@ -141,16 +141,16 @@ describe('merging', () => {
 describe('what is and is not history', () => {
   it('keeps the selection out of history, and restores it only when the selected object is gone', () => {
     const { store } = setup();
-    store.apply(select('b'));
+    store.apply(select(['b']));
     expect(store.getHistory().entries).toHaveLength(0);
     store.apply(addObject(sketch('c')));
-    expect(store.getState().session.selectedId).toBe('c');
+    expect(store.getState().session.selection).toEqual(['c']);
     store.undo(); // c is gone: back to what was selected before it was added
-    expect(store.getState().session.selectedId).toBe('b');
+    expect(store.getState().session.selection).toEqual(['b']);
     store.redo();
-    store.apply(select('a'));
+    store.apply(select(['a']));
     store.undo(); // a still exists: it stays selected
-    expect(store.getState().session.selectedId).toBe('a');
+    expect(store.getState().session.selection).toEqual(['a']);
   });
 
   it('folds groups without an undo step, but marks the project changed', () => {
@@ -158,7 +158,7 @@ describe('what is and is not history', () => {
     const before = store.getHistory().revision;
     store.apply(setCollapsed('g', true), { history: false });
     expect(store.getHistory()).toMatchObject({ entries: [], revision: before + 1 });
-    store.apply(select('b'));
+    store.apply(select(['b']));
     expect(store.getHistory().revision).toBe(before + 1);
   });
 
@@ -256,7 +256,7 @@ describe('random op sequences', () => {
       fc.property(documentV2, fc.array(fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }), { minLength: 20, maxLength: 120 }), (doc, randoms) => {
         let n = 0;
         const r = () => randoms[n++ % randoms.length]!;
-        const store = createDocumentStore({ doc, session: { selectedId: null, objects: {} } });
+        const store = createDocumentStore({ doc, session: { selection: [], objects: {} } });
         for (let i = 0; i < 15; i++) {
           const op = randomOp(store.getState().doc, r);
           if (op) store.apply(op);

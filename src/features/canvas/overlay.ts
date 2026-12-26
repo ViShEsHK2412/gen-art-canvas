@@ -4,6 +4,10 @@
 // `pixelLine` strokes, which are one device pixel at any scale.
 import type { Container as PixiContainer, Graphics as PixiGraphics } from 'pixi.js';
 import { CROSS, type HandleLayout } from './handles';
+import { dashed, line } from './overlays/lines';
+import { drawSelection, type SelectionDraw } from './overlays/selection';
+
+export { dashed, line } from './overlays/lines';
 
 export { cssColor } from './css-color';
 
@@ -15,21 +19,6 @@ interface PixiParts {
 export interface OverlayColors {
   ink: string;
   fill: string;
-}
-
-const AXIS = 1e-6;
-
-
-/** A line one device pixel thick from a to b (snapped points: whole device pixels plus half). */
-export function line(g: PixiGraphics, a: readonly [number, number], b: readonly [number, number], dpr: number, color: string, alpha = 1): void {
-  const px = 1 / dpr;
-  if (Math.abs(a[1] - b[1]) < AXIS) {
-    g.rect(Math.min(a[0], b[0]) - px / 2, a[1] - px / 2, Math.abs(b[0] - a[0]) + px, px).fill({ color, alpha });
-  } else if (Math.abs(a[0] - b[0]) < AXIS) {
-    g.rect(a[0] - px / 2, Math.min(a[1], b[1]) - px / 2, px, Math.abs(b[1] - a[1]) + px).fill({ color, alpha });
-  } else {
-    g.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke({ color, alpha, width: 1, pixelLine: true });
-  }
 }
 
 /** A square's outline, one device pixel inside its edge, over its fill. */
@@ -61,25 +50,12 @@ export function drawHandles(g: PixiGraphics, l: HandleLayout, c: OverlayColors):
   line(g, [ax, ay - CROSS], [ax, ay + CROSS], dpr, c.ink, 0.6);
 }
 
-/** 3 px on, 3 px off, as the SVG box did when locked. */
-function dashed(g: PixiGraphics, a: readonly [number, number], b: readonly [number, number], dpr: number, color: string): void {
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (len < 1e-9) return;
-  const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
-  for (let s = 0; s < len; s += 6) {
-    const e = Math.min(len, s + 3);
-    const p: [number, number] = [a[0] + ux * s, a[1] + uy * s], q: [number, number] = [a[0] + ux * e, a[1] + uy * e];
-    // Keep axis-aligned dashes on the snapped line.
-    if (Math.abs(a[1] - b[1]) < AXIS) p[1] = q[1] = a[1];
-    if (Math.abs(a[0] - b[0]) < AXIS) p[0] = q[0] = a[0];
-    line(g, p, q, dpr, color);
-  }
-}
-
 export interface Overlay {
   readonly container: PixiContainer;
   /** Shows the handles for `layout`, or nothing for null. */
   show(layout: HandleLayout | null, colors: OverlayColors): void;
+  /** Shows the hover outline, the selection and the marquee (2.8), or nothing for null. */
+  showSelection(draw: SelectionDraw | null, dpr: number, colors: OverlayColors): void;
   destroy(): void;
 }
 
@@ -87,7 +63,9 @@ export function createOverlay(pixi: PixiParts): Overlay {
   // Screen space, its own render group: the camera never moves or scales it.
   const container = new pixi.Container({ label: 'overlay', isRenderGroup: true });
   const g = new pixi.Graphics({ label: 'handles', roundPixels: false });
-  container.addChild(g);
+  // Under the handles: they stay on top of the outlines they share edges with.
+  const sel = new pixi.Graphics({ label: 'selection', roundPixels: false });
+  container.addChild(sel, g);
   return {
     container,
     show(layout, colors) {
@@ -96,6 +74,10 @@ export function createOverlay(pixi: PixiParts): Overlay {
         return;
       }
       drawHandles(g, layout, colors);
+    },
+    showSelection(draw, dpr, colors) {
+      if (!draw) sel.clear();
+      else drawSelection(sel, draw, dpr, colors);
     },
     destroy() {
       container.destroy({ children: true });

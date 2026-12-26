@@ -4,10 +4,11 @@ import { expect, test, type Page } from '@playwright/test';
 import './gac';
 import { openStarter } from './helpers';
 
-const transform = (page: Page) => page.evaluate(() => {
+/** The selected layer's transform, or (since a press on a locked layer selects nothing, 2.8) layer `id`'s. */
+const transform = (page: Page, id?: string) => page.evaluate(id => {
   const s = window.__gac.store.getState();
-  return s.layers.find(l => l.id === s.selectedId)!.transform ?? { x: 0, y: 0, scale: 1, rotation: 0 };
-});
+  return s.layers.find(l => l.id === (id ?? s.selectedId))!.transform ?? { x: 0, y: 0, scale: 1, rotation: 0 };
+}, id);
 
 /** The handles, in page px (the canvas's offset added). */
 async function handles(page: Page) {
@@ -85,10 +86,10 @@ test('a locked layer shows a dashed box that nothing grabs', async ({ page }) =>
   await page.evaluate(id => window.__gac.store.dispatch({ type: 'set', id, patch: { locked: true } }), id);
   await page.waitForFunction(() => window.__gac.handles()?.locked === true);
   const h = await handles(page);
-  const t0 = await transform(page);
+  const t0 = await transform(page, id);
   await dragFrom(page, [h.anchor[0] + 60, h.anchor[1] + 60], [h.anchor[0] + 160, h.anchor[1] + 60]);
   await dragFrom(page, h.corner, [h.corner[0] + 80, h.corner[1] + 80]);
-  expect(await transform(page)).toEqual(t0);
+  expect(await transform(page, id)).toEqual(t0);
   // No grab cursor over a locked box.
   await page.mouse.move(h.anchor[0] + 60, h.anchor[1] + 60);
   expect(await page.locator('.canvas-host').getAttribute('data-grip')).toBeNull();

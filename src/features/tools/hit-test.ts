@@ -30,13 +30,14 @@ export interface HitQuery {
 }
 
 /** Per document: each drawn leaf's z (0 = bottom) and the ids that are locked or inside a locked group. */
-interface Tree {
+export interface Tree {
   z: Map<Id, number>;
   locked: Set<Id>;
 }
 const trees = new WeakMap<DocumentV2['objects'], { root: readonly Id[]; tree: Tree }>();
 
-function treeOf(doc: DocumentV2): Tree {
+/** Each drawn leaf's z-order and the locked set, built once per document change. */
+export function treeOf(doc: DocumentV2): Tree {
   const hit = trees.get(doc.objects);
   if (hit && hit.root === doc.root) return hit.tree;
   const z = new Map<Id, number>();
@@ -153,4 +154,87 @@ export function hitTest(doc: DocumentV2, index: HitIndex, q: HitQuery): Id | nul
     }
   }
   return pickAt(candidates, q.x, q.y, { margin, viewportArea: (q.viewport.w / q.zoom) * (q.viewport.h / q.zoom) });
+}
+
+/** An object's outline in world units, as hover, the selection and the marquee see it (2.8). */
+export interface Outline {
+  lines: readonly Polyline[];
+  /** Filled: the inside counts for the marquee's touch test, not only the edge. */
+  filled: boolean;
+  fillRule: 'nonzero' | 'evenodd';
+  bbox: Rect;
+}
+
+export interface OutlineQuery {
+  frame: number;
+  zoom: number;
+  mask?: (id: Id) => HitMask | undefined;
+  /** The scene index's box, when nothing better is known (a sketch before its first picture). */
+  box?: (id: Id) => Rect | undefined;
+}
+
+const rectLine = (r: Rect): Polyline => ({ xy: new Float64Array([r.x, r.y, r.x + r.w, r.y, r.x + r.w, r.y + r.h, r.x, r.y + r.h]), closed: true });
+
+/** The mask's picture rectangle in world units: its four corners through the inverse of `toMask`. */
+function maskQuad(m: HitMask): Polyline {
+  const [a, b, c, d, tx, ty] = m.toMask;
+  const det = a * d - b * c;
+  const world = (mx: number, my: number): [number, number] => {
+    const x = mx - tx, y = my - ty;
+    return [(d * x - c * y) / det, (-b * x + a * y) / det];
+  };
+  const pts = [world(0, 0), world(m.w, 0), world(m.w, m.h), world(0, m.h)];
+  return { xy: new Float64Array(pts.flat()), closed: true };
+}
+
+function boundsOf(lines: readonly Polyline[]): Rect {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const { xy } of lines)
+    for (let i = 0; i < xy.length; i += 2) {
+      x0 = Math.min(x0, xy[i]!);
+      x1 = Math.max(x1, xy[i]!);
+      y0 = Math.min(y0, xy[i + 1]!);
+      y1 = Math.max(y1, xy[i + 1]!);
+    }
+  return x0 <= x1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+
+/**
+ * A leaf's outline: a Shape's own (as hit testing sees it), a sketch layer's picture rectangle (turned
+ * with it), else its index box. A group's is the box around its drawn leaves. Null when nothing is known.
+ */
+export function outlineOf(doc: DocumentV2, id: Id, q: OutlineQuery): Outline | null {
+  const o = doc.objects[id];
+  if (!o) return null;
+  if (o.kind === 'shape') {
+    const sh = shapeOf(o, q.frame, q.zoom);
+    return { lines: sh.lines, filled: sh.filled, fillRule: sh.fillRule, bbox: sh.bbox };
+  }
+  if (o.kind === 'group') {
+    const tree = treeOf(doc);
+    const boxes: Rect[] = [];
+    const walk = (ids: readonly Id[]) => {
+      for (const c of ids) {
+        const child = doc.objects[c];
+        if (!child) continue;
+        if (child.kind === 'group') walk(child.children);
+        else if (tree.z.has(c)) {
+          const out = outlineOf(doc, c, q);
+          if (out) boxes.push(out.bbox);
+        }
+      }
+    };
+    walk(o.children);
+    if (!boxes.length) return null;
+    const x0 = Math.min(...boxes.map(b => b.x)), y0 = Math.min(...boxes.map(b => b.y));
+    const r = { x: x0, y: y0, w: Math.max(...boxes.map(b => b.x + b.w)) - x0, h: Math.max(...boxes.map(b => b.y + b.h)) - y0 };
+    return { lines: [rectLine(r)], filled: true, fillRule: 'nonzero', bbox: r };
+  }
+  const m = q.mask?.(id);
+  if (m) {
+    const quad = maskQuad(m);
+    return { lines: [quad], filled: true, fillRule: 'nonzero', bbox: boundsOf([quad]) };
+  }
+  const box = q.box?.(id);
+  return box ? { lines: [rectLine(box)], filled: true, fillRule: 'nonzero', bbox: box } : null;
 }

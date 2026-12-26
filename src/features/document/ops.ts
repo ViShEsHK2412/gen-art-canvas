@@ -116,7 +116,7 @@ export const addObject = (object: DocObject, parent: Id | null = null, index?: n
   const list = parent === null ? s.doc.root : (s.doc.objects[parent] as Draft<GroupObject>).children;
   s.doc.objects[object.id] = object as Draft<DocObject>;
   list.splice(index ?? list.length, 0, object.id);
-  s.session.selectedId = object.id;
+  s.session.selection = [object.id];
 };
 
 /** Removes an object, and everything inside it when it is a group. */
@@ -125,7 +125,7 @@ export const removeObject = (id: Id): Recipe => s => {
   if (!place) return;
   for (const x of withDescendants(s.doc, id)) delete s.doc.objects[x];
   place.list.splice(place.index, 1);
-  if (s.session.selectedId !== null && !Object.hasOwn(s.doc.objects, s.session.selectedId)) s.session.selectedId = null;
+  if (s.session.selection.some(x => !Object.hasOwn(s.doc.objects, x))) s.session.selection = s.session.selection.filter(x => Object.hasOwn(s.doc.objects, x));
 };
 
 /**
@@ -147,6 +147,7 @@ export const setDocument = (patch: Partial<Pick<DocumentV2, 'name' | 'artboard' 
   Object.assign(s.doc, patch);
 };
 
-export const select = (id: Id | null): Recipe => (s: Draft<StoreState>) => {
-  s.session.selectedId = id;
+/** Replaces the selection (2.8): `ids` in pick order, the last the primary. */
+export const select = (ids: readonly Id[]): Recipe => (s: Draft<StoreState>) => {
+  s.session.selection = [...ids];
 };

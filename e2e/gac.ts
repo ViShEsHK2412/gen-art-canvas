@@ -11,7 +11,7 @@ export interface GacLayer {
 
 export interface Gac {
   store: {
-    getState(): { layers: GacLayer[]; selectedId: string | null };
+    getState(): { layers: GacLayer[]; selectedId: string | null; selection: string[] };
     dispatch(action: { type: string; [k: string]: unknown }): void;
     getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
     undo(): void;
@@ -33,6 +33,8 @@ export interface Gac {
   thumbnails: { renders: number; hits: number };
   prefetch: { requested?: number; started?: number };
   snapshots: { count(): number; alive(): number; clear(): void; gpuTextures(): number; leakedGpu(): number };
+  /** The Select tool's entered group and hover outline (2.8). */
+  select: { entered: string | null; hover: string | null };
   /** The active canvas tool (2.7). */
   tools: { get(): 'select' | 'hand' | 'zoom'; set(id: 'select' | 'hand' | 'zoom'): void };
   camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
