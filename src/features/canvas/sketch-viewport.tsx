@@ -15,7 +15,7 @@ import { cached, contexts, evaluated, frameDeltas, frameWork, owned } from '@/li
 import { pictureCache } from './picture-cache';
 import { CRISP_AFTER_MS, quality } from './crisp';
 import type { CrispRun, crispPass } from './crisp-run';
-import { display } from './display';
+import { createCameraWorld, display } from './display';
 import type { RunView, SettledLayer } from './settled-layer';
 import type { LiveDraw, LiveLayer } from './live-layer';
 import type { Overlay, OverlayColors } from './overlay';
@@ -575,7 +575,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       let offCamera = () => {};
       let offDpr = () => {};
       // The camera moves `world`; layers sit in it in artboard units, clipped to the artboard.
-      const world = new Container();
+      const world = createCameraWorld({ Container });
       const board = new Container();
       // The layers blend among themselves in their own pass (as in an export, over transparency), and the
       // result is drawn over the checkerboard: otherwise "difference" would blend with the checks.
@@ -1086,7 +1086,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     const s = latestStats.current?.() ?? { fps: 0, playing: false, slowest: null };
     const p = pointer.current;
     // Density is always full until preview density exists; the cache line is snapshots (0.14) and shown preset thumbnails (0.20).
-    return { ...s, compositeMs: frameWork.mean(), density: 1, cursor: p.cursor, rgba: p.rgba, contexts: contexts.live(), evaluator: evaluated.slowest, bitmapBytes: owned.bytes, cacheBytes: ring.bytes() + cached.thumbnails + pictureCache.bytes };
+    return { ...s, compositeMs: frameWork.mean(), density: 1, cursor: p.cursor, rgba: p.rgba, contexts: contexts.live(), evaluator: evaluated.slowest, culling: evaluated.drawn + evaluated.culled ? { drawn: evaluated.drawn, culled: evaluated.culled } : null, bitmapBytes: owned.bytes, cacheBytes: ring.bytes() + cached.thumbnails + pictureCache.bytes };
   }, [ring]);
 
   const changeView = (patch: Partial<ViewOptions>) => {

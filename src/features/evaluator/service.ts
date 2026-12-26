@@ -51,7 +51,7 @@ export class EvaluatorService implements EvaluatorApi {
   }
 
   async evaluate(r: EvalRequest): Promise<EvalResult> {
-    const empty: EvalResult = { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs: [], live: [], bounds: new Float32Array(0), order: [], timings: {}, errors: {} };
+    const empty: EvalResult = { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs: [], live: [], bounds: new Float32Array(0), order: [], culled: 0, timings: {}, errors: {} };
     const ev = this.evaluator;
     if (!ev) return empty;
     const { rect } = r.view;
@@ -71,10 +71,12 @@ export class EvaluatorService implements EvaluatorApi {
     }
     const errors: Record<Id, string> = {};
     const order = drawnObjects(doc, r.frame);
+    const culled = order.reduce((n, id) => (e.results.get(id)?.need === 'full' ? n : n + 1), 0);
     const bounds = new Float32Array(order.length * 5);
     let n = 0;
     order.forEach((id, i) => {
-      const b = e.results.get(id)?.placed?.bounds;
+      // A culled object keeps its last bounds, so the main thread's scene index can still find it (2.5).
+      const b = e.results.get(id)?.placed?.bounds ?? (ev.last(id, 'placed') ?? ev.last(id, 'geometry'))?.bounds;
       if (!b) return;
       bounds.set([i, b[0], b[1], b[2], b[3]], n * 5);
       n++;
@@ -124,7 +126,7 @@ export class EvaluatorService implements EvaluatorApi {
       if (!res || !placement || doc.objects[id]?.kind !== 'shape') continue;
       liveOut.push({ id, geometry: pack([res.geometry.value as PathData[]]), style: res.styled!.value as CompiledItem[], placement, matrix: placementMatrix(placement) });
     }
-    return { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs, live: liveOut, bounds: bounds.slice(0, n * 5), order, timings, errors };
+    return { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs, live: liveOut, bounds: bounds.slice(0, n * 5), order, culled, timings, errors };
   }
 }
 

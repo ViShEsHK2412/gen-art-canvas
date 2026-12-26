@@ -82,6 +82,24 @@ describe('stage versions', () => {
     expect(e.runs.styled).toBe(before.styled + 1);
   });
 
+  it('the scene index holds each object\'s bounds, moves them with the object, and drops deleted ones (2.5)', async () => {
+    const e = new Evaluator(shapeDoc([shapeObject('a', [circle(500, 500, 100)], [stroke(2)]), shapeObject('far', [circle(5000, 5000, 50)])]));
+    await e.evaluate({ frame: 0 });
+    expect(e.index.searchPoint({ x: 500, y: 500 })).toEqual(['a']);
+    expect(e.index.search({ x: 0, y: 0, w: 1080, h: 1080 })).toEqual(['a']);
+    change(e, d => {
+      shapeIn(d, 'a').transform.x = fixed(3000);
+    });
+    await e.evaluate({ frame: 0 });
+    expect(e.index.searchPoint({ x: 500, y: 500 })).toEqual([]);
+    expect(e.index.searchPoint({ x: 3500, y: 500 })).toEqual(['a']);
+    change(e, d => {
+      delete d.objects.far;
+      d.root = d.root.filter(id => id !== 'far');
+    });
+    expect(e.index.has('far')).toBe(false);
+  });
+
   it('a still object out of view is not computed; a hidden one only when another reads it', async () => {
     const off = shapeObject('off', [circle(5000, 5000, 50)]);
     const hidden = shapeObject('hidden', [circle(10, 10, 5)], undefined, { visible: false });

@@ -23,6 +23,8 @@ export interface DemandInput {
   export?: boolean;
   /** Each object's last placed bounds; an object never computed counts as in view. */
   bounds: (id: Id) => Box | undefined;
+  /** The ids whose bounds meet a box, from the scene index (2.5); without it, each object's bounds are tested in turn. */
+  inView?: (view: Box) => ReadonlySet<Id>;
   /** True when any of the object's stages changes with time. */
   timeful: (object: DocObject) => boolean;
 }
@@ -67,10 +69,11 @@ export function drawnObjects(doc: DocumentV2, frame: number): Id[] {
 export function demand(doc: DocumentV2, d: DemandInput): Map<Id, Need> {
   const need = new Map<Id, Need>();
   const view = expand(d.view);
+  const visible = d.export ? undefined : d.inView?.(view);
   for (const id of drawnObjects(doc, d.frame)) {
     const o = doc.objects[id]!;
     const b = d.bounds(id);
-    if (d.export || !b || meets(b, view)) need.set(id, 'full');
+    if (d.export || !b || (visible ? visible.has(id) : meets(b, view))) need.set(id, 'full');
     else if (d.timeful(o)) need.set(id, 'geometry');
   }
   for (const id of d.previews ?? []) {

@@ -19,6 +19,7 @@ import type { RunView } from '@/features/canvas/settled-layer';
 import type { LiveDraw } from '@/features/canvas/live-layer';
 import { exposeForTests } from '@/lib/dev-hook';
 import { evaluated } from '@/lib/perf';
+import { SceneIndex } from '@/features/geometry/scene-index';
 
 interface Clock {
   subscribe(fn: () => void): () => void;
@@ -56,6 +57,23 @@ export const settledRuns = {
     return () => void listeners.delete(fn);
   },
 };
+
+/**
+ * The main thread's scene index (2.5): each drawn object's placed bounds from the latest answer, in
+ * artboard units, for hit testing (2.6) and the on-screen query. Only boxes that changed move.
+ */
+export const sceneIndex = new SceneIndex();
+
+function indexBounds(result: EvalResult): void {
+  const seen = new Set<string>();
+  const b = result.bounds;
+  for (let i = 0; i < b.length; i += 5) {
+    const id = result.order[b[i]!]!;
+    seen.add(id);
+    sceneIndex.update(id, { x: b[i + 1]!, y: b[i + 2]!, w: b[i + 3]! - b[i + 1]!, h: b[i + 4]! - b[i + 2]! });
+  }
+  if (sceneIndex.size > seen.size) sceneIndex.retain(id => seen.has(id));
+}
 
 /** Returns false when a picture the worker skipped is no longer cached (the next ask must send `have` again). */
 function take(result: EvalResult, doc: DocumentV2): boolean {
@@ -95,6 +113,9 @@ function take(result: EvalResult, doc: DocumentV2): boolean {
   }
   evaluated.slowest = slowest;
   evaluated.objects = Object.keys(result.timings).length;
+  evaluated.culled = result.culled;
+  evaluated.drawn = result.order.length - result.culled;
+  indexBounds(result);
   const live: LiveDraw[] = result.live.map(l => ({ id: l.id, items: l.style, matrix: l.matrix, opacity: l.placement.opacity }));
   settled = { frame: result.frame, runs, views, live, result };
   // The answer is for the document as it was asked about; a drag has moved on since. Its live objects
@@ -194,7 +215,7 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
     const offDisplay = display.subscribe(() => ask());
     const offQuality = quality.subscribe(() => ask());
     ask();
-    exposeForTests('evaluator', { ask, settled: settledRuns.get, cache: pictureCache, display });
+    exposeForTests('evaluator', { ask, settled: settledRuns.get, cache: pictureCache, display, sceneIndex });
     return () => {
       gone = true;
       offClock();

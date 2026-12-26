@@ -1,6 +1,7 @@
 import { Application, Container, Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { CROSS, layout, type Point } from './handles';
+import { createCameraWorld } from './display';
 import { createOverlay } from './overlay';
 
 const W = 320, H = 240;
@@ -72,4 +73,14 @@ describe('V5: handle size and line width on screen', () => {
       expect(lit2).toBe(1);
       expect(lit).toBeGreaterThanOrEqual(1);
     });
+});
+
+describe('render groups (2.5)', () => {
+  it('the overlay is a render group; the camera container is not (its screen-space masks need it plain)', () => {
+    const world = createCameraWorld({ Container });
+    const overlay = createOverlay({ Container, Graphics });
+    expect(world.isRenderGroup).toBe(false);
+    expect(world.label).toBe('camera');
+    expect(overlay.container.isRenderGroup).toBe(true);
+  });
 });

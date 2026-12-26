@@ -12,6 +12,7 @@ import { resolveParam, resolveTransform, type ResolveContext } from '@/features/
 import type { DocObject, DocumentV2, GeneratorObject, Id, Param, ParamValue, PathData, ShapeObject } from '@/features/document/types';
 import { compileStyle } from '@/features/style/compile';
 import { kernel } from '@/features/geometry/kernel';
+import { rectOfBox, SceneIndex } from '@/features/geometry/scene-index';
 import { mulberry32 } from '@/features/geometry/noise';
 import { createGeo } from '@/geo/geo.js';
 import { FPS } from '@/lib/sketch-types';
@@ -172,6 +173,8 @@ export interface EvaluatorOptions {
 export class Evaluator {
   readonly replica: Replica;
   private readonly cache = new Map<Id, { geometry?: StageResult; styled?: StageResult; placed?: StageResult }>();
+  /** Each object's last bounds (placed, else geometry), for demand's view query (2.5). */
+  readonly index = new SceneIndex();
   private readonly runners = new Map<string, ReturnType<ReturnType<typeof createNodes>['runner']>>();
   private latest = 0;
   private shuffle: number | undefined;
@@ -189,11 +192,13 @@ export class Evaluator {
   applyPatches(patches: readonly Patch[]): void {
     this.replica.applyPatches(patches);
     for (const id of this.cache.keys()) if (!(id in this.doc.objects)) this.cache.delete(id);
+    this.index.retain(id => id in this.doc.objects);
   }
 
   load(doc: DocumentV2): void {
     this.replica.load(doc);
     this.cache.clear();
+    this.index.clear();
     this.runners.clear();
   }
 
@@ -297,6 +302,12 @@ export class Evaluator {
     let row = this.cache.get(id);
     if (!row) this.cache.set(id, (row = {}));
     row[stage] = result;
+    // The index holds the bounds demand reads: placed, else geometry. Unchanged bounds touch nothing.
+    if (stage !== 'styled') {
+      const b = row.placed?.bounds ?? row.geometry?.bounds;
+      if (b) this.index.update(id, rectOfBox(b));
+      else this.index.remove(id);
+    }
     return result;
   }
 
@@ -315,6 +326,7 @@ export class Evaluator {
       previews: o.previews,
       export: o.export,
       bounds: id => (this.last(id, 'placed') ?? this.last(id, 'geometry'))?.bounds ?? undefined,
+      inView: view => new Set(this.index.search(rectOfBox(view))),
       timeful: this.timeful,
     });
     const refs = referenceMap(doc);

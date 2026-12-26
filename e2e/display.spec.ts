@@ -5,7 +5,11 @@ type Gac = {
   openProject(raw: unknown): Promise<void>;
   readScreenPixel(x: number, y: number): number[];
   camera: { get(): { x: number; y: number; k: number } };
-  evaluator?: { settled(): { runs: unknown[]; live: unknown[]; result: { live: unknown[] } | null }; display: { setLive(ids: string[]): void } };
+  evaluator?: {
+    settled(): { runs: unknown[]; live: unknown[]; result: { live: unknown[]; culled: number; order: string[] } | null };
+    display: { setLive(ids: string[]): void };
+    sceneIndex: { searchPoint(p: { x: number; y: number }, margin?: number): string[] };
+  };
 };
 
 const fixed = (value: unknown) => ({ value, main: { kind: 'fixed' }, extras: [] });
@@ -74,4 +78,24 @@ test('vector runs show on the canvas, and a live shape is never drawn twice', as
   await page.evaluate(() => (window.__gac as unknown as Gac).evaluator!.display.setLive([]));
   await page.waitForFunction(() => (window.__gac as unknown as Gac).evaluator?.settled().live.length === 0);
   expect(Math.abs((await probe(200, 200))[1]! - 128)).toBeLessThanOrEqual(2);
+});
+
+// 2.5: an object off-screen is culled (not computed or drawn), and the main thread's scene index holds
+// every drawn object's bounds for hit testing.
+test('an off-screen shape is culled, and the scene index holds the drawn bounds', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!window.__gac?.openProject && !!window.__gac.camera);
+  const far = { ...doc, root: ['red', 'far'], objects: { red: doc.objects.red, far: square('far', 20000, 20000, 20100, 20100, '#00ff00') } };
+  await page.evaluate(d => (window.__gac as unknown as Gac).openProject(d), far);
+  // The first answer computes both (the far one's bounds are not known yet); the next one culls it.
+  await page.waitForFunction(() => (window.__gac as unknown as Gac).evaluator?.settled().result?.order.length === 2);
+  await page.evaluate(() => window.__gac.camera.set({ ...window.__gac.camera.get(), x: window.__gac.camera.get().x + 1 }));
+  await expect.poll(() => page.evaluate(() => (window.__gac as unknown as Gac).evaluator!.settled().result!.culled)).toBe(1);
+  const hits = await page.evaluate(() => {
+    const i = (window.__gac as unknown as Gac).evaluator!.sceneIndex;
+    return { red: i.searchPoint({ x: 200, y: 200 }), far: i.searchPoint({ x: 20050, y: 20050 }), none: i.searchPoint({ x: 10000, y: 10000 }) };
+  });
+  expect(hits.red).toEqual(['red']);
+  expect(hits.far).toEqual(['far']);
+  expect(hits.none).toEqual([]);
 });

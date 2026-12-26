@@ -2,6 +2,7 @@
 // runs, interleaved in document order), live objects (drawn from geometry each pointer frame while a
 // gesture holds them) and the overlay (handles, in screen space). This module holds the facts the
 // evaluator requests need: the canvas size in CSS pixels and which objects are live.
+import type { Container } from 'pixi.js';
 import type { CameraState } from './camera';
 
 export interface Rect {
@@ -48,4 +49,15 @@ export const display = {
 /** The world rect on screen for a camera over a canvas of `w` × `h` CSS pixels. */
 export function visibleRect(t: CameraState, w: number, h: number): Rect {
   return { x: -t.x / t.k, y: -t.y / t.k, w: w / t.k, h: h / t.k };
+}
+
+/**
+ * The camera's container: the layers, checkerboard and artboard sit in it in artboard units, and the
+ * camera moves and scales it. Not a render group: made one (2.5), the board's screen-space mask and the
+ * snapshot split drew in the wrong place (e2e display and snapshots), because a render group's children
+ * are placed by its GPU transform while those masks are laid out in screen space. The overlay is the
+ * render group (overlay.ts).
+ */
+export function createCameraWorld(pixi: { Container: typeof Container }): Container {
+  return new pixi.Container({ label: 'camera' });
 }

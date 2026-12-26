@@ -140,7 +140,8 @@ export const owned = {
 export const cached = { thumbnails: 0, pictures: 0 };
 
 /** The evaluator's slowest object in its last answer (geometry, style and raster), for the HUD. */
-export const evaluated: { slowest: { name: string; ms: number } | null; objects: number } = { slowest: null, objects: 0 };
+/** The evaluator's last answer: its slowest object, objects computed, and drawn objects shown or culled off-screen (2.5). */
+export const evaluated: { slowest: { name: string; ms: number } | null; objects: number; drawn: number; culled: number } = { slowest: null, objects: 0, drawn: 0, culled: 0 };
 
 /** React commits per panel, counted by a dev-only <Profiler>, for "no commit during a gesture" checks. */
 export const commits: Record<string, number> = {};

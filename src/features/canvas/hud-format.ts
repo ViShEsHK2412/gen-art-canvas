@@ -17,6 +17,8 @@ export interface HudInput {
   contexts: number;
   /** The evaluator's slowest object in its last answer, or null with no vector objects. */
   evaluator?: { name: string; ms: number } | null;
+  /** Vector objects drawn this frame and those culled off-screen (2.5), or null with none. */
+  culling?: { drawn: number; culled: number } | null;
   bitmapBytes: number;
   cacheBytes: number;
 }
@@ -52,6 +54,7 @@ export function hudLines(h: HudInput): HudLine[] {
     { label: 'Cursor', value: formatCursor(h.cursor) },
     { label: 'RGBA', value: formatRgba(h.rgba) },
     { label: 'Evaluator', value: h.evaluator ? `${formatMs(h.evaluator.ms)} · ${h.evaluator.name}` : '—' },
+    { label: 'Drawn', value: h.culling ? `${h.culling.drawn.toLocaleString('en')} · ${h.culling.culled.toLocaleString('en')} culled` : '—' },
     { label: 'Contexts', value: String(h.contexts), warn: h.contexts > CONTEXT_WARN },
     { label: 'Bitmaps', value: formatMb(h.bitmapBytes) },
     { label: 'Cache', value: formatMb(h.cacheBytes) },

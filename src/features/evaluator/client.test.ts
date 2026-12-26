@@ -12,6 +12,7 @@ const answer = (r: EvalRequest, close = vi.fn()): EvalResult => ({
   live: [],
   bounds: new Float32Array(0),
   order: [],
+  culled: 0,
   timings: {},
   errors: {},
 });

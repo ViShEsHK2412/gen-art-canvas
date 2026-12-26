@@ -76,10 +76,12 @@ export interface EvalResult {
   superseded?: true;
   runs: RunPicture[];
   live: LiveObject[];
-  /** [objIndex, x0, y0, x1, y1] × n: objIndex counts the drawn objects, bottom to top. */
+  /** [objIndex, x0, y0, x1, y1] × n: objIndex counts the drawn objects, bottom to top. A culled object gives its last known bounds. */
   bounds: Float32Array;
   /** The drawn objects bounds refers to, bottom to top. */
   order: Id[];
+  /** Drawn objects left out of this frame because they are off-screen (2.5): computed at most to their geometry. */
+  culled: number;
   timings: Record<Id, { geometry: number; style: number; raster: number }>;
   errors: Record<Id, string>;
 }
