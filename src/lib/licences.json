@@ -256,6 +256,24 @@
       "name": "Radix UI primitives (used inside cmdk)",
       "url": "https://www.radix-ui.com/primitives",
       "shipped": "bundle"
+    },
+    {
+      "name": "Excalidraw (snapping, ported)",
+      "version": "c2afe49b",
+      "license": "MIT",
+      "url": "https://github.com/excalidraw/excalidraw",
+      "shipped": "bundle",
+      "licenseFrom": "src/features/geometry/ports/LICENSES/excalidraw.txt",
+      "credit": "Snap targets, equal-gap search and guide lines ported from packages/excalidraw/snapping.ts (src/features/geometry/ports/excalidraw-snapping.ts)."
+    },
+    {
+      "name": "Graphite (snapping tunables, ported)",
+      "version": "0d716bed",
+      "license": "MIT",
+      "url": "https://github.com/GraphiteEditor/Graphite",
+      "shipped": "bundle",
+      "licenseFrom": "src/features/geometry/ports/LICENSES/graphite.txt",
+      "credit": "Snap reach, release and switch margins and the hold-and-unseat rule from libraries/snapping (src/features/geometry/ports/graphite-snap-tunables.ts)."
     }
   ]
 }

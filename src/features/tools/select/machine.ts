@@ -28,7 +28,10 @@ import { angleAbout, frameToWorld, multiply, resize, snapAngle, translation, typ
 import { resizeCursor, rotateCursor } from '@/features/canvas/cursors';
 import { grabAt, handleAngle, layoutHandles, type Grab, type HandleLayout } from './handles';
 import { ownCentre, resizeObjects, rotateObjects, type TransformContext } from './transform-ops';
-import { pathsBox, shapePlacement } from '../hit-test';
+import { shapePlacement } from '../hit-test';
+import { createSnapSession, measureBetween, snapBox, type SnapResult, type SnapSession } from '../snap/session';
+import { boundsOf, isSquare, shapeFrame, snapBoxFor, snapTargets, toSnapDraw } from './snap-targets';
+import type { SnapBox } from '@/features/geometry/ports/excalidraw-snapping';
 
 export interface SelectIndex {
   search(r: Rect): string[];
@@ -166,6 +169,46 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     else select([id]);
   };
 
+  // ---- snapping (2.11) --------------------------------------------------------------------------------
+  const viewRect = (): Rect => {
+    const t = camera.get();
+    const { w, h } = deps.viewport();
+    const [x0, y0] = toWorld(t, 0, 0), [x1, y1] = toWorld(t, w, h);
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+  /** A snapping session for `moving`, against what is in view and the artboard. */
+  const startSnap = (moving: SnapBox, leaves: readonly Id[], o: { gaps: boolean; distances: boolean }): SnapSession => {
+    const doc = deps.doc();
+    const reference = snapTargets({ doc, frame: deps.frame(), view: viewRect(), search: r => deps.index.search(r), outline: id => outline(id)?.bbox, exclude: new Set(leaves) });
+    const art = api.artboard();
+    return createSnapSession(moving, reference, { ...o, pointsOnly: [snapBox([0, 0, art.width, art.height])] });
+  };
+  /** Snapping is on unless the View menu turned it off; Ctrl or ⌘ held inverts it. */
+  const snapOn = (k: ModifierKeys) => api.snapping() !== k.ctrl;
+  const snapFrame = (to: GesturePoint, k: ModifierKeys, axes?: { x: boolean; y: boolean }) => ({ zoom: camera.get().k, enabled: snapOn(k), pointer: to, now: performance.now(), axes });
+  let snapShown = false;
+  const showSnap = (r: SnapResult | null) => {
+    const has = !!r && (r.lines.length > 0 || r.distances.length > 0);
+    if (!has && !snapShown) return;
+    snapShown = has;
+    api.showSnap(has ? toSnapDraw(r!.lines, r!.distances, camera.get()) : null);
+  };
+  /** The selection as one snapping box: a lone object keeps its own (turned) points. */
+  const selectionSnapBox = (ids: readonly Id[]): SnapBox | null => {
+    const doc = deps.doc();
+    const boxes = ids.map(id => outline(id)?.bbox).filter((b): b is Rect => !!b);
+    const u = union(boxes);
+    if (!u) return null;
+    return ids.length === 1 ? snapBoxFor(doc, ids[0]!, deps.frame(), u) : snapBox(boundsOf(u));
+  };
+  /** Alt with a selection, over another object: the distances between them (Figma, Graphite). */
+  const measure = (alt: boolean) => {
+    const sel = deps.selection();
+    const a = alt && hover !== null && sel.length && !machine?.active && !transforming ? union(sel.map(id => outline(id)?.bbox).filter((b): b is Rect => !!b)) : null;
+    const b = a && hover !== null ? outline(hover)?.bbox : undefined;
+    showSnap(a && b ? { offset: { x: 0, y: 0 }, lines: [], distances: measureBetween(boundsOf(a), boundsOf(b)) } : null);
+  };
+
   // ---- the transform handles (2.10) -------------------------------------------------------------------
   /** A pivot the user dragged (Alt+drag the cross), for this selection only. */
   let pivotSet: { key: string; at: [number, number] } | null = null;
@@ -184,10 +227,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     let anchor: [number, number] | null = null;
     if (lone?.kind === 'shape') {
       const p = shapePlacement(lone, deps.frame());
-      const b = pathsBox(lone.source.paths);
-      const r = (p.rotation * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
-      const lx = (b.x + b.w / 2 - p.ax) * p.kx, ly = (b.y + b.h / 2 - p.ay) * p.ky;
-      frame = { cx: p.ax + lx * c - ly * s + p.x, cy: p.ay + lx * s + ly * c + p.y, w: b.w * Math.abs(p.kx), h: b.h * Math.abs(p.ky), rotation: p.rotation };
+      frame = shapeFrame(lone, deps.frame());
       anchor = [p.ax + p.x, p.ay + p.y];
     } else {
       const box = union(ids.map(id => outline(id)?.bbox).filter((x): x is Rect => !!x));
@@ -251,6 +291,14 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     let handleAt: [number, number] = [0, 0];
     if (g.kind === 'resize') handleAt = frameToWorld(s.frame, (g.handle.hx * s.frame.w) / 2, (g.handle.hy * s.frame.h) / 2);
     const startAngle = angleAbout(s.pivot[0], s.pivot[1], pwx, pwy);
+    // The dragged handle snaps as one point, on the axes it moves; never on a turned frame.
+    let snap: SnapSession | null = null;
+    let snapAxes = { x: true, y: true };
+    if (g.kind === 'resize' && isSquare(s.frame.rotation)) {
+      const turned = Math.round(s.frame.rotation / 90) % 2 !== 0;
+      snapAxes = { x: (turned ? g.handle.hy : g.handle.hx) !== 0, y: (turned ? g.handle.hx : g.handle.hy) !== 0 };
+      snap = startSnap({ bounds: [handleAt[0], handleAt[1], handleAt[0], handleAt[1]], points: [handleAt] }, leaves, { gaps: false, distances: false });
+    }
     const cursor = cursorFor(g, toScreenFrame(s.frame), at);
     transforming = true;
     const tool = new GestureMachine({
@@ -268,7 +316,14 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
         }
         if (!gesture) return;
         if (g.kind === 'resize') {
-          const r = resize(s.frame, g.handle as Handle, { x: wx + handleAt[0] - pwx, y: wy + handleAt[1] - pwy }, { proportional: k.shift || s.even, fromCentre: k.alt });
+          let dx = wx - pwx, dy = wy - pwy;
+          if (snap) {
+            const sr = snap.update({ x: dx, y: dy }, snapFrame(to, k, snapAxes));
+            dx += sr.offset.x;
+            dy += sr.offset.y;
+            showSnap(sr);
+          }
+          const r = resize(s.frame, g.handle as Handle, { x: handleAt[0] + dx, y: handleAt[1] + dy }, { proportional: k.shift || s.even, fromCentre: k.alt });
           if (!individual) gesture.update(resizeObjects(doc, s.ids, r.map, ctx));
           else {
             // Each object about its own centre: the same stretch, moved to sit on it.
@@ -300,6 +355,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     });
     const finish = () => {
       transforming = false;
+      snap = null;
+      showSnap(null);
       deps.setLive([]);
       showPill(null);
       setCursor('');
@@ -386,6 +443,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     const p = leaf ? pick(doc, leaf, level()) : null;
     let pending: { id: Id; shift: boolean } | null = null;
     let origin = { x: 0, y: 0 };
+    let snap: SnapSession | null = null;
     if (p) {
       entered = p.entered;
       if (!selected(p.id)) select(k.shift ? [...before, p.id] : [p.id]);
@@ -408,6 +466,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
           deps.flush?.();
           translate = startTranslate(deps.store, deps.doc(), ids, deps.frame());
           live(translate.moving);
+          const box = selectionSnapBox(ids);
+          snap = box && startSnap(box, translate.moving, { gaps: true, distances: true });
           return;
         }
         marquee = { from, to: from, mode: 'enclose', locked: null, base: k.shift ? before : [], ids: [] };
@@ -416,7 +476,18 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
         if (translate) {
           const [wx, wy] = toWorld(camera.get(), to.x, to.y);
           let dx = wx - origin.x, dy = wy - origin.y;
-          if (keysNow.shift) [dx, dy] = lockAxis(dx, dy);
+          let axes = { x: true, y: true };
+          if (keysNow.shift) {
+            // The lock first, then snapping along the axis it left free; none on a 45° lock.
+            [dx, dy] = lockAxis(dx, dy);
+            axes = { x: dx !== 0 && dy === 0, y: dy !== 0 && dx === 0 };
+          }
+          if (snap) {
+            const r = snap.update({ x: dx, y: dy }, snapFrame(to, keysNow, axes));
+            dx += r.offset.x;
+            dy += r.offset.y;
+            showSnap(r);
+          }
           translate.update(dx, dy, keysNow.alt);
           live(translate.moving);
           return;
@@ -438,6 +509,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
         if (translate) {
           translate.commit();
           translate = null;
+          snap = null;
+          showSnap(null);
           deps.setLive([]);
           return;
         }
@@ -452,6 +525,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
           // Esc mid-drag: everything back where it was, copies gone, no undo step.
           translate.cancel();
           translate = null;
+          snap = null;
+          showSnap(null);
           deps.setLive([]);
         }
         // Esc mid-marquee: the selection as it was before the press.
@@ -509,8 +584,15 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     const leaf = leafAt(local(e), e.pointerType === 'touch');
     const p = leaf ? pick(deps.doc(), leaf, level()) : null;
     setHover(p && !selected(p.id) ? p.id : null);
+    measure(e.altKey);
   };
-  const leave = () => setHover(null);
+  const leave = () => {
+    setHover(null);
+    measure(false);
+  };
+  const offMeasure = keys.subscribe(k => {
+    if (!machine?.active && !transforming) measure(k.alt);
+  });
 
   // ---- nudges ---------------------------------------------------------------------------------------
   const merge = createNudgeMerge();
@@ -554,7 +636,10 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
   el.addEventListener('pointerdown', down);
   el.addEventListener('pointermove', move);
   el.addEventListener('pointerleave', leave);
-  const offCamera = camera.subscribe(redraw);
+  const offCamera = camera.subscribe(() => {
+    redraw();
+    if (!machine?.active && !transforming) measure(keys.get().alt);
+  });
   const offDoc = deps.subscribe(() => {
     // An entered group the selection left (a layer list click elsewhere) is left too.
     const e = level();
@@ -612,6 +697,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       offCamera();
       offDoc();
       offTool();
+      offMeasure();
+      api.showSnap(null);
       api.showSelection(null);
       if (selectTool.current === tool) selectTool.current = null;
     },

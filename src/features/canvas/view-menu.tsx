@@ -17,9 +17,11 @@ export interface ViewOptions {
   hoverOutline: boolean;
   /** Rotate and scale each selected object about its own centre (2.10, V §2.4). */
   individualOrigins: boolean;
+  /** Snap moves and resizes to other objects, the artboard and equal gaps (2.11). Ctrl or ⌘ inverts it while held. */
+  snapping: boolean;
 }
 
-export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false, hoverOutline: true, individualOrigins: false };
+export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false, hoverOutline: true, individualOrigins: false, snapping: true };
 
 /** The token each ground uses, for Pixi (read through the browser) and the CSS around the canvas. */
 export const GROUND_TOKEN: Record<Ground, string> = {
@@ -47,6 +49,7 @@ export function viewOptions(saved: Record<string, unknown>): ViewOptions {
     hud: typeof v.hud === 'boolean' ? v.hud : DEFAULT_VIEW.hud,
     hoverOutline: typeof v.hoverOutline === 'boolean' ? v.hoverOutline : DEFAULT_VIEW.hoverOutline,
     individualOrigins: typeof v.individualOrigins === 'boolean' ? v.individualOrigins : DEFAULT_VIEW.individualOrigins,
+    snapping: typeof v.snapping === 'boolean' ? v.snapping : DEFAULT_VIEW.snapping,
   };
 }
 
@@ -86,6 +89,7 @@ export function ViewMenu({ options, onChange, commands, compare, trigger }: { op
         <Menu.CheckboxItem label="HUD" shortcut={['Alt', 'H']} checked={options.hud} onCheckedChange={hud => onChange({ hud })} />
         <Menu.CheckboxItem label="Hover outline" checked={options.hoverOutline} onCheckedChange={hoverOutline => onChange({ hoverOutline })} />
         <Menu.CheckboxItem label="Individual origins" checked={options.individualOrigins} onCheckedChange={individualOrigins => onChange({ individualOrigins })} />
+        <Menu.CheckboxItem label="Snapping" checked={options.snapping} onCheckedChange={snapping => onChange({ snapping })} />
         <Menu.Separator />
         <Menu.Group label="Canvas ground">
           <Menu.RadioGroup value={options.ground} onValueChange={v => onChange({ ground: v as Ground })}>

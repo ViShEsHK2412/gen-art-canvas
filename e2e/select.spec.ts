@@ -140,11 +140,12 @@ test('a drag moves the selection as one undo step, and Esc mid-drag puts it back
   expect(y).toBeCloseTo(30, 0);
   await page.keyboard.press('Control+z');
   expect(await posOf(page, 'a')).toEqual([0, 0]);
-  // A multi-selection drags by any member.
+  // A multi-selection drags by any member. 30 px keeps clear of every snap target (60 would put the
+  // bottom edge 10 px from c's top, and snapping, 2.11, would take it there).
   await click(page, 500, 200, ['Shift']);
-  await drag(page, [500, 200], [500, 260]);
-  expect((await posOf(page, 'a'))![1]).toBeCloseTo(60, 0);
-  expect((await posOf(page, 'b'))![1]).toBeCloseTo(60, 0);
+  await drag(page, [500, 200], [500, 230]);
+  expect((await posOf(page, 'a'))![1]).toBeCloseTo(30, 0);
+  expect((await posOf(page, 'b'))![1]).toBeCloseTo(30, 0);
   // Esc mid-drag.
   const [x0, y0] = await at(page, 250, 260);
   await page.mouse.move(x0, y0);
@@ -265,4 +266,64 @@ test('Individual origins turns each selected shape in place', async ({ page }) =
     expect((after[i]!.x0 + after[i]!.x1) / 2).toBeCloseTo((before[i]!.x0 + before[i]!.x1) / 2, 0);
     expect((after[i]!.y0 + after[i]!.y1) / 2).toBeCloseTo((before[i]!.y0 + before[i]!.y1) / 2, 0);
   }
+});
+
+// ---- snapping (2.11) ----------------------------------------------------------------------------------
+
+/** A drag at a human pace (well under the 0.5 px/ms gate), so snaps can catch. */
+async function slowDrag(page: Page, from: [number, number], dx: number, mods: ('Control')[] = []) {
+  const [x0, y0] = await at(page, ...from);
+  const k = await page.evaluate(() => window.__gac.camera.get().k);
+  await page.mouse.move(x0, y0);
+  for (const m of mods) await page.keyboard.down(m);
+  await page.mouse.down();
+  const steps = 24;
+  for (let i = 1; i <= steps; i++) {
+    await page.mouse.move(x0 + (dx * k * i) / steps, y0);
+    await page.waitForTimeout(25);
+  }
+  return { k, x0, y0, release: async () => {
+    await page.mouse.up();
+    for (const m of mods) await page.keyboard.up(m);
+  } };
+}
+
+test('a slow drag snaps a to b’s edge, shows the distances, and holds under jitter', async ({ page }) => {
+  // a's right edge (300) ends 5 art px short of b's left edge (400): it snaps the rest of the way.
+  const d = await slowDrag(page, [200, 200], 95);
+  await expect.poll(async () => (await posOf(page, 'a'))![0]).toBeCloseTo(100, 5);
+  await expect(page.locator('.distance-pill').first()).toBeVisible();
+  // 100 frames of ±1 px jitter with the unsnapped edge 9–11 screen px short: it never lets go.
+  const seen = new Set<number>();
+  for (let i = 0; i < 100; i++) {
+    const gap = 9 + (i % 3); // screen px
+    await page.mouse.move(d.x0 + 100 * d.k - gap, d.y0);
+    seen.add(Math.round((await posOf(page, 'a'))![0]! * 1000) / 1000);
+  }
+  expect([...seen]).toEqual([100]);
+  await d.release();
+  expect((await posOf(page, 'a'))![0]).toBeCloseTo(100, 5);
+  await expect(page.locator('.distance-pill').first()).toBeHidden();
+});
+
+test('Ctrl held, or Snapping off in the View menu, drags without snapping', async ({ page }) => {
+  const d = await slowDrag(page, [200, 200], 95, ['Control']);
+  await d.release();
+  expect((await posOf(page, 'a'))![0]).toBeCloseTo(95, 0);
+  await page.keyboard.press('Control+z');
+  await page.getByRole('button', { name: /View options/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Snapping' }).click();
+  await page.keyboard.press('Escape');
+  const e = await slowDrag(page, [200, 200], 95);
+  await e.release();
+  expect((await posOf(page, 'a'))![0]).toBeCloseTo(95, 0);
+});
+
+test('Alt with a selection shows the distance to the hovered object', async ({ page }) => {
+  await click(page, 200, 200);
+  await page.mouse.move(...(await at(page, 500, 200)));
+  await page.keyboard.down('Alt');
+  await expect(page.locator('.distance-pill').first()).toHaveText('100');
+  await page.keyboard.up('Alt');
+  await expect(page.locator('.distance-pill').first()).toBeHidden();
 });

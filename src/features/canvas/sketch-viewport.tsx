@@ -23,6 +23,7 @@ import type { Overlay, OverlayColors } from './overlay';
 import type { CanvasApi } from './canvas-api';
 import { sceneIndex } from './scene';
 import type { Drag, Grip, HandleLayout } from './handles';
+import { createDistancePills } from './overlays/distance-pills';
 import { cssColor } from './css-color';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
 import { createCamera, fit as fitCamera, toWorld, type Camera, type CameraState } from './camera';
@@ -541,6 +542,17 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       artboard: () => art.current,
       sketchBox: id => sketchBoxes.get(id) ?? null,
       individualOrigins: () => viewRef.current.individualOrigins,
+      snapping: () => viewRef.current.snapping,
+      showSnap(d) {
+        const sc = scene.current;
+        if (!sc) return;
+        const frame = hostRef.current?.closest('.canvas-frame') ?? undefined;
+        ink.current ??= { ink: cssColor('--_ink', frame), fill: cssColor('--_ink-fill', frame) };
+        const shown = presentingRef.current ? null : d;
+        sc.overlay.showSnap(shown, sc.app.renderer.resolution, ink.current);
+        pills.show(shown?.distances ?? []);
+        sc.requestRender();
+      },
       showSelection(d) {
         const sc = scene.current;
         if (!sc) return;
@@ -555,16 +567,20 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         handleClick.current = fn;
       },
     };
+    const pills = createDistancePills(el);
     const off = onCanvas(api);
     return () => {
       off?.();
       handleClick.current = null;
+      pills.destroy();
+      scene.current?.overlay.showSnap(null, 1, ink.current ?? { ink: '', fill: '' });
       scene.current?.overlay.showSelection(null, 1, ink.current ?? { ink: '', fill: '' });
     };
   }, [ready, onCanvas, camera, gesture, sketchBoxes]);
   useEffect(() => {
     const sc = scene.current;
     if (presenting && sc) {
+      sc.overlay.showSnap(null, 1, ink.current ?? { ink: '', fill: '' });
       sc.overlay.showSelection(null, 1, ink.current ?? { ink: '', fill: '' });
       sc.requestRender();
     }

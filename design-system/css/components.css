@@ -1313,7 +1313,7 @@ html[data-resizing] * { user-select: none; }
 /* The Zoom tool's drag (2.7): the rectangle it will frame. */
 .zoom-rect { position: absolute; pointer-events: none; border: var(--border-width-hairline) solid var(--color-fg-primary); background: var(--color-control-hover); }
 /* The angle while rotating with the select tool (2.10): a micro pill beside the pointer. */
-.angle-pill { position: absolute; top: 0; left: 0; pointer-events: none; padding: var(--space-1) var(--space-2); font-size: var(--font-size-micro); line-height: var(--font-leading-tight); font-variant-numeric: tabular-nums; color: var(--color-fg-primary); background: var(--color-surface-base); border: var(--border-width-hairline) solid var(--color-line-subtle); }
+.angle-pill, .distance-pill { position: absolute; top: 0; left: 0; pointer-events: none; padding: var(--space-1) var(--space-2); font-size: var(--font-size-micro); line-height: var(--font-leading-tight); font-variant-numeric: tabular-nums; color: var(--color-fg-primary); background: var(--color-surface-base); border: var(--border-width-hairline) solid var(--color-line-subtle); }
 /* Present mode: the canvas alone, fullscreen or (when fullscreen is refused) over the whole window. */
 .canvas-frame[data-present="window"] { position: fixed; inset: 0; z-index: var(--z-dialog); }
 .canvas-frame[data-present][data-idle], .canvas-frame[data-present][data-idle] * { cursor: none; }

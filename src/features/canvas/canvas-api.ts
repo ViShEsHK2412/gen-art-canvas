@@ -4,6 +4,7 @@
 import type { RefObject } from 'react';
 import type { Camera } from './camera';
 import type { SelectionDraw } from './overlays/selection';
+import type { SnapDraw } from './overlays/snap-guides';
 import type { CanvasGesture } from './use-canvas-keys';
 import type { ModifierKeys } from '@/features/input/modifiers-keys';
 
@@ -19,6 +20,10 @@ export interface CanvasApi {
   sketchBox(id: string): { corners: [number, number][]; anchor: [number, number] } | null;
   /** View menu › Individual origins: each object rotates and scales about its own centre (2.10). */
   individualOrigins(): boolean;
+  /** View menu › Snapping (2.11). */
+  snapping(): boolean;
+  /** Draws the snap guides and distance pills (2.11), canvas px; null clears them. */
+  showSnap(draw: SnapDraw | null): void;
   /** Draws the hover outline, selection and marquee; null clears them. Hidden while presenting. */
   showSelection(draw: SelectionDraw | null): void;
   /**

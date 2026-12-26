@@ -6,6 +6,7 @@ import type { Container as PixiContainer, Graphics as PixiGraphics } from 'pixi.
 import { CROSS, type HandleLayout } from './handles';
 import { dashed, line } from './overlays/lines';
 import { drawSelection, type SelectionDraw } from './overlays/selection';
+import { drawSnapGuides, type SnapDraw } from './overlays/snap-guides';
 
 export { dashed, line } from './overlays/lines';
 
@@ -56,6 +57,8 @@ export interface Overlay {
   show(layout: HandleLayout | null, colors: OverlayColors): void;
   /** Shows the hover outline, the selection and the marquee (2.8), or nothing for null. */
   showSelection(draw: SelectionDraw | null, dpr: number, colors: OverlayColors): void;
+  /** Shows the snap guides and distance lines (2.11), or nothing for null. */
+  showSnap(draw: SnapDraw | null, dpr: number, colors: OverlayColors): void;
   destroy(): void;
 }
 
@@ -65,7 +68,8 @@ export function createOverlay(pixi: PixiParts): Overlay {
   const g = new pixi.Graphics({ label: 'handles', roundPixels: false });
   // Under the handles: they stay on top of the outlines they share edges with.
   const sel = new pixi.Graphics({ label: 'selection', roundPixels: false });
-  container.addChild(sel, g);
+  const guides = new pixi.Graphics({ label: 'snap', roundPixels: false });
+  container.addChild(sel, guides, g);
   return {
     container,
     show(layout, colors) {
@@ -78,6 +82,10 @@ export function createOverlay(pixi: PixiParts): Overlay {
     showSelection(draw, dpr, colors) {
       if (!draw) sel.clear();
       else drawSelection(sel, draw, dpr, colors);
+    },
+    showSnap(draw, dpr, colors) {
+      if (!draw) guides.clear();
+      else drawSnapGuides(guides, draw, dpr, colors);
     },
     destroy() {
       container.destroy({ children: true });
