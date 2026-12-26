@@ -13,7 +13,7 @@ This document is the specification for the editor's interface. The tokens, the C
 | Icons | Lucide 1.89.0 (ISC), compiled to one sprite, named by job. |
 | Density | A professional tool: 28px default controls, 13px UI text. |
 | Showcase | `npm run showcase`, then open http://localhost:4173/showcase/ |
-| Checks | `npm run check` (tokens, contrast, icons, 11 lint rules) |
+| Checks | `npm run check` (tokens, contrast, icons, 12 stylesheet and screen rules, outtrue lint) |
 
 ---
 
@@ -206,7 +206,7 @@ An error banner adds a 2px white leading edge, the alert icon, a bold title and 
 
 ### 5.2 Typography
 
-Inter 4.1 variable, self-hosted (`fonts/InterVariable.woff2`), `font-display: swap`, `font-optical-sizing: auto` (the `opsz` axis switches between Text and Display cuts by size).
+Inter 4.1 variable, self-hosted (`fonts/InterVariable.woff2`), `font-display: swap`, `font-optical-sizing: auto` (the `opsz` axis switches between Text and Display cuts by size). While Inter loads, text shows in `Inter Fallback`: local Arial resized to Inter's metrics (`size-adjust`, ascent, descent and line-gap overrides in base.css), so nothing changes width when Inter swaps in.
 
 **Features.** UI: `ss07` Square punctuation and `ss08` Square quotes, so no curve appears in chrome. Code: adds `ss02` Disambiguation (distinguishes l, I, 1, 0 and O). Every number that changes while you watch (inspector values, timecode, counters, frame numbers, the ruler) uses `font-variant-numeric: tabular-nums slashed-zero` (the `.num` class).
 
@@ -386,7 +386,7 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | Tool | `.tool` | — | — | React ready |
 | Toolbar | `.toolbar` | — | — | React ready |
 | SegmentedControl | `.segmented` | — | — | css ready |
-| Field | `.field` (label, control, help, error) | — | — | React ready |
+| Field | `.field` (label, control, help, error) | — | — | React ready (Field, and the label inside TextField, Select) |
 | TextInput / TextArea / Search | `.input`, `.input-wrap` | — | — | React ready |
 | InlineField | `.inline-field` | — | row, toolbar | React ready |
 | Select | `.select` (native) | — | — | React ready |
@@ -403,11 +403,11 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | PropertyRow | `.prop` | — | — | React ready |
 | TreeRow | `.row` | — | — | React ready |
 | Badge | `.badge` | neutral, strong, inverse | — | React ready |
-| Status | `.status` | idle, running, ok, warning, error | — | React ready |
+| Status | `.status` | idle, running, ok, warning, error | — | React ready (`hideLabel` for a mark in a dense row) |
 | Message | `.message` | info, error | — | React ready |
-| Tooltip | `.tooltip` | — | — | css ready |
-| Menu | `.menu` | — | — | css ready |
-| Popover | `.popover` | — | — | css ready |
+| Tooltip | `.tooltip` | — | — | React ready |
+| Menu | `.menu` | — | — | React ready |
+| Popover | `.popover` | — | — | React ready |
 | Dialog | `dialog.dialog` | — | sm, md | React ready |
 | Toast | `.toast` | — | — | css ready |
 | Progress | `.progress` | determinate, indeterminate | — | React ready |
@@ -419,7 +419,7 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | Graph parts | `.graph`, `.node`, `.port`, GraphCanvas, GraphPort | node state: normal, selected, error, bypassed; port type: value, geometry, field | xyflow | built |
 | Canvas overlays | `.selection`, `.handle`, `.size-label`, `.guide` | — | — | css ready |
 | Splitter | `.splitter` | vertical, horizontal | — | React ready |
-| CommandPalette | `.command` inside a dialog | — | — | css ready |
+| CommandPalette | `.command-search` inside a dialog (cmdk) | — | — | built (src/features/input/command-search.tsx) |
 
 State order for every interactive component, strongest first: **disabled, invalid, focus, pressed, hover, selected, rest.** Hover never overrides focus or invalid, and disabled controls ignore hover and press.
 
@@ -771,10 +771,11 @@ Verified against outtrue 0.7.0: planted violations fire `no-raw-values`, `no-reb
 | `no-important` | `!important` outside the reduced-motion block |
 | `icon-button-label` | an icon-only button without `aria-label` |
 | `no-inline-icon` | hand-drawn `<path>` icon markup instead of the sprite |
+| `no-reach-in` | a screen (`src/**/*.tsx` outside the design system) uses a primitive's inner class such as `field__label`; the list is read from the primitives, so it never drifts |
 
-Every rule has been seen failing on a planted case (`--self-test`). Every message names the fix. Exceptions are per line and say why: `/* ds-allow: no-gradient (ruler ticks) */`. Current allowances: the timeline ruler ticks and the graph dot grid (pattern gradients), and the native select's chevron, whose stroke is written into a data URI and documented next to it.
+Every rule has been seen failing on a planted case (`--self-test`). Every message names the fix. Exceptions are per line and say why: `/* ds-allow: no-gradient (ruler ticks) */`. Current allowances: the timeline ruler ticks and the graph dot grid (pattern gradients), the native select's chevron, whose stroke is written into a data URI and documented next to it, the `Inter Fallback` face (inter-only), and command search's rows, which take the menu row's look on purpose (no-reach-in).
 
-**Checks in Phase 0:** outtrue for JSX (§10), plus a CI job that runs `npm run check` and the showcase in a headless browser.
+**JSX checks:** outtrue runs in `npm run lint` (§10). The post-edit hook (`scripts/check-edited.mjs`, wired in `.claude/settings.json`) runs lint and these checks on every file an agent edits. There is no CI job, by the user's choice: `npm run check` runs locally at each phase gate.
 
 **Changing the system**
 1. A new value starts as a role in `tokens.json` with a `$description`. If an existing role fits within tolerance (colour ΔE OK 2, spacing 2px, duration 30ms), use it instead.
@@ -790,4 +791,4 @@ Every rule has been seen failing on a planted case (`--self-test`). Every messag
 - Windows High Contrast and forced-colours rendering of every component.
 - Screen-reader announcements (NVDA, VoiceOver) for the tree, slider, menu and toast.
 - 200% zoom on the dialog and form surfaces.
-- The CodeMirror theme, the xyflow node styling and the dockview theme are specified here but not built.
+- dockview is listed for wrapping but not used; the panels are our own (Panel, Splitter).

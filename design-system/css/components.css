@@ -147,7 +147,9 @@
   /* A narrow window scrolls the toolbar sideways instead of widening the whole page. */
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: none;
+  /* Thin but visible: the only cue, at a narrow width, that more tools sit past the edge. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-control) transparent;
 }
 .toolbar > * { flex-shrink: 0; }
 .toolbar__group { display: flex; align-items: center; gap: var(--space-1); }
@@ -578,7 +580,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .section > summary {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  /* 12px chevron + 8px gap = the rows' 16px driver column + 4px gap, so titles share the labels' edge. */
+  gap: var(--space-4);
   height: var(--size-control-md);
   padding: 0 var(--space-5) 0 var(--space-3);
   list-style: none;
@@ -598,7 +601,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .more > summary {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-4);
   height: var(--size-control-sm);
   margin-inline-start: calc(var(--space-3) * -1);
   list-style: none;

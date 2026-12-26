@@ -16,6 +16,15 @@
   font-display: swap;
   src: url("../fonts/InterVariable-Italic.woff2") format("woff2");
 }
+/* Arial resized to Inter's metrics, shown while Inter loads, so text keeps its width when Inter swaps in. */
+@font-face {
+  font-family: "Inter Fallback"; /* ds-allow: inter-only (metric-matched stand-in while Inter loads) */
+  src: local("Arial");
+  size-adjust: 107.12%;
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+}
 
 *,
 *::before,
