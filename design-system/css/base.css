@@ -79,6 +79,17 @@ a { color: inherit; text-underline-offset: 0.2em; text-decoration-thickness: fro
 /* Forced colours: keep every edge visible, let the system pick colours. */
 @media (forced-colors: active) {
   :focus-visible { outline-color: Highlight; }
+  /* Selection drawn as a fill disappears when the system repaints backgrounds; draw it in Highlight. */
+  .row[aria-selected="true"]::before,
+  .palette-row[aria-selected="true"]::before,
+  .key[data-selected],
+  .playhead, .playhead::before,
+  .splitter[data-dragging]::after,
+  .split-wipe::after { forced-color-adjust: none; background: Highlight; }
+  .command-search__item[data-selected="true"],
+  .menu__item[data-highlighted] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  /* User colours are content: keep them. */
+  .palette-strip, .swatch { forced-color-adjust: none; }
 }
 
 /* Reduced motion: movement and scale go, short opacity changes stay. */

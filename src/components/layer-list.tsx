@@ -1,6 +1,6 @@
 import { InlineField } from '@/design-system/components/inline-field';
 import { memo, useState, type DragEvent, type KeyboardEvent } from 'react';
-import { IconButton } from '@/design-system/components/button';
+import { Button, IconButton } from '@/design-system/components/button';
 import { Icon } from '@/design-system/components/icon';
 import { EmptyState, Status } from '@/design-system/components/feedback';
 import { List, ListRow, type DropEdge } from '@/design-system/components/list';
@@ -229,7 +229,16 @@ function LayerListView({ layers, groups = [], selectedId, statuses, costs, onSel
       </PanelHeader>
       <PanelBody>
         {layers.length === 0 ? (
-          <EmptyState title="No layers yet">Each layer is a sketch. Add one from a preset and shape it with sliders.</EmptyState>
+          <EmptyState
+            title="No layers yet"
+            action={
+              <Button size="sm" icon="plus" onClick={onAdd}>
+                Add layer
+              </Button>
+            }
+          >
+            Each layer is a sketch. Start from a preset and shape it with sliders.
+          </EmptyState>
         ) : (
           <List label="Layers, top first">
             {shown.flatMap((layer, i) => {

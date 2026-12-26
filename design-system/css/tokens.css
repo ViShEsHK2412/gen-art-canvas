@@ -161,6 +161,7 @@
   --duration-overlay: 200ms;
   --duration-move: 240ms;
   --duration-loader: 900ms;
+  --duration-pulse: 1600ms;
 
   /* ease */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
