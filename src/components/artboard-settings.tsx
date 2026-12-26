@@ -33,8 +33,8 @@ export function ArtboardSettings({ artboard, size, onChange, typed }: { artboard
   };
   return (
     <Section title="Artboard">
-      <PropertyRow label="Size">
-        <Select label="Artboard size" hideLabel options={ARTBOARD_SIZES} value={choice} onChange={choose} />
+      <PropertyRow label="Size" htmlFor={`${id}-size`}>
+        <Select id={`${id}-size`} label="Artboard size" hideLabel options={ARTBOARD_SIZES} value={choice} onChange={choose} />
       </PropertyRow>
       <PropertyRow label="Width" htmlFor={`${id}-w`}>
         <div className="flex gap-1">
