@@ -189,6 +189,7 @@
    ========================================================================= */
 .segmented {
   display: inline-flex;
+  max-width: 100%; /* never wider than its column: items shrink and their labels truncate */
   padding: var(--space-px);
   gap: var(--space-px);
   background: var(--color-control-rest);
@@ -202,6 +203,7 @@
   gap: var(--space-2);
   min-width: var(--size-control-md);
   padding: 0 var(--space-5);
+  overflow: hidden;
   border: 0;
   background: transparent;
   color: var(--color-fg-secondary);
@@ -624,9 +626,11 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .section > summary:focus-visible { outline-offset: -2px; }
 /* A header action (Reset) sits over the summary's end as its sibling; the summary keeps room for it. */
 .section-host { position: relative; }
-.section-host > .section > summary { padding-inline-end: calc(var(--space-5) + var(--space-9)); }
+.section-host > .section > summary { padding-inline-end: calc(var(--space-5) + var(--space-9) + var(--space-4)); /* room for a one-word action (Reset) plus a 10px gap before the title's ellipsis */ }
 .section__action { position: absolute; inset-block-start: var(--space-1); inset-inline-end: var(--space-5); display: flex; }
 .section__body { display: grid; gap: var(--space-2); padding: var(--space-1) var(--space-5) var(--space-5); }
+/* An open section scrolled out of the panel skips layout and paint until it comes back (240px guessed until measured). */
+.section__body { content-visibility: auto; contain-intrinsic-size: auto 240px; }
 
 /* More: rows past the first five of a section, folded (Param tiers, AC §9). */
 .more { display: grid; gap: var(--space-2); }

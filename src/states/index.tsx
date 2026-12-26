@@ -16,6 +16,7 @@ import { PaletteFieldPage } from './palette-field-page';
 import { PresetPickerPage } from './preset-picker-page';
 import { CanvasOverlayPage } from './canvas-overlay/page';
 import { CommandSearchPage } from './command-search/page';
+import { DsFloatingPage } from './ds-floating-page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
   'states/sketch-viewport': () => <SketchViewportStates />,
@@ -44,6 +45,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/tooltip': () => <TooltipPage />,
   'states/canvas-overlay': () => <CanvasOverlayPage />,
   'states/command-search': () => <CommandSearchPage />,
+  'states/ds-floating': () => <DsFloatingPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

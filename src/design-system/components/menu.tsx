@@ -1,3 +1,4 @@
+import { ContextMenu as BaseContext } from '@base-ui/react/context-menu';
 import { Menu as Base } from '@base-ui/react/menu';
 import { Children, type ReactElement, type ReactNode } from 'react';
 import type { IconName } from '../icon-names';
@@ -31,13 +32,14 @@ export interface MenuContentProps {
   empty?: string;
 }
 
+const popupBody = (children: ReactNode, empty: string) => (Children.toArray(children).length === 0 ? <p className="menu__empty">{empty}</p> : children);
+
 function MenuContent({ children, side = 'bottom', align = 'start', empty = 'No actions available' }: MenuContentProps) {
   const container = usePortalContainer();
-  const none = Children.toArray(children).length === 0;
   return (
     <Base.Portal container={container}>
       <Base.Positioner side={side} align={align} sideOffset={4} collisionPadding={8} className="menu-positioner">
-        <Base.Popup className="menu">{none ? <p className="menu__empty">{empty}</p> : children}</Base.Popup>
+        <Base.Popup className="menu">{popupBody(children, empty)}</Base.Popup>
       </Base.Positioner>
     </Base.Portal>
   );
@@ -143,3 +145,32 @@ Menu.RadioItem = MenuRadioItem;
 Menu.Separator = MenuSeparator;
 Menu.Group = MenuGroup;
 Menu.Submenu = MenuSubmenu;
+
+/**
+ * The same menu, opened by right-click or the keyboard's menu key (Shift+F10) anywhere over its area
+ * (DESIGN §6.16). Every action in it must also be reachable another way (a toolbar, Ctrl+K): a context
+ * menu is a shortcut, never the only path. Compose it as
+ * <ContextMenu><ContextMenu.Area>…</ContextMenu.Area><ContextMenu.Content>…Menu items…</ContextMenu.Content></ContextMenu>.
+ */
+export function ContextMenu({ children, onOpenChange }: { children: ReactNode; onOpenChange?: (open: boolean) => void }) {
+  return <BaseContext.Root onOpenChange={onOpenChange ? o => onOpenChange(o) : undefined}>{children}</BaseContext.Root>;
+}
+
+/** The region that opens the menu; it renders a div around its children. */
+function ContextMenuArea({ className, children }: { className?: string; children: ReactNode }) {
+  return <BaseContext.Trigger className={className}>{children}</BaseContext.Trigger>;
+}
+
+function ContextMenuContent({ children, empty = 'No actions available' }: { children?: ReactNode; empty?: string }) {
+  const container = usePortalContainer();
+  return (
+    <BaseContext.Portal container={container}>
+      <BaseContext.Positioner collisionPadding={8} className="menu-positioner">
+        <BaseContext.Popup className="menu">{popupBody(children, empty)}</BaseContext.Popup>
+      </BaseContext.Positioner>
+    </BaseContext.Portal>
+  );
+}
+
+ContextMenu.Area = ContextMenuArea;
+ContextMenu.Content = ContextMenuContent;
