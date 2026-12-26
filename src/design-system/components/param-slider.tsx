@@ -90,6 +90,7 @@ export function ParamSlider({ label, id, value, min, max, step, unit, onChange, 
         <input
           className="number__input ps-2"
           aria-label={label}
+          aria-invalid={typing.trim() !== '' && !/^[-+]?[.,]?$/.test(typing.trim()) && !Number.isFinite(parseNumber(typing)) ? true : undefined}
           autoFocus
           value={typing}
           onChange={e => setTyping(e.target.value)}
