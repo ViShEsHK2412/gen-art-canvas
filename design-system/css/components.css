@@ -430,7 +430,10 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .driver[data-driver="live"] { color: var(--color-icon-active); }
 .driver[data-driver="expr"]::before { rotate: 0deg; width: 8px; height: 8px; }
 .driver[data-driver="link"]::before { rotate: 0deg; width: 8px; height: 2px; border-width: 0; background: currentColor; }
-.driver[data-driver="live"]::before { rotate: 0deg; width: 8px; height: 8px; border-width: 0; background: currentColor; animation: pulse 1.6s var(--ease-in-out) infinite; }
+.driver[data-driver="live"]::before { rotate: 0deg; width: 8px; height: 8px; border-width: 0; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .driver[data-driver="live"]::before { animation: pulse var(--duration-pulse) var(--ease-in-out) infinite; }
+}
 @media (hover: hover) {
   .driver:hover:not(:disabled) { color: var(--color-icon-active); }
 }
@@ -588,7 +591,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   align-items: center;
   gap: var(--space-2);
   height: var(--size-panel-header);
-  padding: 0 var(--space-2) 0 var(--space-5);
+  /* Even insets: the actions sit 12px from the splitter seam, clear of its 24px grab circle (WCAG 2.5.8). */
+  padding: 0 var(--space-5);
   border-bottom: var(--border-width-hairline) solid var(--color-line-subtle);
   flex: none;
 }
@@ -744,7 +748,6 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 }
 .badge[data-tone="strong"] { color: var(--color-fg-primary); border-color: var(--color-line-strong); }
 .badge[data-tone="inverse"] { color: var(--color-fg-inverse); background: var(--color-surface-inverse); border-color: var(--color-surface-inverse); }
-.badge .icon { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 /* Badges over artwork (the canvas): a solid ground keeps them readable on any picture. */
 .badge[data-solid] { background: var(--color-surface-base); }
 
@@ -752,11 +755,16 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .status { display: inline-flex; align-items: center; gap: var(--space-3); font-size: var(--font-size-ui); color: var(--color-fg-secondary); font-variant-numeric: tabular-nums; } /* tabular: "Playing, 57 fps" ticks without nudging its neighbours */
 .status__mark { width: 8px; height: 8px; flex: none; border: var(--border-width-hairline) solid currentColor; }
 .status[data-state="ok"] .status__mark      { background: currentColor; }
-.status[data-state="running"] .status__mark { background: currentColor; animation: pulse 1.6s var(--ease-in-out) infinite; }
+/* Running is half filled, so it differs from ok by shape even when the pulse is off (reduced motion). */
+.status[data-state="running"] .status__mark { background: transparent; box-shadow: inset 0 calc(var(--space-2) * -1) 0 currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .status[data-state="running"] .status__mark { animation: pulse var(--duration-pulse) var(--ease-in-out) infinite; }
+}
 .status[data-state="idle"] .status__mark    { background: transparent; }
 .status[data-state="warning"] .status__mark { rotate: 45deg; background: transparent; }
-.status[data-state="error"]                 { color: var(--color-fg-primary); font-weight: var(--font-weight-medium); }
-.status[data-state="error"] .status__mark   { width: 10px; height: 10px; background: var(--color-fg-primary); clip-path: polygon(50% 0, 100% 100%, 0 100%); border: 0; }
+/* Error: the primary colour and a triangle in the same 8px box. The weight stays, so the label never reflows. */
+.status[data-state="error"]                 { color: var(--color-fg-primary); }
+.status[data-state="error"] .status__mark   { background: var(--color-fg-primary); clip-path: polygon(50% 0, 100% 100%, 0 100%); border: 0; }
 
 /* =========================================================================
    Inline message (banner inside a panel)
@@ -883,12 +891,15 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   box-shadow: var(--shadow-modal);
   overscroll-behavior: contain;
 }
+/* The header and footer stay put and the body scrolls: Export's button never scrolls out of a short window. */
+.dialog[open] { display: flex; flex-direction: column; overflow: hidden; }
+.dialog__header, .dialog__footer { flex: none; }
 .dialog[data-size="md"] { width: min(var(--size-dialog-md), calc(100vw - var(--space-8))); }
 .dialog::backdrop { background: var(--color-overlay-scrim); }
 .dialog__header { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-6) var(--space-6) 0; }
 .dialog__title { font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); line-height: var(--font-leading-snug); text-wrap: balance; }
 .dialog__close { margin-inline-start: auto; }
-.dialog__body { display: grid; gap: var(--space-6); padding: var(--space-5) var(--space-6) var(--space-6); font-size: var(--font-size-body); line-height: var(--font-leading-normal); color: var(--color-fg-secondary); }
+.dialog__body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: var(--space-6); padding: var(--space-5) var(--space-6) var(--space-6); font-size: var(--font-size-body); line-height: var(--font-leading-normal); color: var(--color-fg-secondary); }
 .dialog__footer { display: flex; justify-content: flex-end; gap: var(--space-4); padding: var(--space-5) var(--space-6); border-top: var(--border-width-hairline) solid var(--color-line-subtle); }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -931,30 +942,44 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 /* =========================================================================
    Progress, spinner, skeleton
    ========================================================================= */
-.progress { position: relative; height: 2px; background: var(--color-line-subtle); overflow: hidden; }
+.progress { position: relative; height: var(--border-width-thick); background: var(--color-line-subtle); overflow: hidden; }
 .progress__bar { position: absolute; inset: 0; background: var(--color-fg-primary); transform-origin: left; transform: scaleX(var(--value, 0)); transition: transform var(--duration-move) var(--ease-out); }
-.progress[data-indeterminate] .progress__bar { transform: none; inset: 0 auto 0 0; width: 30%; animation: indeterminate 1.2s var(--ease-in-out) infinite; }
+.progress[data-indeterminate] .progress__bar { transform: none; inset: 0 auto 0 0; width: 30%; }
+@media (prefers-reduced-motion: no-preference) {
+  .progress[data-indeterminate] .progress__bar { animation: indeterminate 1.2s var(--ease-in-out) infinite; }
+}
+/* Reduced motion: a still 30% bar would read as "30% done", so an unknown amount fills the track dimly,
+   and spinners breathe in place instead of turning. The cue changes, it never disappears. */
+@media (prefers-reduced-motion: reduce) {
+  .progress[data-indeterminate] .progress__bar { width: 100%; background: var(--color-line-strong); }
+  .spinner,
+  .button[aria-busy="true"]::after {
+    animation-name: pulse !important;
+    animation-duration: var(--duration-pulse) !important;
+    animation-iteration-count: infinite !important;
+  }
+}
 
 .spinner {
   display: inline-block;
   flex: none;
-  width: 12px;
-  height: 12px;
+  width: var(--size-icon-sm);
+  height: var(--size-icon-sm);
   border: 1.5px solid var(--color-fg-primary);
-  border-right-color: transparent;
+  border-inline-end-color: transparent;
   border-radius: 50%; /* ds-allow: no-radius (spinner: a rotating arc must be round) */
   animation: spin var(--duration-loader) var(--ease-linear) infinite;
 }
 
 .skeleton { background: var(--color-control-rest); min-height: 8px; }
 @media (prefers-reduced-motion: no-preference) {
-  .skeleton { animation: pulse 1.6s var(--ease-in-out) infinite; }
+  .skeleton { animation: pulse var(--duration-pulse) var(--ease-in-out) infinite; }
 }
 
 /* =========================================================================
    Empty state
    ========================================================================= */
-.empty { display: grid; justify-items: start; gap: var(--space-3); padding: var(--space-7) var(--space-6); max-width: 320px; }
+.empty { display: grid; justify-items: start; gap: var(--space-3); padding: var(--space-7) var(--space-5); max-width: 320px; }
 .empty__title { font-size: var(--font-size-ui); font-weight: var(--font-weight-semibold); }
 .empty__body { font-size: var(--font-size-ui); line-height: var(--font-leading-snug); color: var(--color-fg-tertiary); text-wrap: pretty; }
 .empty .button { margin-top: var(--space-3); }
@@ -1344,7 +1369,7 @@ html[data-resizing] * { user-select: none; }
 .preset-card__thumb[data-state="failed"] { display: grid; place-items: center; }
 .preset-card__none { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); }
 @media (prefers-reduced-motion: no-preference) {
-  .preset-card__thumb[data-state="loading"] { animation: pulse var(--duration-loader) ease-in-out infinite; }
+  .preset-card__thumb[data-state="loading"] { animation: pulse var(--duration-pulse) var(--ease-in-out) infinite; }
 }
 .preset-card__name { font-size: var(--font-size-ui); color: var(--color-fg-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preset-card__shows { font-size: var(--font-size-caption); color: var(--color-fg-tertiary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

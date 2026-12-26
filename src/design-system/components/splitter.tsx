@@ -35,6 +35,8 @@ export function Splitter({ label, orientation, value, min, max, grows = 'forward
   useEffect(() => {
     if (value > 0) restore.current = value;
   }, [value]);
+  // Unmounted mid-drag (the panel closed by a shortcut): the page must not stay unselectable.
+  useEffect(() => () => void delete document.documentElement.dataset.resizing, []);
 
   const pos = (e: PointerEvent) => (orientation === 'vertical' ? e.clientX : e.clientY);
   const resolve = (raw: number) => (raw < min / 2 ? 0 : Math.round(Math.min(max, Math.max(min, raw))));
