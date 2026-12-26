@@ -16,7 +16,7 @@ export interface Gac {
     getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
     undo(): void;
     /** The v2 store underneath (Phase 1): its patch events, one per applied change. */
-    doc: { onPatches(fn: (e: unknown) => void): () => void };
+    doc: { onPatches(fn: (e: unknown) => void): () => void; getState(): { doc: { guides: { id: string; axis: 'x' | 'y'; at: number }[] } } };
   };
   transport: { play(): void; pause(): void; seek(frame: number): void; getState(): { playing: boolean; frame: number; fps: number } };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };

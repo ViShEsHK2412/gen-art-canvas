@@ -246,6 +246,21 @@ export const documentSchema = z
     objects,
     assets: z.record(z.string().check(z.regex(/^[0-9a-f]{64}$/)), z.object({ hash: z.string(), name, mime: name, bytes: z.number().check(z.int(), z.nonnegative()) })),
     markers: z.array(z.never()),
+    // 2.12: files from before have neither, and open with none.
+    guides: z._default(list(z.object({ id, axis: z.enum(['x', 'y']), at: num }), 10_000), []),
+    layoutGrid: z._default(
+      z.nullable(
+        z.object({
+          columns: z.number().check(z.int(), z.nonnegative(), z.maximum(1000)),
+          rows: z.number().check(z.int(), z.nonnegative(), z.maximum(1000)),
+          margin: z.number().check(z.nonnegative()),
+          gutter: z.number().check(z.nonnegative()),
+          thirds: z.boolean(),
+          centre: z.boolean(),
+        }),
+      ),
+      null,
+    ),
   })
   .check(
     z.superRefine((doc, ctx) => {

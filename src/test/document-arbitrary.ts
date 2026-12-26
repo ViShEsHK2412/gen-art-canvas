@@ -237,5 +237,7 @@ export const documentV2: fc.Arbitrary<DocumentV2> = tree.chain(shape => {
     root: top.map(n => n.id),
     objects: Object.fromEntries(objects.map(o => [o.id, o])),
     markers: [],
+    guides: [],
+    layoutGrid: null,
   }));
 });

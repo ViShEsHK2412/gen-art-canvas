@@ -178,6 +178,8 @@ export function fromLegacy(state: DocumentState, name: string): Migrated {
     objects,
     assets: {},
     markers: [],
+    guides: [],
+    layoutGrid: null,
   };
   return { doc, session: { selection: selectedId === null ? [] : [selectedId], objects: sessions }, problems };
 }

@@ -6,7 +6,7 @@ import { transformSpec } from '@/lib/transform';
 import { freshId } from './ids';
 import { getParam } from './paths';
 import type { Recipe, StoreState } from './store';
-import type { DocObject, DocumentV2, Ease, GroupObject, Id, Key, Param, ParamPath, ParamValue } from './types';
+import type { DocObject, DocumentV2, Ease, GroupObject, Guide, Id, Key, LayoutGrid, Param, ParamPath, ParamValue } from './types';
 
 type DraftDoc = Draft<DocumentV2>;
 
@@ -247,4 +247,25 @@ export const duplicateObjects = (ids: readonly Id[], fresh: ReadonlyMap<Id, Id>)
     place?.list.splice(place.index + 1, 0, fresh.get(id)!);
   }
   s.session.selection = tops.map(id => fresh.get(id)!);
+};
+
+// ---- guides and the layout grid (2.12) ---------------------------------------------------------------
+
+/** Guides sit on whole art px. */
+export const guideAt = (v: number) => Math.round(v);
+
+/** Adds a guide (or puts it back where `at` says, if one with its id exists). */
+export const putGuide = (g: Guide): Recipe => s => {
+  const at = guideAt(g.at);
+  const old = s.doc.guides.find(x => x.id === g.id);
+  if (old) old.at = at;
+  else s.doc.guides.push({ ...g, at });
+};
+
+export const removeGuide = (id: Id): Recipe => s => {
+  s.doc.guides = s.doc.guides.filter(g => g.id !== id);
+};
+
+export const setLayoutGrid = (grid: LayoutGrid | null): Recipe => s => {
+  s.doc.layoutGrid = grid && { ...grid };
 };

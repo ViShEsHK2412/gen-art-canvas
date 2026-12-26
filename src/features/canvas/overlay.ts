@@ -7,6 +7,7 @@ import { CROSS, type HandleLayout } from './handles';
 import { dashed, line } from './overlays/lines';
 import { drawSelection, type SelectionDraw } from './overlays/selection';
 import { drawSnapGuides, type SnapDraw } from './overlays/snap-guides';
+import { drawGrids, type GridsDraw } from './overlays/view-grids';
 
 export { dashed, line } from './overlays/lines';
 
@@ -59,6 +60,8 @@ export interface Overlay {
   showSelection(draw: SelectionDraw | null, dpr: number, colors: OverlayColors): void;
   /** Shows the snap guides and distance lines (2.11), or nothing for null. */
   showSnap(draw: SnapDraw | null, dpr: number, colors: OverlayColors): void;
+  /** Shows the guides, the pixel and layout grids and the safe areas (2.12), or nothing for null. */
+  showGrids(draw: GridsDraw | null, dpr: number, colors: OverlayColors): void;
   destroy(): void;
 }
 
@@ -69,7 +72,9 @@ export function createOverlay(pixi: PixiParts): Overlay {
   // Under the handles: they stay on top of the outlines they share edges with.
   const sel = new pixi.Graphics({ label: 'selection', roundPixels: false });
   const guides = new pixi.Graphics({ label: 'snap', roundPixels: false });
-  container.addChild(sel, guides, g);
+  // Under everything: the view grids and ruler guides.
+  const grids = new pixi.Graphics({ label: 'grids', roundPixels: false });
+  container.addChild(grids, sel, guides, g);
   return {
     container,
     show(layout, colors) {
@@ -82,6 +87,10 @@ export function createOverlay(pixi: PixiParts): Overlay {
     showSelection(draw, dpr, colors) {
       if (!draw) sel.clear();
       else drawSelection(sel, draw, dpr, colors);
+    },
+    showGrids(draw, dpr, colors) {
+      if (!draw) grids.clear();
+      else drawGrids(grids, draw, dpr, colors);
     },
     showSnap(draw, dpr, colors) {
       if (!draw) guides.clear();

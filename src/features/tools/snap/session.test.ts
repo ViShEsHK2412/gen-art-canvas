@@ -145,3 +145,17 @@ describe('cost', () => {
     expect(times[50]!).toBeLessThanOrEqual(1);
   });
 });
+
+describe('ruler guides (2.12)', () => {
+  it('a guide catches like an object edge', () => {
+    const f = slow();
+    const s = createSnapSession(moving, [], { guides: { x: [100], y: [] } });
+    expect(s.update({ x: 85, y: 0 }, f()).offset.x).toBe(5); // right edge 95 → 100
+  });
+
+  it('an object edge within the tie beats a guide', () => {
+    const f = slow();
+    const s = createSnapSession(moving, [target], { guides: { x: [100.3], y: [] } });
+    expect(s.update({ x: 86, y: 0 }, f()).offset.x).toBe(4); // the box at 100, not the guide at 100.3
+  });
+});

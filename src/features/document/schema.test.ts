@@ -40,6 +40,8 @@ const docOf = (objects: DocumentV2['objects'], root = Object.keys(objects)): Doc
   objects,
   assets: {},
   markers: [],
+  guides: [],
+  layoutGrid: null,
 });
 
 const problemsOf = (input: unknown) => {

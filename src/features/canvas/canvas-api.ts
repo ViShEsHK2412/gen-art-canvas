@@ -7,6 +7,7 @@ import type { SelectionDraw } from './overlays/selection';
 import type { SnapDraw } from './overlays/snap-guides';
 import type { CanvasGesture } from './use-canvas-keys';
 import type { ModifierKeys } from '@/features/input/modifiers-keys';
+import type { Guide, LayoutGrid } from '@/features/document/types';
 
 export interface CanvasApi {
   /** The canvas host: pointer events on the art arrive here. */
@@ -22,6 +23,12 @@ export interface CanvasApi {
   individualOrigins(): boolean;
   /** View menu › Snapping (2.11). */
   snapping(): boolean;
+  /** Whether an overlay shows now: its View menu switch, All overlays, and not presenting (2.12). */
+  overlayShown(key: 'rulers' | 'guides' | 'pixelGrid' | 'layoutGrid' | 'safeAreas'): boolean;
+  /** The document's guides and layout grid for the canvas to draw, with the guide being dragged or hovered (2.12). */
+  showGuides(d: { guides: readonly Guide[]; layoutGrid: LayoutGrid | null; hot: string | null }): void;
+  /** A press on a ruler: 'top' starts a horizontal guide, 'left' a vertical one (2.12). */
+  onRulerDown(fn: ((which: 'top' | 'left', e: PointerEvent) => void) | null): void;
   /** Draws the snap guides and distance pills (2.11), canvas px; null clears them. */
   showSnap(draw: SnapDraw | null): void;
   /** Draws the hover outline, selection and marquee; null clears them. Hidden while presenting. */

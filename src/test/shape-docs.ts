@@ -64,5 +64,7 @@ export function shapeDoc(objects: ShapeObject[]): DocumentV2 {
     objects: Object.fromEntries(objects.map(o => [o.id, o])),
     assets: {},
     markers: [],
+    guides: [],
+    layoutGrid: null,
   };
 }

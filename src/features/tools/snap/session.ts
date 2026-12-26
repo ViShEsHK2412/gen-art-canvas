@@ -60,6 +60,24 @@ export interface SnapOptions {
   pointsOnly?: readonly SnapBox[];
   /** Measure the distances to the neighbours (default true; a resize handle does not). */
   distances?: boolean;
+  /** Ruler guides (2.12), art px: x positions of vertical guides, y of horizontal ones. */
+  guides?: { x: readonly number[]; y: readonly number[] };
+}
+
+/** Within this many screen px of an object snap, a guide loses the tie: the object is the more specific kind. */
+const TIE = TUNABLES.tie;
+
+/** The offset from any moved point to the nearest guide on one axis, or undefined. */
+function nearestGuide(points: readonly Point[], d: number, axis: 0 | 1, guides: readonly number[]): number | undefined {
+  let best: number | undefined;
+  for (const p of points) {
+    const v = p[axis] + d;
+    for (const g of guides) {
+      const off = g - v;
+      if (best === undefined || Math.abs(off) < Math.abs(best)) best = off;
+    }
+  }
+  return best;
 }
 
 type Held = { target: number } | null;
@@ -110,9 +128,14 @@ export function createSnapSession(selection: SnapBox, reference: readonly SnapBo
       const fast = speed > SNAP_SPEED_LIMIT;
       const reach = TUNABLES.release / f.zoom;
       const near = nearestSnaps(selection, drag, cache, { x: reach, y: reach }, gaps);
+      // An object snap, unless a guide is nearer by more than the tie.
+      const pick = (obj: number | undefined, guide: number | undefined) =>
+        guide === undefined || Math.abs(guide) > reach ? obj : obj === undefined || Math.abs(guide) * f.zoom + TIE < Math.abs(obj) * f.zoom ? guide : obj;
+      const gx = o.guides?.x.length ? nearestGuide(selection.points, drag.x, 0, o.guides.x) : undefined;
+      const gy = o.guides?.y.length ? nearestGuide(selection.points, drag.y, 1, o.guides.y) : undefined;
       const offset = {
-        x: axes.x ? axis('x', drag.x, near.x[0]?.offset, f.zoom, fast) : 0,
-        y: axes.y ? axis('y', drag.y, near.y[0]?.offset, f.zoom, fast) : 0,
+        x: axes.x ? axis('x', drag.x, pick(near.x[0]?.offset, gx), f.zoom, fast) : 0,
+        y: axes.y ? axis('y', drag.y, pick(near.y[0]?.offset, gy), f.zoom, fast) : 0,
       };
       const at = { x: round(drag.x + offset.x), y: round(drag.y + offset.y) };
       const lines = offset.x || offset.y || held.x || held.y ? snapLinesAt(selection, at, cache, gaps) : [];

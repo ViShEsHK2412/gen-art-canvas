@@ -3,6 +3,7 @@ import { Menu } from '@/design-system/components/menu';
 import { snapshotLabel, type Snapshot } from './snapshots';
 import { CACHE_SIZES, MB, pictureCache, setCacheCap } from './picture-cache';
 import { quality, type Quality } from './crisp';
+import type { LayoutGrid } from '@/features/document/types';
 
 export type Ground = 'dark' | 'grey' | 'light';
 export type Outside = 'clip' | 'dim';
@@ -19,9 +20,36 @@ export interface ViewOptions {
   individualOrigins: boolean;
   /** Snap moves and resizes to other objects, the artboard and equal gaps (2.11). Ctrl or ⌘ inverts it while held. */
   snapping: boolean;
+  /** The 2.12 overlays: rulers (Shift+R), guides (Shift+;), the pixel grid from 400% (Ctrl+'), the layout grid (Shift+G), safe areas. */
+  rulers: boolean;
+  guides: boolean;
+  pixelGrid: boolean;
+  layoutGrid: boolean;
+  safeAreas: boolean;
+  /** Alt+O: off hides every overlay above, whatever its own switch says. */
+  overlays: boolean;
 }
 
-export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false, hoverOutline: true, individualOrigins: false, snapping: true };
+/** The overlay switches, for the commands that toggle them. */
+export type OverlayOption = 'rulers' | 'guides' | 'pixelGrid' | 'layoutGrid' | 'safeAreas' | 'overlays';
+
+/** Whether an overlay shows: its own switch, and All overlays. */
+export const overlayOn = (v: ViewOptions, key: Exclude<OverlayOption, 'overlays'>) => v.overlays && v[key];
+
+/** The View menu's layout grid choices (stored on the document, so they undo and save with it). */
+export const LAYOUT_PRESETS: { id: string; label: string; grid: LayoutGrid | null }[] = [
+  { id: 'none', label: 'None', grid: null },
+  { id: 'thirds', label: 'Rule of thirds', grid: { columns: 0, rows: 0, margin: 0, gutter: 0, thirds: true, centre: false } },
+  { id: 'centre', label: 'Centre cross', grid: { columns: 0, rows: 0, margin: 0, gutter: 0, thirds: false, centre: true } },
+  { id: 'columns12', label: '12 columns', grid: { columns: 12, rows: 0, margin: 48, gutter: 24, thirds: false, centre: false } },
+  { id: 'grid4', label: '4 × 4', grid: { columns: 4, rows: 4, margin: 32, gutter: 16, thirds: false, centre: false } },
+];
+
+const sameGrid = (a: LayoutGrid | null, b: LayoutGrid | null) => JSON.stringify(a) === JSON.stringify(b);
+/** Which preset a grid is, or 'custom'. */
+export const presetOf = (g: LayoutGrid | null) => LAYOUT_PRESETS.find(p => sameGrid(p.grid, g))?.id ?? 'custom';
+
+export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false, hoverOutline: true, individualOrigins: false, snapping: true, rulers: false, guides: true, pixelGrid: false, layoutGrid: true, safeAreas: false, overlays: true };
 
 /** The token each ground uses, for Pixi (read through the browser) and the CSS around the canvas. */
 export const GROUND_TOKEN: Record<Ground, string> = {
@@ -50,6 +78,12 @@ export function viewOptions(saved: Record<string, unknown>): ViewOptions {
     hoverOutline: typeof v.hoverOutline === 'boolean' ? v.hoverOutline : DEFAULT_VIEW.hoverOutline,
     individualOrigins: typeof v.individualOrigins === 'boolean' ? v.individualOrigins : DEFAULT_VIEW.individualOrigins,
     snapping: typeof v.snapping === 'boolean' ? v.snapping : DEFAULT_VIEW.snapping,
+    rulers: typeof v.rulers === 'boolean' ? v.rulers : DEFAULT_VIEW.rulers,
+    guides: typeof v.guides === 'boolean' ? v.guides : DEFAULT_VIEW.guides,
+    pixelGrid: typeof v.pixelGrid === 'boolean' ? v.pixelGrid : DEFAULT_VIEW.pixelGrid,
+    layoutGrid: typeof v.layoutGrid === 'boolean' ? v.layoutGrid : DEFAULT_VIEW.layoutGrid,
+    safeAreas: typeof v.safeAreas === 'boolean' ? v.safeAreas : DEFAULT_VIEW.safeAreas,
+    overlays: typeof v.overlays === 'boolean' ? v.overlays : DEFAULT_VIEW.overlays,
   };
 }
 
@@ -68,7 +102,7 @@ export interface CompareMenu {
   onClear: () => void;
 }
 
-export function ViewMenu({ options, onChange, commands, compare, trigger }: { options: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void; commands: { readonly current: ViewCommands }; compare?: CompareMenu; trigger: ReactElement<Record<string, unknown>> }) {
+export function ViewMenu({ options, onChange, commands, compare, trigger, layoutGrid, onLayoutGrid }: { options: ViewOptions; onChange: (patch: Partial<ViewOptions>) => void; commands: { readonly current: ViewCommands }; compare?: CompareMenu; trigger: ReactElement<Record<string, unknown>>; layoutGrid?: LayoutGrid | null; onLayoutGrid?: (grid: LayoutGrid | null) => void }) {
   const active = compare?.snapshots.find(s => s.id === compare.activeId) ?? null;
   const [cap, setCap] = useState(pictureCache.cap);
   const q = useSyncExternalStore(quality.subscribe, quality.get);
@@ -90,6 +124,24 @@ export function ViewMenu({ options, onChange, commands, compare, trigger }: { op
         <Menu.CheckboxItem label="Hover outline" checked={options.hoverOutline} onCheckedChange={hoverOutline => onChange({ hoverOutline })} />
         <Menu.CheckboxItem label="Individual origins" checked={options.individualOrigins} onCheckedChange={individualOrigins => onChange({ individualOrigins })} />
         <Menu.CheckboxItem label="Snapping" checked={options.snapping} onCheckedChange={snapping => onChange({ snapping })} />
+        <Menu.Separator />
+        <Menu.Group label="Overlays">
+          <Menu.CheckboxItem label="All overlays" shortcut={['Alt', 'O']} checked={options.overlays} onCheckedChange={overlays => onChange({ overlays })} />
+          <Menu.CheckboxItem label="Rulers" shortcut={['Shift', 'R']} disabled={!options.overlays} checked={options.rulers} onCheckedChange={rulers => onChange({ rulers })} />
+          <Menu.CheckboxItem label="Guides" shortcut={['Shift', ';']} disabled={!options.overlays} checked={options.guides} onCheckedChange={guides => onChange({ guides })} />
+          <Menu.CheckboxItem label="Pixel grid" hint="From 400%" shortcut={['Ctrl', "'"]} disabled={!options.overlays} checked={options.pixelGrid} onCheckedChange={pixelGrid => onChange({ pixelGrid })} />
+          <Menu.CheckboxItem label="Layout grid" shortcut={['Shift', 'G']} disabled={!options.overlays} checked={options.layoutGrid} onCheckedChange={v => onChange({ layoutGrid: v })} />
+          <Menu.CheckboxItem label="Safe areas" disabled={!options.overlays} checked={options.safeAreas} onCheckedChange={safeAreas => onChange({ safeAreas })} />
+          {onLayoutGrid && (
+            <Menu.Submenu label="Layout grid style">
+              <Menu.RadioGroup value={presetOf(layoutGrid ?? null)} onValueChange={v => onLayoutGrid(LAYOUT_PRESETS.find(p => p.id === v)?.grid ?? null)}>
+                {LAYOUT_PRESETS.map(p => (
+                  <Menu.RadioItem key={p.id} value={p.id} label={p.label} />
+                ))}
+              </Menu.RadioGroup>
+            </Menu.Submenu>
+          )}
+        </Menu.Group>
         <Menu.Separator />
         <Menu.Group label="Canvas ground">
           <Menu.RadioGroup value={options.ground} onValueChange={v => onChange({ ground: v as Ground })}>

@@ -3,7 +3,7 @@ import { useCommands } from '@/features/input/commands';
 import { tools, type ToolId } from '@/features/input/tool-state';
 import { centredAt, fit, nextPreset, ZOOM_DRAG_PX, zoomAt, zoomToRect, type Camera, type CameraState } from './camera';
 import { animateCamera } from './use-camera-input';
-import type { ViewCommands } from './view-menu';
+import type { OverlayOption, ViewCommands } from './view-menu';
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -15,6 +15,8 @@ export interface CanvasKeysContext {
   onTogglePlay?: () => void;
   /** Alt+H. */
   onToggleHud?: () => void;
+  /** The overlay switches (2.12): Shift+R, Shift+;, Ctrl+', Shift+G, Alt+O. */
+  onToggleView?: (key: OverlayOption) => void;
 }
 
 /** Pointer modes: Space held (drag pans), the Zoom tool (click zooms, 'out' with Alt), a pointer gesture under way. */
@@ -260,6 +262,11 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
     { id: 'view.fit-artboard', label: 'Fit artboard', group: 'View', keywords: ['zoom to fit', 'whole'], keys: ['Shift+Digit1'], run: view(c => c.fitArtboard()) },
     { id: 'view.fit-selection', label: 'Fit selection', group: 'View', keywords: ['zoom to layer'], keys: ['Shift+Digit2'], run: view(c => c.fitSelection()) },
     { id: 'view.hud', label: 'HUD', group: 'View', keywords: ['frame rate', 'fps', 'stats', 'heads-up'], keys: ['Alt+KeyH'], run: () => latest.current.onToggleHud?.() },
+    { id: 'view.rulers', label: 'Rulers', group: 'View', keywords: ['measure'], keys: ['Shift+KeyR'], run: () => latest.current.onToggleView?.('rulers') },
+    { id: 'view.guides', label: 'Guides', group: 'View', keys: ['Shift+Semicolon'], run: () => latest.current.onToggleView?.('guides') },
+    { id: 'view.pixel-grid', label: 'Pixel grid', group: 'View', keywords: ['pixels'], keys: ['$mod+Quote'], run: () => latest.current.onToggleView?.('pixelGrid') },
+    { id: 'view.layout-grid', label: 'Layout grid', group: 'View', keywords: ['columns', 'thirds'], keys: ['Shift+KeyG'], run: () => latest.current.onToggleView?.('layoutGrid') },
+    { id: 'view.overlays', label: 'All overlays', group: 'View', keywords: ['hide', 'clean'], keys: ['Alt+KeyO'], run: () => latest.current.onToggleView?.('overlays') },
   ]);
 
   return { gesture, commands };

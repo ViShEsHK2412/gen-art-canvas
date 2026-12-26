@@ -29,6 +29,28 @@ export interface DocumentV2 {
   assets: Record<string, AssetRef>;
   /** Empty until Phase 5 (5.16 defines `Marker`). */
   markers: Marker[];
+  /** Ruler guides (2.12), art px from the artboard's top-left. On the document, not the artboard, which can be 'auto'. */
+  guides: Guide[];
+  /** The layout grid drawn over the artboard (2.12), or none. */
+  layoutGrid: LayoutGrid | null;
+}
+
+/** A ruler guide: `axis` 'x' is a vertical line at x = `at`; 'y' a horizontal one at y = `at`. */
+export interface Guide {
+  id: Id;
+  axis: 'x' | 'y';
+  at: number;
+}
+
+/** Columns and rows with a margin round the artboard and a gutter between; the thirds; the centre cross. */
+export interface LayoutGrid {
+  columns: number;
+  rows: number;
+  /** Art px. */
+  margin: number;
+  gutter: number;
+  thirds: boolean;
+  centre: boolean;
 }
 
 /** Not defined until 5.16, so a document has none. */

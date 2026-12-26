@@ -23,6 +23,8 @@ import type { Overlay, OverlayColors } from './overlay';
 import type { CanvasApi } from './canvas-api';
 import { sceneIndex } from './scene';
 import type { Drag, Grip, HandleLayout } from './handles';
+import { createRulers, type Rulers } from './rulers';
+import type { Guide, LayoutGrid } from '@/features/document/types';
 import { createDistancePills } from './overlays/distance-pills';
 import { cssColor } from './css-color';
 import { applyMatrix, IDENTITY, placement, type LayerTransform } from '@/lib/transform';
@@ -33,7 +35,7 @@ import { PresentTransport } from './present-transport';
 import { createSnapshotRing, SNAPSHOT_MAX, snapshotFit, snapshotLabel, type Snapshot, type SnapshotLayer } from './snapshots';
 import { animateCamera, useCameraInput } from './use-camera-input';
 import { debounced, readView, writeView } from './view-store';
-import { GROUND_TOKEN, ViewMenu, viewOptions, type ViewOptions } from './view-menu';
+import { GROUND_TOKEN, overlayOn, ViewMenu, viewOptions, type ViewOptions } from './view-menu';
 import { Hud, hudCost, hudRenders } from './hud';
 import type { HudInput } from './hud-format';
 
@@ -65,6 +67,9 @@ export interface SketchViewportProps {
   selectionCount?: number;
   /** The canvas tools' way in (2.8): called once the canvas is ready; returns a cleanup. */
   onCanvas?: (api: CanvasApi) => (() => void) | void;
+  /** The document's layout grid and how the View menu sets it (2.12). */
+  layoutGrid?: LayoutGrid | null;
+  onLayoutGrid?: (grid: LayoutGrid | null) => void;
   onRestart?: (id: string) => void;
   onNewLayer?: () => void;
   /**
@@ -289,7 +294,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, tools: toolStrip, selectionCount = selectedId ? 1 : 0, onCanvas, empty = layers.length === 0, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, tools: toolStrip, selectionCount = selectedId ? 1 : 0, onCanvas, layoutGrid, onLayoutGrid, empty = layers.length === 0, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -299,6 +304,13 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   const target = useRef<HandleTarget | null>(null);
   const placed = useRef<{ layout: HandleLayout; anchorArt: [number, number] } | null>(null);
   const ink = useRef<OverlayColors | null>(null);
+  // The 2.12 overlays: the rulers, what the guides controller last sent, the pointer and the selection's extent for the rulers.
+  const rulers = useRef<Rulers | null>(null);
+  const rulerDown = useRef<((which: 'top' | 'left', e: PointerEvent) => void) | null>(null);
+  const docOverlays = useRef<{ guides: readonly Guide[]; layoutGrid: LayoutGrid | null; hot: string | null }>({ guides: [], layoutGrid: null, hot: null });
+  const rulerCursor = useRef<{ x: number; y: number } | null>(null);
+  const selExtent = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const drawOverlays = useRef(() => {});
   const syncHandles = useRef(() => {});
   const handleClick = useRef<Parameters<CanvasApi['onHandleClick']>[0]>(null);
   const scene = useRef<Scene | null>(null);
@@ -333,6 +345,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     artboard: () => art.current,
     onTogglePlay,
     onToggleHud: () => changeView({ hud: !viewRef.current.hud }),
+    onToggleView: key => changeView({ [key]: !viewRef.current[key] }),
     selection: () => {
       const sel = layers.find(l => l.id === selectedId);
       const size = sel && sizes[sel.id];
@@ -543,6 +556,14 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       sketchBox: id => sketchBoxes.get(id) ?? null,
       individualOrigins: () => viewRef.current.individualOrigins,
       snapping: () => viewRef.current.snapping,
+      overlayShown: key => !presentingRef.current && overlayOn(viewRef.current, key),
+      showGuides(d) {
+        docOverlays.current = d;
+        drawOverlays.current();
+      },
+      onRulerDown(fn) {
+        rulerDown.current = fn;
+      },
       showSnap(d) {
         const sc = scene.current;
         if (!sc) return;
@@ -561,6 +582,17 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         // Presenting shows the art alone; the View menu can turn the hover outline off.
         const shown = !d || presentingRef.current ? null : viewRef.current.hoverOutline ? d : { ...d, hover: [] };
         sc.overlay.showSelection(shown, sc.app.renderer.resolution, ink.current);
+        // The rulers shade the selection's extent.
+        let e: { x0: number; y0: number; x1: number; y1: number } | null = null;
+        for (const l of d?.selected ?? []) {
+          for (let i = 0; i < l.xy.length; i += 2) {
+            const x = l.xy[i]!, y = l.xy[i + 1]!;
+            e = e ? { x0: Math.min(e.x0, x), y0: Math.min(e.y0, y), x1: Math.max(e.x1, x), y1: Math.max(e.y1, y) } : { x0: x, y0: y, x1: x, y1: y };
+          }
+        }
+        const was = selExtent.current;
+        selExtent.current = e;
+        if (rulers.current?.shown && JSON.stringify(was) !== JSON.stringify(e)) drawOverlays.current();
         sc.requestRender();
       },
       onHandleClick(fn) {
@@ -577,6 +609,71 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       scene.current?.overlay.showSelection(null, 1, ink.current ?? { ink: '', fill: '' });
     };
   }, [ready, onCanvas, camera, gesture, sketchBoxes]);
+  // The rulers and the view grids (2.12): drawn again on every pan and zoom, pointer move and resize.
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || !ready) return;
+    const r = createRulers(el);
+    rulers.current = r;
+    r.onDown((which, e) => rulerDown.current?.(which, e));
+    const draw = () => {
+      const sc = scene.current;
+      if (!sc) return;
+      const v = viewRef.current;
+      const t = camera.get();
+      const cam = { k: t.k, x: t.x, y: t.y };
+      const vp = { w: el.clientWidth, h: el.clientHeight };
+      const dpr = sc.app.renderer.resolution;
+      const frame = el.closest('.canvas-frame') ?? undefined;
+      ink.current ??= { ink: cssColor('--_ink', frame), fill: cssColor('--_ink-fill', frame) };
+      const on = (key: Parameters<typeof overlayOn>[1]) => !presentingRef.current && overlayOn(v, key);
+      const d = docOverlays.current;
+      const guides = on('guides') ? d.guides : [];
+      r.setShown(on('rulers'));
+      if (on('rulers')) r.draw({ cam, viewport: vp, dpr, cursor: rulerCursor.current, extent: selExtent.current, guides });
+      const grid = on('layoutGrid') ? d.layoutGrid : null;
+      const any = on('pixelGrid') || on('safeAreas') || !!grid || guides.length > 0;
+      sc.overlay.showGrids(any ? { cam, viewport: vp, artboard: art.current, pixelGrid: on('pixelGrid'), layoutGrid: grid, safeAreas: on('safeAreas'), guides, hot: d.hot } : null, dpr, ink.current);
+      sc.requestRender();
+    };
+    let raf = 0;
+    const soon = () => {
+      if (!raf) raf = requestAnimationFrame(() => {
+        raf = 0;
+        draw();
+      });
+    };
+    drawOverlays.current = soon;
+    const offCam = camera.subscribe(soon);
+    const onMove = (e: PointerEvent) => {
+      const b = el.getBoundingClientRect();
+      rulerCursor.current = { x: e.clientX - b.left, y: e.clientY - b.top };
+      if (r.shown) soon();
+    };
+    const onLeave = () => {
+      rulerCursor.current = null;
+      if (r.shown) soon();
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerleave', onLeave);
+    const ro = new ResizeObserver(soon);
+    ro.observe(el);
+    draw();
+    return () => {
+      cancelAnimationFrame(raf);
+      offCam();
+      ro.disconnect();
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerleave', onLeave);
+      r.destroy();
+      rulers.current = null;
+      drawOverlays.current = () => {};
+      scene.current?.overlay.showGrids(null, 1, ink.current ?? { ink: '', fill: '' });
+    };
+  }, [ready, camera]);
+  useEffect(() => {
+    drawOverlays.current();
+  }, [view, presenting, artboard.width, artboard.height]);
   useEffect(() => {
     const sc = scene.current;
     if (presenting && sc) {
@@ -1619,6 +1716,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           <ViewMenu
             options={view}
             onChange={changeView}
+            layoutGrid={layoutGrid}
+            onLayoutGrid={onLayoutGrid}
             commands={commands}
             compare={{
               snapshots,

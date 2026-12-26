@@ -31,7 +31,7 @@ const group = (id: string, children: string[]): GroupObject => {
   const { runtime: _r, p5: _p, libraries: _l, code: _c, params: _pa, ...base } = sketch(id);
   return { ...base, kind: 'group', children, isolate: false, ui: { collapsed: false } };
 };
-const docOf = (objects: DocumentV2['objects'], root: string[]): DocumentV2 => ({ format: 'gen-art-canvas', version: 2, name: 'Test', artboard: 'auto', duration: 600, loop: true, root, objects, assets: {}, markers: [] });
+const docOf = (objects: DocumentV2['objects'], root: string[]): DocumentV2 => ({ format: 'gen-art-canvas', version: 2, name: 'Test', artboard: 'auto', duration: 600, loop: true, root, objects, assets: {}, markers: [], guides: [], layoutGrid: null });
 
 /** Sketch a's param n. */
 const nOf = (store: DocumentStore) => (store.getState().doc.objects.a as SketchObject).params.n!.value;

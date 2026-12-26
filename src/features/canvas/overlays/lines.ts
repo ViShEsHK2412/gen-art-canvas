@@ -30,3 +30,10 @@ export function dashed(g: PixiGraphics, a: readonly [number, number], b: readonl
     line(g, p, q, dpr, color);
   }
 }
+
+/** A filled strip one device pixel wide on the boundary nearest screen x (vertical) or y (horizontal). */
+export function deviceLine(g: PixiGraphics, axis: 'x' | 'y', at: number, from: number, to: number, dpr: number, color: string, alpha: number): void {
+  const b = Math.round(at * dpr) / dpr, px = 1 / dpr;
+  if (axis === 'x') g.rect(b, from, px, to - from).fill({ color, alpha });
+  else g.rect(from, b, to - from, px).fill({ color, alpha });
+}

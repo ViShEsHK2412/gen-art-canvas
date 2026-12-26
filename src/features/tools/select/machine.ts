@@ -181,7 +181,10 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     const doc = deps.doc();
     const reference = snapTargets({ doc, frame: deps.frame(), view: viewRect(), search: r => deps.index.search(r), outline: id => outline(id)?.bbox, exclude: new Set(leaves) });
     const art = api.artboard();
-    return createSnapSession(moving, reference, { ...o, pointsOnly: [snapBox([0, 0, art.width, art.height])] });
+    // Ruler guides snap too while they show (2.12).
+    const guides = api.overlayShown('guides') ? doc.guides : [];
+    const along = (axis: 'x' | 'y') => guides.filter(g => g.axis === axis).map(g => g.at);
+    return createSnapSession(moving, reference, { ...o, pointsOnly: [snapBox([0, 0, art.width, art.height])], guides: { x: along('x'), y: along('y') } });
   };
   /** Snapping is on unless the View menu turned it off; Ctrl or ⌘ held inverts it. */
   const snapOn = (k: ModifierKeys) => api.snapping() !== k.ctrl;

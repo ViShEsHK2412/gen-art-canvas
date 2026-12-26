@@ -274,6 +274,15 @@
       "shipped": "bundle",
       "licenseFrom": "src/features/geometry/ports/LICENSES/graphite.txt",
       "credit": "Snap reach, release and switch margins and the hold-and-unseat rule from libraries/snapping (src/features/geometry/ports/graphite-snap-tunables.ts)."
+    },
+    {
+      "name": "Graphite (ruler marks and labels, ported)",
+      "version": "0d716bed",
+      "license": "MIT",
+      "url": "https://github.com/GraphiteEditor/Graphite",
+      "shipped": "bundle",
+      "licenseFrom": "src/features/geometry/ports/LICENSES/graphite.txt",
+      "credit": "Where ruler marks and labels go, each on whole device pixels, from frontend/src/components/widgets/inputs/RulerInput.svelte (src/features/geometry/ports/graphite-ruler.ts)."
     }
   ]
 }
