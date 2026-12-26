@@ -57,7 +57,8 @@ describe('stage versions', () => {
     const before = { ...e.runs };
     // The same path written again (a new object, equal contents): the source's version moves.
     change(e, d => {
-      shapeIn(d, 'a').source.paths = structuredClone((e.doc.objects.a as ShapeObject).source.paths);
+      const src = (e.doc.objects.a as ShapeObject).source;
+      if (src.kind === 'path') shapeIn(d, 'a').source = { kind: 'path', paths: structuredClone(src.paths) };
     });
     await e.evaluate({ frame: 0 });
     expect(e.runs.geometry).toBe(before.geometry + 1);

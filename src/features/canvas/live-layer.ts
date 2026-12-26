@@ -3,7 +3,7 @@
 // curve smoothness follows the zoom. Each pointer frame sets the objects' matrices; a drawing is rebuilt
 // only when the worker sends a new one (or the zoom changes its smoothness), within 4 ms.
 import type { Container as PixiContainer, Graphics as PixiGraphics, GraphicsContextSystem as PixiGCS, Matrix as PixiMatrix } from 'pixi.js';
-import { unpack } from '@/features/geometry/pack';
+import { unpack, type UnpackedPath } from '@/features/geometry/pack';
 import type { CompiledItem } from '@/features/style/compile';
 
 export interface LiveDraw {
@@ -32,15 +32,108 @@ function colorOf(item: CompiledItem): string {
  */
 export const smoothnessAt = (zoom: number) => Math.min(0.95, Math.max(0.2, 0.5 + 0.1 * Math.log2(Math.max(zoom, 1e-3))));
 
+const trace = (g: PixiGraphics, u: UnpackedPath) => {
+  g.moveTo(u.start[0], u.start[1]);
+  for (const s of u.segments) g.bezierCurveTo(...s);
+  if (u.closed) g.closePath();
+};
+
+/** A path as a polygon (each curve at quarter steps): enough to tell which paths lie inside which. */
+function polygonOf(u: UnpackedPath): number[] {
+  const xy = [u.start[0], u.start[1]];
+  let x0 = u.start[0], y0 = u.start[1];
+  for (const [c1x, c1y, c2x, c2y, x, y] of u.segments) {
+    for (const t of [0.25, 0.5, 0.75, 1]) {
+      const m = 1 - t;
+      xy.push(m * m * m * x0 + 3 * m * m * t * c1x + 3 * m * t * t * c2x + t * t * t * x, m * m * m * y0 + 3 * m * m * t * c1y + 3 * m * t * t * c2y + t * t * t * y);
+    }
+    x0 = x;
+    y0 = y;
+  }
+  return xy;
+}
+const signedArea = (xy: number[]) => {
+  let a = 0;
+  for (let i = 0; i < xy.length; i += 2) {
+    const j = (i + 2) % xy.length;
+    a += xy[i]! * xy[j + 1]! - xy[j]! * xy[i + 1]!;
+  }
+  return a / 2;
+};
+/** The winding of polygon `xy` round (px, py). */
+function winding(xy: number[], px: number, py: number): number {
+  let w = 0;
+  for (let i = 0; i < xy.length; i += 2) {
+    const j = (i + 2) % xy.length;
+    const ax = xy[i]!, ay = xy[i + 1]!, bx = xy[j]!, by = xy[j + 1]!;
+    const side = (bx - ax) * (py - ay) - (px - ax) * (by - ay);
+    if (ay <= py) {
+      if (by > py && side > 0) w++;
+    } else if (by <= py && side < 0) w--;
+  }
+  return w;
+}
+
+/**
+ * A fill whose paths can hold holes (a donut, a ring, an outlined stroke). Pixi fills each path as its
+ * own solid shape, so each is sorted by the fill rule from what surrounds it: a filled outline is
+ * filled, and the holes inside it are cut out of it.
+ */
+function fillPaths(g: PixiGraphics, paths: UnpackedPath[], rule: CompiledItem['fillRule'], style: { color: string; alpha: number }) {
+  if (paths.length < 2) {
+    for (const u of paths) trace(g, u);
+    g.fill(style);
+    return;
+  }
+  const polys = paths.map(polygonOf);
+  const signs = polys.map(p => Math.sign(signedArea(p)) || 1);
+  // Each polygon's box: a point outside it is outside without walking the edges.
+  const boxes = polys.map(p => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) {
+      x0 = Math.min(x0, p[i]!);
+      x1 = Math.max(x1, p[i]!);
+      y0 = Math.min(y0, p[i + 1]!);
+      y1 = Math.max(y1, p[i + 1]!);
+    }
+    return [x0, y0, x1, y1] as const;
+  });
+  const inside = (j: number, x: number, y: number) => {
+    const b = boxes[j]!;
+    return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && winding(polys[j]!, x, y) !== 0;
+  };
+  // What surrounds each path, tested at its first point: the winding (nonzero) or the count (evenodd).
+  const around = paths.map((u, i) => {
+    let w = 0, n = 0;
+    polys.forEach((p, j) => {
+      if (j === i || !p) return;
+      if (inside(j, u.start[0], u.start[1])) {
+        n++;
+        w += signs[j]!;
+      }
+    });
+    return { w, n };
+  });
+  const role = around.map(({ w, n }, i) => (rule === 'evenodd' ? (n % 2 ? 'hole' : 'fill') : w === 0 ? 'fill' : w + signs[i]! === 0 ? 'hole' : 'inside'));
+  paths.forEach((u, i) => {
+    if (role[i] !== 'fill') return;
+    trace(g, u);
+    g.fill(style);
+    paths.forEach((h, j) => {
+      if (role[j] !== 'hole' || !inside(i, h.start[0], h.start[1])) return;
+      trace(g, h);
+      g.cut();
+    });
+  });
+}
+
 export function drawLive(g: PixiGraphics, items: readonly CompiledItem[]): void {
   for (const item of items) {
-    for (const u of unpack(item.paths)) {
-      g.moveTo(u.start[0], u.start[1]);
-      for (const s of u.segments) g.bezierCurveTo(...s);
-      if (u.closed) g.closePath();
-    }
-    if (item.stroke) g.stroke({ color: colorOf(item), alpha: item.opacity, width: item.stroke.width, cap: item.stroke.cap, join: item.stroke.join, miterLimit: item.stroke.miterLimit });
-    else g.fill({ color: colorOf(item), alpha: item.opacity });
+    const paths = unpack(item.paths);
+    if (item.stroke) {
+      for (const u of paths) trace(g, u);
+      g.stroke({ color: colorOf(item), alpha: item.opacity, width: item.stroke.width, cap: item.stroke.cap, join: item.stroke.join, miterLimit: item.stroke.miterLimit });
+    } else fillPaths(g, paths, item.fillRule, { color: colorOf(item), alpha: item.opacity });
   }
 }
 

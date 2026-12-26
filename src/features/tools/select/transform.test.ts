@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { primitiveSource, shapePaths } from '@/features/geometry/primitives';
 import { createDocumentStore } from '@/features/document/store';
 import { sessionFor } from '@/features/document/session';
 import type { DocumentV2, ShapeObject } from '@/features/document/types';
@@ -66,7 +67,7 @@ describe('how each kind resizes (2.10)', () => {
     const r = resize({ cx: 50, cy: 25, w: 100, h: 50, rotation: 0 }, { hx: 1, hy: 1 }, { x: 200, y: 100 }, { proportional: false, fromCentre: false });
     s.apply(resizeObjects(d, ['a'], r.map, ctx));
     const got = s.getState().doc.objects.a as ShapeObject;
-    expect(got.source.paths[0]!.chunks[0]!.map(p => p.id)).toEqual(a.source.paths[0]!.chunks[0]!.map(p => p.id));
+    expect(shapePaths(got, 0)[0]!.chunks[0]!.map(p => p.id)).toEqual(shapePaths(a, 0)[0]!.chunks[0]!.map(p => p.id));
     expect(got.style.items.find(i => i.type === 'stroke')).toEqual(before);
     expect(got.transform.scale.value).toBe(1);
   });
@@ -95,5 +96,49 @@ describe('how each kind resizes (2.10)', () => {
     s.apply(rotateObjects(d, ['a'], 90, [0, 0], true, ctx));
     near(box(s.getState().doc, 'a'), [100, 0, 20, 20]);
     expect(s.getState().doc.objects.a!.transform.rotation.value).toBe(90);
+  });
+});
+
+describe('how live shapes resize (2.13)', () => {
+  const live = (rotation = 0) => {
+    const a = shapeObject('a', [], [fill()], { source: primitiveSource('rect', { w: 100, h: 50, radius: 10 }) });
+    a.transform.rotation.value = rotation;
+    return a;
+  };
+  const params = (o: ShapeObject) => (o.source.kind === 'path' ? null : { w: o.source.params.w!.value, h: o.source.params.h!.value, r: o.source.params.radius!.value });
+
+  it('a stretch along its sides changes W and H (the radius stays) and lands where the points would', () => {
+    const d = shapeDoc([live()]);
+    const before = box(d, 'a');
+    const s = storeOf(d);
+    const f: Frame = { cx: before.x + before.w / 2, cy: before.y + before.h / 2, w: before.w, h: before.h, rotation: 0 };
+    const r = resize(f, { hx: 1, hy: 1 }, { x: before.x + 200, y: before.y + 150 }, { proportional: false, fromCentre: false });
+    s.apply(resizeObjects(d, ['a'], r.map, ctx));
+    const got = s.getState().doc.objects.a as ShapeObject;
+    expect(params(got)).toEqual({ w: 200, h: 150, r: 10 });
+    // The top-left corner stayed put.
+    near(box(s.getState().doc, 'a'), [before.x, before.y, 200, 150]);
+  });
+
+  it('a turned live shape stretched along its own axes stays live', () => {
+    const d = shapeDoc([live(90)]);
+    const s = storeOf(d);
+    const f: Frame = { cx: 50, cy: 25, w: 100, h: 50, rotation: 90 };
+    const r = resize(f, { hx: 1, hy: 0 }, { x: 50, y: 25 + 100 }, { proportional: false, fromCentre: false });
+    s.apply(resizeObjects(d, ['a'], r.map, ctx));
+    const got = s.getState().doc.objects.a as ShapeObject;
+    expect(got.source.kind).toBe('rect');
+    expect(params(got)!.w).toBeCloseTo(150, 6);
+  });
+
+  it('a stretch that would skew it turns it into a path, drawn the same', () => {
+    const d = shapeDoc([live(30)]);
+    const s = storeOf(d);
+    // A world-axis stretch of a shape turned 30° skews it in its own axes.
+    const map = [2, 0, 0, 1, 0, 0] as const;
+    s.apply(resizeObjects(d, ['a'], [...map], ctx));
+    const got = s.getState().doc.objects.a as ShapeObject;
+    expect(got.source.kind).toBe('path');
+    expect(shapePaths(got, 0)[0]!.chunks.flat().length).toBe(8);
   });
 });

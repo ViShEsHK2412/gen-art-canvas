@@ -3,6 +3,7 @@
 import type { ParamSpec } from '@/lib/params';
 import { TRANSFORM_SPECS, type TransformKey } from '@/lib/transform';
 import { BUILT_IN_META, type ParamMeta } from './meta';
+import type { PrimitiveKind } from './types';
 
 const fromSpec = new WeakMap<ParamSpec, ParamMeta>();
 
@@ -78,5 +79,51 @@ export const STYLE_META: Readonly<Record<string, ParamMeta>> = {
   'dash/offset': { key: 'offset', label: 'Dash offset', type: 'number', default: 0, range: [-10000, 10000], step: 0.1, unit: 'length', group: 'Dash', tier: 'more', animatable: true },
 };
 
+const len = (key: string, label: string, def: number, more: Partial<ParamMeta> = {}): ParamMeta => ({ key, label, type: 'number', default: def, range: [0, 100_000], softRange: [0, 2000], step: 1, unit: 'length', tier: 'core', animatable: true, ...more });
+const kindMeta = (key: string, label: string, more: Partial<ParamMeta> = {}): ParamMeta => ({ key, label, type: 'select', default: 'round', options: ['round', 'inverted', 'chamfer'], tier: 'core', animatable: false, ...more });
+const CORNERS = ['tl', 'tr', 'br', 'bl'] as const;
+const CORNER_NAMES = { tl: 'top left', tr: 'top right', br: 'bottom right', bl: 'bottom left' } as const;
+
+/**
+ * A live shape's Params by kind (2.13). Rect: one Radius and Corner kind in front, the four corners'
+ * own under More (`radiusLinked` says which apply). Polygon and Star share theirs, so the Star switch
+ * keeps them (D-2d: one radius and kind for all their corners).
+ */
+export const PRIMITIVE_META: Readonly<Record<PrimitiveKind, Readonly<Record<string, ParamMeta>>>> = {
+  rect: {
+    w: len('w', 'W', 100),
+    h: len('h', 'H', 100),
+    radius: len('radius', 'Radius', 0, { softRange: [0, 200] }),
+    cornerKind: kindMeta('cornerKind', 'Corner kind'),
+    radiusLinked: { key: 'radiusLinked', label: 'Same for all corners', type: 'boolean', default: true, tier: 'more', animatable: false },
+    ...Object.fromEntries(CORNERS.flatMap(c => [
+      [`radius_${c}`, len(`radius_${c}`, `Radius, ${CORNER_NAMES[c]}`, 0, { softRange: [0, 200], tier: 'more', group: 'Corners', visibleWhen: { key: 'radiusLinked', equals: [false] } })],
+      [`kind_${c}`, kindMeta(`kind_${c}`, `Corner kind, ${CORNER_NAMES[c]}`, { tier: 'more', group: 'Corners', visibleWhen: { key: 'radiusLinked', equals: [false] } })],
+    ])),
+  },
+  ellipse: {
+    w: len('w', 'W', 100),
+    h: len('h', 'H', 100),
+    start: { key: 'start', label: 'Start', type: 'number', default: 0, range: [-360, 360], softRange: [0, 360], step: 1, unit: 'angle', tier: 'core', animatable: true },
+    end: { key: 'end', label: 'End', type: 'number', default: 360, range: [-360, 720], softRange: [0, 360], step: 1, unit: 'angle', tier: 'core', animatable: true },
+    inner: pct('inner', 'Inner', 0),
+  },
+  polygon: {
+    w: len('w', 'W', 100),
+    h: len('h', 'H', 100),
+    sides: { key: 'sides', label: 'Sides', type: 'number', default: 5, range: [3, 60], step: 1, unit: 'count', tier: 'core', animatable: true },
+    radius: len('radius', 'Radius', 0, { softRange: [0, 200] }),
+    cornerKind: kindMeta('cornerKind', 'Corner kind'),
+  },
+  star: {
+    w: len('w', 'W', 100),
+    h: len('h', 'H', 100),
+    sides: { key: 'sides', label: 'Points', type: 'number', default: 5, range: [3, 60], step: 1, unit: 'count', tier: 'core', animatable: true },
+    inner: pct('inner', 'Inner', 0.5, { range: [0.05, 1] }),
+    radius: len('radius', 'Radius', 0, { softRange: [0, 200] }),
+    cornerKind: kindMeta('cornerKind', 'Corner kind'),
+  },
+};
+
 /** Every object's own Params and its style items', by path. */
-export const META_REGISTRY = { object: BUILT_IN_META, style: STYLE_META, transformTracks: TRANSFORM_META } as const;
+export const META_REGISTRY = { object: BUILT_IN_META, style: STYLE_META, transformTracks: TRANSFORM_META, primitive: PRIMITIVE_META } as const;

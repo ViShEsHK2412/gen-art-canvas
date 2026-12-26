@@ -6,7 +6,8 @@
 import { contextAt, resolveParam, resolveTransform } from '@/features/document/resolve';
 import { BUILT_IN_META } from '@/features/document/meta';
 import { STYLE_META } from '@/features/document/meta-registry';
-import type { DocObject, DocumentV2, Id, Param, ShapeObject } from '@/features/document/types';
+import type { DocObject, DocumentV2, Id, Param, PathData, ShapeObject } from '@/features/document/types';
+import { shapePaths, sourceStill } from '@/features/geometry/primitives';
 import { flatten, type Polyline } from '@/features/geometry/flatten';
 import { hitMargin, pickAt, type HitCandidate, type HitMask, type HitShape } from '@/features/geometry/hit';
 import type { Rect } from '@/features/geometry/scene-index';
@@ -61,18 +62,20 @@ export function treeOf(doc: DocumentV2): Tree {
 }
 
 const plain = (p: Param<number>) => p.main.kind === 'fixed' && p.extras.length === 0;
-const isStill = (o: DocObject) => [o.transform.x, o.transform.y, o.transform.scale, o.transform.rotation, o.transform.scaleX, o.transform.scaleY].every(plain);
+const isStill = (o: DocObject) => [o.transform.x, o.transform.y, o.transform.scale, o.transform.rotation, o.transform.scaleX, o.transform.scaleY].every(plain) && (o.kind !== 'shape' || sourceStill(o.source));
 
 /** Flattened local outlines per shape object (and zoom step): the transform is applied per query. */
-const localCache = new WeakMap<ShapeObject, { step: number; lines: Polyline[]; box: Rect }>();
+const localCache = new WeakMap<ShapeObject, { key: string; lines: Polyline[]; box: Rect }>();
 /** World hit shapes per object, frame and zoom step: hover over a still object costs a map lookup. */
 const worldCache = new WeakMap<DocObject, { key: string; shape: HitShape }>();
 
-function localOf(o: ShapeObject, step: number): { lines: Polyline[]; box: Rect } {
+function localOf(o: ShapeObject, step: number, frame: number): { lines: Polyline[]; box: Rect } {
+  // A live shape with keyed Params has a new outline each frame.
+  const key = `${step}@${sourceStill(o.source) ? '' : frame}`;
   const c = localCache.get(o);
-  if (c && c.step === step) return c;
+  if (c && c.key === key) return c;
   // 0.25 screen px at this zoom step, as the canvas draws (flatten.ts).
-  const lines = flatten(o.source.paths, 0.25 / 2 ** step);
+  const lines = flatten(shapePaths(o, frame), 0.25 / 2 ** step);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const { xy } of lines)
     for (let i = 0; i < xy.length; i += 2) {
@@ -82,7 +85,7 @@ function localOf(o: ShapeObject, step: number): { lines: Polyline[]; box: Rect }
       if (xy[i + 1]! > y1) y1 = xy[i + 1]!;
     }
   const box = x0 <= x1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
-  const out = { step, lines, box };
+  const out = { key, lines, box };
   localCache.set(o, out);
   return out;
 }
@@ -106,7 +109,7 @@ export interface ShapePlacement {
 export const anchorOn = (box: Rect, half: number, anchorX: number, anchorY: number): [number, number] => [box.x - half + (box.w + 2 * half) * anchorX, box.y - half + (box.h + 2 * half) * anchorY];
 
 /** The flattened local box of some paths (fine tolerance, for placement maths). */
-export function pathsBox(paths: ShapeObject['source']['paths']): Rect {
+export function pathsBox(paths: readonly PathData[]): Rect {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const { xy } of flatten(paths, 0.05))
     for (let i = 0; i < xy.length; i += 2) {
@@ -131,7 +134,7 @@ export function shapePlacement(o: ShapeObject, frame: number): ShapePlacement {
     if (w > 0) strokeLocal = Math.max(strokeLocal, it.align === 'center' ? w : w * 2);
   }
   const half = strokeLocal / 2;
-  const [ax, ay] = anchorOn(pathsBox(o.source.paths), half, t.anchorX, t.anchorY);
+  const [ax, ay] = anchorOn(pathsBox(shapePaths(o, frame)), half, t.anchorX, t.anchorY);
   return { ax, ay, x: t.x, y: t.y, rotation: t.rotation, kx: t.scale * sx, ky: t.scale * sy, half };
 }
 
@@ -152,7 +155,7 @@ function shapeOf(o: ShapeObject, frame: number, zoom: number): HitShape {
     if (w > 0) strokeLocal = Math.max(strokeLocal, it.align === 'center' ? w : w * 2);
   }
   const filled = o.style.items.some(it => it.on && it.type === 'fill');
-  const local = localOf(o, step);
+  const local = localOf(o, step, frame);
   // The anchor sits on the styled box (the outline grown by half the widest stroke), as the evaluator places it.
   const h = strokeLocal / 2;
   const ax = local.box.x - h + (local.box.w + 2 * h) * t.anchorX, ay = local.box.y - h + (local.box.h + 2 * h) * t.anchorY;

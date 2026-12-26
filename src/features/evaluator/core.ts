@@ -4,6 +4,7 @@
 // Stages per object: geometry (source, then modifiers), styled (the style compiled), placed (the
 // transform and opacity). A stage reruns when an input's version changed, or when it is timeful and
 // the frame changed; a rerun that gives the same result keeps its version, so later stages stay cached.
+import { shapePaths } from '@/features/geometry/primitives';
 import FastNoiseLite from 'fastnoise-lite';
 import { levels, referenceMap } from '@/features/document/order';
 import type { ParamMeta } from '@/features/document/meta';
@@ -215,6 +216,7 @@ export class Evaluator {
   // ---- Timeful: a stage that changes with the frame ----
   geometryTimeful(o: DocObject): boolean {
     if (anyTimeful(o.modifiers)) return true;
+    if (o.kind === 'shape') return o.source.kind !== 'path' && anyTimeful(o.source.params);
     if (o.kind === 'sketch') return true; // its code draws with t
     if (o.kind === 'generator') return anyTimeful(o.params) || o.graph.nodes.some(n => !!this.nodesFor(o).typeOf(n)?.time);
     return false;
@@ -254,8 +256,8 @@ export class Evaluator {
     const { width, height } = this.size();
     switch (o.kind) {
       case 'shape': {
-        // Modifiers join in Phase 4: the source paths are the geometry.
-        const paths = o.source.paths;
+        // Modifiers join in Phase 4: the source's paths (a live shape's worked out from its Params) are the geometry.
+        const paths = shapePaths(o, ctx);
         const r = paths.length ? kernel.bounds(paths) : null;
         return { value: paths, bounds: r ? [r.x, r.y, r.x + r.w, r.y + r.h] : null };
       }

@@ -5,12 +5,16 @@
 // - Shapes (paths) move their points and handles through the map, ids kept (S11); stroke width never
 //   scales. The anchor sits on the outline's box, so the position is corrected for the box moving.
 //   A child turned against a stretch takes the exact map on its points (D-2c: paths can).
+// - Live shapes (2.13) stretched along their own sides take the stretch in W and H (corner radii stay,
+//   as in Figma); a stretch that would skew or mirror one turns it into a path (D-2c).
 // - Sketch layers scale evenly through `transform.scale`, about the map's effect on their anchor.
 // - Groups pass the change to everything drawn inside them (document/ops.ts `movedBy`).
 import type { Draft } from 'immer';
 import { movedBy, setNumberAt } from '@/features/document/ops';
 import type { Recipe } from '@/features/document/store';
+import { contextAt } from '@/features/document/resolve';
 import type { DocumentV2, Id, Param, PathData, ShapeObject } from '@/features/document/types';
+import { primitivePaths, primitiveValues, shapePaths } from '@/features/geometry/primitives';
 import { apply, rotationAbout, type Affine } from '@/features/geometry/resize';
 import { clampTransform } from '@/lib/transform';
 import { anchorOn, pathsBox, shapePlacement, type ShapePlacement } from '../hit-test';
@@ -35,7 +39,7 @@ const linInvert = (m: Lin): Lin | null => {
 };
 
 /** A shape's points through the world map `map`, and where its position must go so they land there. */
-export function resizeShape(o: ShapeObject, p: ShapePlacement, map: Affine, anchorX: number, anchorY: number): { paths: PathData[]; x: number; y: number } | null {
+export function resizeShape(o: ShapeObject, p: ShapePlacement, map: Affine, anchorX: number, anchorY: number, frame = 0): { paths: PathData[]; x: number; y: number } | null {
   const rk = linOf(p);
   const inv = linInvert(rk);
   if (!inv) return null;
@@ -53,7 +57,7 @@ export function resizeShape(o: ShapeObject, p: ShapePlacement, map: Affine, anch
     const m = linApply(mlin, w[0], w[1]);
     return linApply(inv, m[0], m[1]);
   };
-  const paths: PathData[] = o.source.paths.map(path => ({
+  const paths: PathData[] = shapePaths(o, frame).map(path => ({
     ...path,
     chunks: path.chunks.map(chunk =>
       chunk.map(pt => {
@@ -69,13 +73,40 @@ export function resizeShape(o: ShapeObject, p: ShapePlacement, map: Affine, anch
   return { paths, x: p.x + dax - rx, y: p.y + day - ry };
 }
 
+/** The stretch along a shape's own sides that `map` makes, or null when it also skews or mirrors it. */
+function sideStretch(p: ShapePlacement, map: Affine): [number, number] | null {
+  const rk = linOf(p);
+  const inv = linInvert(rk);
+  if (!inv) return null;
+  // (RK)⁻¹ · M · RK: the map in the shape's own axes.
+  const m1 = linApply(inv, ...linApply([map[0], map[1], map[2], map[3]], rk[0], rk[1]));
+  const m2 = linApply(inv, ...linApply([map[0], map[1], map[2], map[3]], rk[2], rk[3]));
+  const sx = m1[0], sy = m2[1];
+  const tol = 1e-9 * Math.max(1, Math.abs(sx), Math.abs(sy));
+  return Math.abs(m1[1]) <= tol && Math.abs(m2[0]) <= tol && sx > 0 && sy > 0 ? [sx, sy] : null;
+}
+
+/** How a shape takes the resize: a live shape's new W and H, or (for paths, or a skew) new paths. */
+export function resizeSource(o: ShapeObject, p: ShapePlacement, map: Affine, frame: number): { source: { w: number; h: number } | { paths: PathData[] }; x: number; y: number } | null {
+  const r = resizeShape(o, p, map, o.transform.anchorX, o.transform.anchorY, frame);
+  if (!r) return null;
+  const st = o.source.kind === 'path' ? null : sideStretch(p, map);
+  if (!st || o.source.kind === 'path') return { source: { paths: r.paths }, x: r.x, y: r.y };
+  const v = primitiveValues(o.source, contextAt(frame, o.id, o.seed));
+  const w = (v.w as number) * st[0], h = (v.h as number) * st[1];
+  // The new outline from its Params sits where the stretched points would, up to a shift of its box.
+  const gen = pathsBox(primitivePaths(o.id, o.source.kind, { ...v, w, h }));
+  const want = pathsBox(r.paths);
+  return { source: { w, h }, x: r.x + (want.x - gen.x), y: r.y + (want.y - gen.y) };
+}
+
 /** Resizes `ids` through the world map `map` (one affine for the whole selection). */
 export function resizeObjects(base: DocumentV2, ids: readonly Id[], map: Affine, ctx: TransformContext): Recipe {
   const leaves = movedBy(base, ids);
   const plans = leaves.map(id => {
     const o = base.objects[id]!;
     if (o.kind === 'shape') {
-      const r = resizeShape(o, shapePlacement(o, ctx.frame), map, o.transform.anchorX, o.transform.anchorY);
+      const r = resizeSource(o, shapePlacement(o, ctx.frame), map, ctx.frame);
       return r && { id, kind: 'shape' as const, ...r };
     }
     const anchor = ctx.sketchAnchor(id);
@@ -92,7 +123,13 @@ export function resizeObjects(base: DocumentV2, ids: readonly Id[], map: Affine,
       if (!o) continue;
       const t = o.transform;
       if (plan.kind === 'shape') {
-        (o as Draft<ShapeObject>).source.paths = plan.paths as Draft<PathData>[];
+        const src = (o as Draft<ShapeObject>).source;
+        if ('paths' in plan.source) (o as Draft<ShapeObject>).source = { kind: 'path', paths: plan.source.paths as Draft<PathData>[] };
+        else if (src.kind !== 'path') {
+          const { w, h } = plan.source;
+          if (src.params.w) setNumberAt(src.params.w as Draft<Param<number>>, plan.id, 'source/w', ctx.frame, () => w);
+          if (src.params.h) setNumberAt(src.params.h as Draft<Param<number>>, plan.id, 'source/h', ctx.frame, () => h);
+        }
         setNumberAt(t.x as Draft<Param<number>>, plan.id, '@x', ctx.frame, () => plan.x);
         setNumberAt(t.y as Draft<Param<number>>, plan.id, '@y', ctx.frame, () => plan.y);
       } else {
@@ -110,7 +147,7 @@ export function ownCentre(base: DocumentV2, id: Id, ctx: TransformContext): [num
   if (!o) return null;
   if (o.kind === 'shape') {
     const p = shapePlacement(o, ctx.frame);
-    const b = pathsBox(o.source.paths);
+    const b = pathsBox(shapePaths(o, ctx.frame));
     const [dx, dy] = linApply(linOf(p), b.x + b.w / 2 - p.ax, b.y + b.h / 2 - p.ay);
     return [p.ax + dx + p.x, p.ay + dy + p.y];
   }

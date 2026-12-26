@@ -18,6 +18,7 @@ import { CanvasOverlayPage } from './canvas-overlay/page';
 import { SelectOverlayPage, TransformHandlesPage } from './select-overlay/page';
 import { SnapGuidesPage } from './snap-guides/page';
 import { RulersPage } from './rulers/page';
+import { LiveShapesPage } from './live-shapes/page';
 import { CommandSearchPage } from './command-search/page';
 import { DsFloatingPage } from './ds-floating-page';
 import { NumberFieldPage } from './number-field-page';
@@ -61,6 +62,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/transform-handles': () => <TransformHandlesPage />,
   'states/snap-guides': () => <SnapGuidesPage />,
   'states/rulers': () => <RulersPage />,
+  'states/live-shapes': () => <LiveShapesPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

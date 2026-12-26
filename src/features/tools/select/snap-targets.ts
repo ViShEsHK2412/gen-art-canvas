@@ -8,13 +8,14 @@ import type { Bounds, Point, SnapBox } from '@/features/geometry/ports/excalidra
 import type { SnapLine } from '@/features/geometry/ports/excalidraw-snapping';
 import type { SnapDraw } from '@/features/canvas/overlays/snap-guides';
 import type { CameraState } from '@/features/canvas/camera';
+import { shapePaths } from '@/features/geometry/primitives';
 import { pathsBox, shapePlacement, treeOf } from '../hit-test';
 import { snapBox, type DistanceMark } from '../snap/session';
 
 /** A shape's own frame in world units: its path box, placed and turned. */
 export function shapeFrame(o: ShapeObject, frameNo: number): Frame {
   const p = shapePlacement(o, frameNo);
-  const b = pathsBox(o.source.paths);
+  const b = pathsBox(shapePaths(o, frameNo));
   const r = (p.rotation * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
   const lx = (b.x + b.w / 2 - p.ax) * p.kx, ly = (b.y + b.h / 2 - p.ay) * p.ky;
   return { cx: p.ax + lx * c - ly * s + p.x, cy: p.ay + lx * s + ly * c + p.y, w: b.w * Math.abs(p.kx), h: b.h * Math.abs(p.ky), rotation: p.rotation };

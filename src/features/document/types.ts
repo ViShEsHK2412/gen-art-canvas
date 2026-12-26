@@ -113,10 +113,15 @@ export interface GeneratorObject extends ObjectBase {
 
 export interface ShapeObject extends ObjectBase {
   kind: 'shape';
-  /** Primitives join in Phase 2. */
-  source: { kind: 'path'; paths: PathData[] };
+  source: ShapeSource;
   style: StyleStack;
 }
+
+/** The live shapes (2.13): their outline is worked out from their Params (geometry/primitives.ts). */
+export type PrimitiveKind = 'rect' | 'ellipse' | 'polygon' | 'star';
+
+/** A drawn path, or a live shape's Params (meta-registry.ts PRIMITIVE_META says which each kind has). */
+export type ShapeSource = { kind: 'path'; paths: PathData[] } | { kind: PrimitiveKind; params: Record<string, Param> };
 
 export interface GroupObject extends ObjectBase {
   kind: 'group';

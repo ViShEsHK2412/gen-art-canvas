@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { shapePaths } from '@/features/geometry/primitives';
 import { SceneIndex } from '@/features/geometry/scene-index';
 import type { DocumentV2, GroupObject, ShapeObject } from '@/features/document/types';
 import { fill, fixed, shapeDoc, shapeObject, stroke } from '@/test/shape-docs';
@@ -11,7 +12,7 @@ function indexOf(doc: DocumentV2): SceneIndex {
   for (const o of Object.values(doc.objects)) {
     if (o.kind !== 'shape') continue;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const p of o.source.paths) for (const c of p.chunks) for (const q of c) {
+    for (const p of shapePaths(o, 0)) for (const c of p.chunks) for (const q of c) {
       x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
     }
     const dx = o.transform.x.value, dy = o.transform.y.value;

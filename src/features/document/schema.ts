@@ -220,7 +220,16 @@ const docObject = z.discriminatedUnion('kind', [
     params,
   }),
   z.object({ ...base, kind: z.literal('generator'), graph, noise: z.union([z.literal(1), z.literal(2)]), libraries, params }),
-  z.object({ ...base, kind: z.literal('shape'), source: z.object({ kind: z.literal('path'), paths: uniqueIds(list(pathData, 10_000)) }), style: styleStack }),
+  z.object({
+    ...base,
+    kind: z.literal('shape'),
+    // 2.13 adds the live kinds; files from before hold only paths, so need no upgrade.
+    source: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('path'), paths: uniqueIds(list(pathData, 10_000)) }),
+      z.object({ kind: z.enum(['rect', 'ellipse', 'polygon', 'star']), params }),
+    ]),
+    style: styleStack,
+  }),
   z.object({ ...base, kind: z.literal('group'), children: list(id), isolate: z.boolean() }),
 ]);
 

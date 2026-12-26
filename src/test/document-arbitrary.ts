@@ -177,15 +177,19 @@ function leaf(objectId: string): fc.Arbitrary<DocObject> {
       .map(({ b, ...rest }) => ({ ...b, kind: 'generator' as const, ...rest })),
     fc.record({
       b: base(objectId),
-      paths: fc.uniqueArray(pathData, { maxLength: 2, selector: p => p.id }),
+      // A drawn path, or a live shape's Params (2.13).
+      source: fc.oneof(
+        fc.uniqueArray(pathData, { maxLength: 2, selector: p => p.id }).map(paths => ({ kind: 'path' as const, paths })),
+        fc.record({ kind: fc.constantFrom('rect', 'ellipse', 'polygon', 'star' as const), params }),
+      ),
       items: fc.uniqueArray(styleItem, { maxLength: 2, selector: i => i.id }),
       fillRule: fc.constantFrom('nonzero', 'evenodd' as const),
       opacity: numParam,
       blend,
-    }).map(({ b, paths, items, fillRule, opacity, blend: bl }) => ({
+    }).map(({ b, source, items, fillRule, opacity, blend: bl }) => ({
       ...b,
       kind: 'shape' as const,
-      source: { kind: 'path' as const, paths },
+      source,
       style: { items, fillRule, opacity, blend: bl, effects: [] as [] },
     })),
   );
