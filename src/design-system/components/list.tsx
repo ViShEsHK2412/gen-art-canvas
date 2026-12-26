@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../cn';
 import type { IconName } from '../icon-names';
 import { Icon } from './icon';
@@ -8,24 +8,29 @@ export interface ListProps {
   className?: string;
   /** Scroll inside a capped height (about twelve rows) instead of growing. */
   scroll?: boolean;
+  /** Rows nest (depth) and some fold: a tree of treeitems with levels instead of a listbox. */
+  tree?: boolean;
   children: ReactNode;
 }
+
+const ROWS = '[role="option"], [role="treeitem"]';
+const InTree = createContext(false);
 
 /**
  * A single-select listbox: Up and Down move focus between rows and select the row they land on.
  * The selected row is the one tab stop; with nothing selected, the first row is.
  */
-export function List({ label, className, scroll, children }: ListProps) {
+export function List({ label, className, scroll, tree = false, children }: ListProps) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const rows = [...(ref.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+    const rows = [...(ref.current?.querySelectorAll<HTMLElement>(ROWS) ?? [])];
     const stop = rows.find(r => r.getAttribute('aria-selected') === 'true') ?? rows[0];
     for (const r of rows) r.tabIndex = r === stop ? 0 : -1;
   });
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End')) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
-    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(ROWS)];
     const i = rows.indexOf(document.activeElement as HTMLElement);
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : i + (e.key === 'ArrowDown' ? 1 : -1);
     const row = rows[Math.max(0, Math.min(rows.length - 1, next))];
@@ -36,8 +41,8 @@ export function List({ label, className, scroll, children }: ListProps) {
     if (!row.hasAttribute('aria-expanded')) row.click();
   };
   return (
-    <div ref={ref} role="listbox" aria-label={label} className={cn('tree', className)} data-scroll={scroll || undefined} onKeyDown={onKeyDown}>
-      {children}
+    <div ref={ref} role={tree ? 'tree' : 'listbox'} aria-label={label} className={cn('tree', className)} data-scroll={scroll || undefined} onKeyDown={onKeyDown}>
+      <InTree.Provider value={tree}>{children}</InTree.Provider>
     </div>
   );
 }
@@ -74,10 +79,13 @@ export interface ListRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
 
 /** One row of a list or tree: icon, name, meta and trailing actions. */
 export function ListRow({ selected, icon, name, title, meta, dimmed, actions, drop, depth = 0, className, ...rest }: ListRowProps) {
+  // aria-expanded is valid on a treeitem, not on an option: a row that folds needs the tree.
+  const tree = useContext(InTree);
   return (
     <div
       {...rest}
-      role="option"
+      role={tree ? 'treeitem' : 'option'}
+      aria-level={tree ? depth + 1 : undefined}
       aria-selected={selected}
       tabIndex={selected ? 0 : -1}
       title={title}

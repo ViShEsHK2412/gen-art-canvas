@@ -240,7 +240,7 @@ function LayerListView({ layers, groups = [], selectedId, statuses, costs, onSel
             Each layer is a sketch. Start from a preset and shape it with sliders.
           </EmptyState>
         ) : (
-          <List label="Layers, top first">
+          <List label="Layers, top first" tree>
             {shown.flatMap((layer, i) => {
               const g = groupOf(layer.group);
               // A group's header goes above its topmost layer; a folded group shows only the header.
