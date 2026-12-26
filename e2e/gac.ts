@@ -33,6 +33,8 @@ export interface Gac {
   thumbnails: { renders: number; hits: number };
   prefetch: { requested?: number; started?: number };
   snapshots: { count(): number; alive(): number; clear(): void; gpuTextures(): number; leakedGpu(): number };
+  /** The active canvas tool (2.7). */
+  tools: { get(): 'select' | 'hand' | 'zoom'; set(id: 'select' | 'hand' | 'zoom'): void };
   camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
   openProject(raw: unknown): Promise<void>;
   exportFile(format: string, settings: Record<string, unknown>): Promise<string>;

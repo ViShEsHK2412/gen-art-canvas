@@ -51,6 +51,8 @@ import { previewDensity, quality } from '@/features/canvas/crisp';
 import { LIMITS, useLayout } from './use-layout';
 import { createThumbnailCache, encodeThumbnail, THUMB_SIZE, type RenderThumbnail } from '@/features/presets/thumbnails';
 import { renderFirstFrame } from '@/features/sketch-host/render-first-frame';
+import { ToolStrip, useToolCommands } from '@/features/tools/tool-strip';
+import { tools } from '@/features/input/tool-state';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
 /** Main-thread milliseconds of the last autosaves, for the speed tests. */
@@ -162,6 +164,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   useEffect(() => {
     // Reads apply a waiting scrub first, as saving does.
     exposeForTests('store', { ...store, getState: current, dispatch, undo, redo });
+    exposeForTests('tools', tools);
     exposeForTests('perf', { contexts, frameStats, frameDeltas, frameWork, owned, commits, autosaveMs, scrubWork });
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
@@ -417,6 +420,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   // Shortcuts and command search (1.18): every command here, the canvas's in the canvas. Save, Open,
   // Export and focus mode work while typing in a field, as they always did; Undo and Redo leave a
   // field its own.
+  useToolCommands();
   useCommands([
     { id: 'file.save', label: 'Save', group: 'File', keys: ['$mod+KeyS'], inFields: true, run: () => void actions.current.save(false) },
     { id: 'file.save-as', label: 'Save as…', group: 'File', keywords: ['copy', 'folder'], keys: ['$mod+Shift+KeyS'], inFields: true, run: () => void actions.current.save(true) },
@@ -629,7 +633,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <ViewportHost pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} onTransformGesture={onTransformGesture} selectedLocked={!!selected && !editable(doc, selected)} />
+          <ViewportHost tools={<ToolStrip />} pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} onTransformGesture={onTransformGesture} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

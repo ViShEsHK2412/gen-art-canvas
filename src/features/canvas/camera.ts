@@ -39,6 +39,16 @@ export function fit(rect: { x: number; y: number; width: number; height: number 
   return { k, x: viewport.width / 2 - (rect.x + rect.width / 2) * k, y: viewport.height / 2 - (rect.y + rect.height / 2) * k };
 }
 
+/** A Zoom-tool press that moves less than this (screen px) is a click, not a drag (2.7). */
+export const ZOOM_DRAG_PX = 4;
+
+/** The camera that fits the screen rectangle from `a` to `b` (either direction) to the view, centred (2.7). */
+export function zoomToRect(t: CameraState, a: readonly [number, number], b: readonly [number, number], view: { width: number; height: number }): CameraState {
+  const [x0, y0] = toWorld(t, Math.min(a[0], b[0]), Math.min(a[1], b[1]));
+  const [x1, y1] = toWorld(t, Math.max(a[0], b[0]), Math.max(a[1], b[1]));
+  return fit({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 }, view, 0);
+}
+
 /** The camera at zoom k with `rect` centred; whole-pixel offsets at 100%, so pixels land exactly. */
 export function centredAt(rect: { x: number; y: number; width: number; height: number }, viewport: { width: number; height: number }, k: number): CameraState {
   const c = { k: clampK(k), x: viewport.width / 2 - (rect.x + rect.width / 2) * k, y: viewport.height / 2 - (rect.y + rect.height / 2) * k };

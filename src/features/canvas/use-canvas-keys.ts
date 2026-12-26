@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useCommands } from '@/features/input/commands';
-import { centredAt, fit, nextPreset, zoomAt, type Camera, type CameraState } from './camera';
+import { tools, type ToolId } from '@/features/input/tool-state';
+import { centredAt, fit, nextPreset, ZOOM_DRAG_PX, zoomAt, zoomToRect, type Camera, type CameraState } from './camera';
 import { animateCamera } from './use-camera-input';
 import type { ViewCommands } from './view-menu';
 
@@ -16,10 +17,12 @@ export interface CanvasKeysContext {
   onToggleHud?: () => void;
 }
 
-/** Pointer modes the keys switch on: Space held (drag pans), Z held (click zooms). */
+/** Pointer modes: Space held (drag pans), the Zoom tool (click zooms, 'out' with Alt), a pointer gesture under way. */
 export interface CanvasGesture {
   space: boolean;
   zoom: false | 'in' | 'out';
+  /** A tool's pointer drag is under way: Space then belongs to the tool, not the camera (2.7). */
+  busy: boolean;
 }
 
 /** A Space press shorter than this, with no pointer movement, is a tap (play/pause), not a hold. */
@@ -34,13 +37,14 @@ export const typing = (t: EventTarget | null) => t instanceof Element && !!t.clo
 const spaceOwned = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, button, dialog, [role="slider"], [role="option"], [role="treeitem"], [role="separator"], [contenteditable="true"], .cm-editor');
 
 /**
- * The canvas keyboard (X §3.2): zoom presets, 100%, fit artboard and fit selection, Z to zoom by
- * clicking, and Space split into tap (play/pause) and hold (drag to pan).
+ * The canvas keyboard (X §3.2): zoom presets, 100%, fit artboard and fit selection, Space split into tap
+ * (play/pause) and hold (drag to pan), and the Hand and Zoom tools' pointer handling (2.7). Z is the
+ * Zoom tool: tapped, it stays; held while clicking, it springs back to the tool before it (0.9's Z hold).
  */
 const NO_COMMANDS: ViewCommands = { zoomIn() {}, zoomOut() {}, actual() {}, fitArtboard() {}, fitSelection() {} };
 
 export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camera, ctx: CanvasKeysContext): { gesture: RefObject<CanvasGesture>; commands: RefObject<ViewCommands> } {
-  const gesture = useRef<CanvasGesture>({ space: false, zoom: false });
+  const gesture = useRef<CanvasGesture>({ space: false, zoom: false, busy: false });
   const commands = useRef<ViewCommands>(NO_COMMANDS);
   const latest = useRef(ctx);
   useEffect(() => {
@@ -54,13 +58,30 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
     let spaceAt = 0;
     let moved = false;
     let panning = false;
+    let alt = false;
+    /** Z held: the tool to go back to, and whether a zoom happened while it was held. */
+    let spring: { back: ToolId; used: boolean } | null = null;
+    /** A Zoom-tool press: where it began (canvas px) and the rectangle drawn while dragging. */
+    let press: { from: [number, number]; to: [number, number]; rect: HTMLDivElement | null } | null = null;
     const view = () => ({ width: el.clientWidth, height: el.clientHeight });
     const setMode = () => {
-      if (g.space) el.dataset.pan = panning ? 'dragging' : 'ready';
+      const tool = tools.get();
+      g.zoom = tool === 'zoom' ? (alt ? 'out' : 'in') : false;
+      if (g.space || tool === 'hand') el.dataset.pan = panning ? 'dragging' : 'ready';
       else delete el.dataset.pan;
       if (g.zoom && !g.space) el.dataset.zoom = g.zoom;
       else delete el.dataset.zoom;
     };
+    const endPress = () => {
+      press?.rect?.remove();
+      press = null;
+      g.busy = panning;
+    };
+    // A tool switch mid-gesture cancels it (tldraw #10401): a half-drawn zoom rectangle goes.
+    const offTool = tools.subscribe(() => {
+      endPress();
+      setMode();
+    });
     // One animation at a time: a new key press cancels the last and starts from where it was heading,
     // so pressing Ctrl+= three times quickly lands three presets up.
     let heading: CameraState | null = null;
@@ -95,7 +116,8 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
       if (e.code === 'Space') {
         if (mod || e.altKey || spaceOwned(e.target)) return;
         e.preventDefault();
-        if (e.repeat || g.space) return;
+        // During a tool's drag, Space is the tool's (move the shape being drawn), not a pan.
+        if (e.repeat || g.space || (g.busy && !panning)) return;
         g.space = true;
         // The event's own time: a busy main thread must not turn a quick tap into a hold.
         spaceAt = e.timeStamp;
@@ -103,13 +125,16 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
         setMode();
         return;
       }
-      // Zoom, 100%, the fits and the HUD are commands (registered below); Z held is a mode, kept here.
-      if (typing(e.target) || mod || (e.altKey && e.code !== 'KeyZ' && e.key !== 'Alt')) return;
-      if (e.code === 'KeyZ' && !e.shiftKey) {
-        g.zoom = e.altKey ? 'out' : 'in';
-        setMode();
-      } else if (e.key === 'Alt' && g.zoom) {
-        g.zoom = 'out';
+      if (e.key === 'Alt') {
+        alt = true;
+        if (tools.get() === 'zoom') setMode();
+      }
+      // Zoom, 100%, the fits, the HUD and V and H are commands; Z is kept here for its tap-or-hold timing.
+      if (typing(e.target) || mod || (e.altKey && e.code !== 'KeyZ')) return;
+      if (e.code === 'KeyZ' && !e.shiftKey && !e.repeat && !spring) {
+        alt = e.altKey;
+        spring = { back: tools.get() === 'zoom' ? 'zoom' : tools.get(), used: false };
+        tools.set('zoom');
         setMode();
       }
     };
@@ -122,12 +147,14 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
         panning = false;
         setMode();
         if (tap) latest.current.onTogglePlay?.();
-      } else if (e.code === 'KeyZ') {
-        g.zoom = false;
-        setMode();
-      } else if (e.key === 'Alt' && g.zoom) {
-        g.zoom = 'in';
-        setMode();
+      } else if (e.code === 'KeyZ' && spring) {
+        // Held while zooming: back to the tool before. Tapped: the Zoom tool stays.
+        const s = spring;
+        spring = null;
+        if (s.used) tools.set(s.back);
+      } else if (e.key === 'Alt') {
+        alt = false;
+        if (tools.get() === 'zoom') setMode();
       }
     };
 
@@ -135,33 +162,64 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
     const onMove = () => {
       if (g.space) moved = true;
     };
+    const local = (e: PointerEvent): [number, number] => {
+      const r = el.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
     const onDown = (e: PointerEvent) => {
-      if (g.space && (e.button === 0 || e.button === 1)) {
+      if ((g.space || tools.get() === 'hand') && (e.button === 0 || e.button === 1)) {
         // The handles never see it; the camera's drag (a mousedown listener) still does.
         e.stopPropagation();
         panning = true;
+        g.busy = true;
         moved = true;
         setMode();
         return;
       }
-      if (g.zoom && e.button === 0) {
+      if (tools.get() === 'zoom' && e.button === 0) {
         e.preventDefault();
         e.stopPropagation();
-        const r = el.getBoundingClientRect();
-        const t = from();
-        go(zoomAt(t, nextPreset(t.k, g.zoom === 'in' ? 1 : -1), e.clientX - r.left, e.clientY - r.top));
+        if (spring) spring.used = true;
+        const at = local(e);
+        press = { from: at, to: at, rect: null };
+        g.busy = true;
       }
     };
-    const onUp = () => {
+    const onPressMove = (e: PointerEvent) => {
+      if (!press) return;
+      press.to = local(e);
+      if (!press.rect && Math.hypot(press.to[0] - press.from[0], press.to[1] - press.from[1]) < ZOOM_DRAG_PX) return;
+      if (!press.rect) {
+        press.rect = document.createElement('div');
+        press.rect.className = 'zoom-rect';
+        el.append(press.rect);
+      }
+      const x = Math.min(press.from[0], press.to[0]), y = Math.min(press.from[1], press.to[1]);
+      press.rect.style.cssText = `left:${x}px;top:${y}px;width:${Math.abs(press.to[0] - press.from[0])}px;height:${Math.abs(press.to[1] - press.from[1])}px`;
+    };
+    const onUp = (e: PointerEvent) => {
+      if (press) {
+        const p = press;
+        p.to = local(e);
+        const dragged = !!p.rect;
+        endPress();
+        const t = from();
+        // A drag frames the rectangle; a click steps one preset around the point (Alt: out).
+        go(dragged ? zoomToRect(t, p.from, p.to, view()) : zoomAt(t, nextPreset(t.k, e.altKey || alt ? -1 : 1), p.from[0], p.from[1]));
+        return;
+      }
       if (!panning) return;
       panning = false;
+      g.busy = false;
       setMode();
     };
     // Leaving the window with a key down: no stuck modes.
     const reset = () => {
       g.space = false;
-      g.zoom = false;
       panning = false;
+      alt = false;
+      spring = null;
+      endPress();
       setMode();
     };
 
@@ -169,7 +227,10 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', reset);
     window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointermove', onPressMove);
     window.addEventListener('pointerup', onUp);
+    // A tool picked before the canvas mounted (the viewport remounts): its cursor from the first frame.
+    const first = requestAnimationFrame(setMode);
     // Capture: runs before the handles, so Space-drag and Z-click never move a layer.
     el.addEventListener('pointerdown', onDown, { capture: true });
     return () => {
@@ -179,7 +240,11 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', reset);
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointermove', onPressMove);
       window.removeEventListener('pointerup', onUp);
+      cancelAnimationFrame(first);
+      offTool();
+      endPress();
       el.removeEventListener('pointerdown', onDown, { capture: true });
     };
   }, [host, camera]);

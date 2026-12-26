@@ -1,6 +1,7 @@
 import { select } from 'd3-selection';
 import { zoom, zoomIdentity, type D3ZoomEvent, type ZoomBehavior } from 'd3-zoom';
 import { useEffect, type RefObject } from 'react';
+import { pansOnPress, tools } from '@/features/input/tool-state';
 import { clampK, MAX_K, MIN_K, nextPreset, zoomAt, type Camera, type CameraState } from './camera';
 
 /** Line-mode wheel deltas (Firefox, some mice) in pixels. */
@@ -23,7 +24,7 @@ export function useCameraInput(el: RefObject<HTMLElement | null>, camera: Camera
       .filter((e: Event) => {
         if (e.type === 'mousedown') {
           const m = e as MouseEvent;
-          return m.button === 1 || (m.button === 0 && gesture.current.space);
+          return pansOnPress(m.button, gesture.current.space, tools.get());
         }
         return e.type.startsWith('touch');
       })

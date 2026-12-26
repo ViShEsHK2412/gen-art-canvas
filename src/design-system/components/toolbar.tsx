@@ -1,8 +1,14 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../cn';
+import type { IconName } from '../icon-names';
+import { keyshortcuts } from './button';
+import { Icon } from './icon';
+import { Tooltip } from './tooltip';
 
 export interface ToolbarProps {
   label: string;
+  /** Vertical: a tool strip; arrows Up and Down move instead of Left and Right. */
+  orientation?: 'horizontal' | 'vertical';
   className?: string;
   children: ReactNode;
 }
@@ -13,7 +19,7 @@ const ITEMS = 'button:not(:disabled), input:not(:disabled), [role="button"]';
  * role="toolbar" with one tab stop (APG): Tab enters at the last item used and leaves; arrow keys,
  * Home and End move between items. Items mounted later (a rename field) join the same roving order.
  */
-export function Toolbar({ label, className, children }: ToolbarProps) {
+export function Toolbar({ label, orientation = 'horizontal', className, children }: ToolbarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -40,17 +46,18 @@ export function Toolbar({ label, className, children }: ToolbarProps) {
     };
   }, []);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
+    const [back, forward] = orientation === 'vertical' ? ['ArrowUp', 'ArrowDown'] : ['ArrowLeft', 'ArrowRight'];
+    if (![back, forward, 'Home', 'End'].includes(e.key)) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
     const items = [...e.currentTarget.querySelectorAll<HTMLElement>(ITEMS)];
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (i < 0) return;
     e.preventDefault();
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === forward ? 1 : -1) + items.length) % items.length;
     items[next]?.focus();
   };
   return (
-    <div ref={ref} role="toolbar" aria-label={label} className={cn('toolbar', className)} onKeyDown={onKeyDown}>
+    <div ref={ref} role="toolbar" aria-label={label} aria-orientation={orientation} data-orientation={orientation === 'vertical' ? 'vertical' : undefined} className={cn('toolbar', className)} onKeyDown={onKeyDown}>
       {children}
     </div>
   );
@@ -62,4 +69,30 @@ export function ToolbarSeparator() {
 
 export function ToolbarSpacer() {
   return <div className="toolbar__spacer" />;
+}
+
+export interface ToolButtonProps {
+  icon: IconName;
+  /** The tool's name ("Hand"): the accessible name and the tooltip. */
+  label: string;
+  /** The key that picks it: ['H']. Shown in the tooltip and given to screen readers. */
+  shortcut?: readonly string[];
+  pressed: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+/** One tool in a tool strip: a square toggle, solid while it is the active tool. */
+export function ToolButton({ icon, label, shortcut, pressed, disabled, onClick }: ToolButtonProps) {
+  const button = (
+    <button type="button" className="tool" aria-label={label} aria-pressed={pressed} aria-keyshortcuts={keyshortcuts(shortcut)} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} />
+    </button>
+  );
+  if (disabled) return button;
+  return (
+    <Tooltip label={label} shortcut={shortcut} side="right">
+      {button}
+    </Tooltip>
+  );
 }

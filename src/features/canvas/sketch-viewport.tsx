@@ -1,5 +1,6 @@
 import { useCommands } from '@/features/input/commands';
 import { GestureMachine, type GesturePoint } from '@/features/input/gesture';
+import { tools } from '@/features/input/tool-state';
 import { modifierKeys } from '@/features/input/modifiers-keys';
 import { followPointer } from '@/features/input/pointer';
 import type { Application, Container, Sprite, Texture } from 'pixi.js';
@@ -88,6 +89,8 @@ export interface SketchViewportProps {
   onReseed?: () => void;
   /** Set to a function that enters Present (the toolbar button calls it). */
   presentRef?: { current: (() => void) | null };
+  /** Laid over the canvas's left edge, hidden while presenting: the tool strip (2.7). */
+  tools?: React.ReactNode;
   /** State pages: show Present inside the page, pinned idle or with the pointer just moved. */
   presentDemo?: 'idle' | 'moved';
   /** Each layer's seed and values now, for a snapshot to remember. */
@@ -277,7 +280,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, tools: toolStrip, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -405,8 +408,15 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       stopFollowing?.();
       offKeys?.();
       stopFollowing = offKeys = null;
+      gesture.current.busy = false;
       window.removeEventListener('keydown', escape, true);
     };
+    // A tool switch mid-drag puts the layer back and leaves no undo step (tldraw #10401).
+    const offTool = tools.subscribe(() => {
+      if (!machine?.active) return;
+      machine.cancel();
+      end();
+    });
     // Esc mid-drag puts the layer back, and goes no further (it would leave focus mode or presenting).
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || !machine?.active) return;
@@ -417,7 +427,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     };
     const down = (e: PointerEvent) => {
       const sc = scene.current, p = placed.current, tg = target.current;
-      if (!sc || !p || !tg || e.button !== 0 || gesture.current.space || !onCanvas(e)) return;
+      // The handles belong to the Select tool.
+      if (!sc || !p || !tg || e.button !== 0 || gesture.current.space || tools.get() !== 'select' || !onCanvas(e)) return;
       const at = local(e.clientX, e.clientY);
       const g = sc.handles.hitTest(p.layout, at.x, at.y);
       if (!g) return;
@@ -441,6 +452,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         cancel: () => change?.cancel(),
       });
       machine.down(at, keys.get(), e.pointerType);
+      gesture.current.busy = true;
       stopFollowing = followPointer(el, e, {
         move(points, ev) {
           keys.sync(ev);
@@ -465,7 +477,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       if (!sc || machine?.active) return;
       const at = local(e.clientX, e.clientY);
       const p = placed.current;
-      grip(p && onCanvas(e) ? sc.handles.hitTest(p.layout, at.x, at.y) : null);
+      grip(p && onCanvas(e) && tools.get() === 'select' ? sc.handles.hitTest(p.layout, at.x, at.y) : null);
     };
     el.addEventListener('pointerdown', down, true);
     el.addEventListener('pointermove', move);
@@ -473,6 +485,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       grip(null);
       if (machine?.active) machine.cancel();
       end();
+      offTool();
       el.removeEventListener('pointerdown', down, true);
       el.removeEventListener('pointermove', move);
     };
@@ -1466,6 +1479,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         </div>
 
         {view.hud && !presenting && <Hud read={readHud} />}
+
+        {toolStrip && !presenting && <div className="absolute start-2 top-1/2 flex max-h-[calc(100%-1rem)] -translate-y-1/2">{toolStrip}</div>}
 
         {/* The handles' keyboard focus and name; the overlay draws them. Laid over the box, it takes no pointer. */}
         {handlesOn && (

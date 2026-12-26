@@ -20,6 +20,7 @@ import { DsFloatingPage } from './ds-floating-page';
 import { NumberFieldPage } from './number-field-page';
 import { WidgetsPage } from './widgets-page';
 import { InspectorV2Page } from './inspector-v2-page';
+import { ToolStripPage } from './tool-strip-page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
   'states/sketch-viewport': () => <SketchViewportStates />,
@@ -52,6 +53,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/number-field': () => <NumberFieldPage />,
   'states/widgets': () => <WidgetsPage />,
   'states/inspector-v2': () => <InspectorV2Page />,
+  'states/tool-strip': () => <ToolStripPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

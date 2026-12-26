@@ -163,6 +163,18 @@
   scrollbar-color: var(--color-line-control) transparent;
 }
 .toolbar > * { flex-shrink: 0; }
+/* A vertical tool strip (2.7): one column, scrolls up and down when the canvas is short. */
+.toolbar[data-orientation="vertical"] {
+  flex-direction: column;
+  height: auto;
+  max-height: 100%;
+  /* No fixed width: a scrollbar, when the canvas is short, widens the strip instead of squeezing the tools. */
+  padding: var(--space-1);
+  border: var(--border-width-hairline) solid var(--color-line-subtle);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.toolbar[data-orientation="vertical"] .toolbar__sep { width: var(--size-icon-md); height: var(--border-width-hairline); margin: var(--space-2) 0; }
 .toolbar__group { display: flex; align-items: center; gap: var(--space-1); }
 .toolbar__sep { width: var(--border-width-hairline); height: var(--size-icon-md); background: var(--color-line-subtle); margin: 0 var(--space-2); }
 .toolbar__spacer { flex: 1; }
@@ -1298,6 +1310,8 @@ html[data-resizing] * { user-select: none; }
 .canvas-host[data-zoom="in"] { cursor: zoom-in; }
 .canvas-host[data-zoom="out"] { cursor: zoom-out; }
 .canvas-host[data-pan] *, .canvas-host[data-zoom] * { cursor: inherit; }
+/* The Zoom tool's drag (2.7): the rectangle it will frame. */
+.zoom-rect { position: absolute; pointer-events: none; border: var(--border-width-hairline) solid var(--color-fg-primary); background: var(--color-control-hover); }
 /* Present mode: the canvas alone, fullscreen or (when fullscreen is refused) over the whole window. */
 .canvas-frame[data-present="window"] { position: fixed; inset: 0; z-index: var(--z-dialog); }
 .canvas-frame[data-present][data-idle], .canvas-frame[data-present][data-idle] * { cursor: none; }
