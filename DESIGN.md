@@ -168,6 +168,7 @@ The canvas ground is darker than the panels, so the artboard sits in the deepest
 | `color.line.selected` | gray.13 | Selected object, node, keyframe; invalid input |
 | `color.fg.primary / secondary / tertiary` | gray.12 / 11 / 10 | The three text levels: APCA Lc 100 / 75+ / 60+ |
 | `color.fg.disabled` | gray.7 | Disabled text (exempt from 1.4.3) |
+| `color.fg.gutter` | gray.9 | Line numbers beside code; not for labels or hints (use fg.tertiary) |
 | `color.fg.inverse` | gray.1 | Text on inverse and solid surfaces |
 | `color.icon.default / muted / active / disabled` | gray.10 / 9 / 12 / 7 | Icon states |
 | `color.focus.ring` | gray.13 | Focus indicator |
@@ -197,10 +198,10 @@ Tertiary text is the lowest step that clears 4.5:1 on every surface it sits on. 
 | State | Mark | Text |
 |---|---|---|
 | idle | hollow square | secondary |
-| running | filled square, slow pulse | secondary |
+| running | half-filled square, slow pulse (the half fill stays when motion is reduced) | secondary |
 | ok / compiled | filled square | secondary |
 | warning | hollow diamond | secondary |
-| error | filled triangle | primary, medium weight |
+| error | filled triangle, same 8px box | primary (weight unchanged, so the label never reflows) |
 
 An error banner adds a 2px white leading edge, the alert icon, a bold title and a sentence with the fix. An error node inverts its header. An invalid field gets a 2px white boundary plus the error line. Colour is never the only carrier of meaning, and here it is never a carrier at all.
 
@@ -334,7 +335,8 @@ Anything opened from the keyboard is instant, even if the pointer version animat
 | exit | 120ms | ease-out | opacity, translate 4px | popovers, toasts | opacity only |
 | overlay | 200ms | ease-out | dialog opacity + scale from 0.97, scrim opacity on the same clock | dialogs, command palette | opacity only |
 | move | 240ms | ease-in-out | transform | reorder settle, panel collapse | none |
-| loader | 900ms | linear | rotate, translate | spinner, indeterminate progress | static |
+| loader | 900ms | linear | rotate, translate | spinner, indeterminate progress | spinner pulses; progress fills the track dimly |
+| pulse | 1600ms | ease-in-out | opacity 1 to 0.4 | running status, live driver, skeleton, loading thumbnail | none (the shape still says the state) |
 | follow | 0ms | 1:1 with the pointer | transform | drag, scrub, pan, zoom, playhead | same |
 
 Easings: `ease.out` = `cubic-bezier(0.23, 1, 0.32, 1)`, `ease.in-out` = `cubic-bezier(0.645, 0.045, 0.355, 1)`, `ease.hover` = `ease`, `ease.linear` = `linear`. `ease-in` is never used.
@@ -506,7 +508,7 @@ The 16px mark before every animatable parameter. It tells you what owns the valu
 | link | bar | Link target |
 | live | filled square, slow pulse | Input binding (mic, MIDI, pointer) and Record take |
 
-Each mark has an accessible name that says the state and the action ("Rotation is keyframed. Open keyframes"). Shape carries the meaning, never colour.
+Each mark has one accessible name that says the state and the action ("Rotation is keyframed. Open keyframes"), shown as a tooltip, never as a `title` and never with `aria-pressed` beside it. Its hit area is 24px around the 16px mark; a disabled mark does not react to hover. Shape carries the meaning, never colour.
 
 ### 6.8 Checkbox and Switch
 
@@ -514,7 +516,7 @@ Checkbox: 14px square, solid when checked with a dark tick, a bar when indetermi
 
 ### 6.9 ColorField
 
-A swatch (content colour, 1px white-10% inset outline), the hex value in tabular uppercase, and alpha as a percentage. The swatch is a button that opens the colour picker popover. This is the only component that shows hue, because the hue is the user's content.
+A swatch (content colour, 1px white-10% inset outline) and the hex value in tabular uppercase. The hex box reads 3, 4, 6 or 8 digits; alpha lives in the last two, and picking a new colour keeps it. Text it cannot read gets the invalid look; Escape puts the colour back; leaving without a change commits nothing. Focus rings the hex box when it has focus, and the swatch when the picker does. This is the only component that shows hue, because the hue is the user's content.
 
 ### 6.10 Tabs
 
@@ -542,6 +544,8 @@ A swatch (content colour, 1px white-10% inset outline), the hex value in tabular
 
 Actions appear on hover, focus-within and selection; an action that is on (hidden, locked) stays visible so the row always shows why it behaves differently.
 
+Semantics: `List tree` renders `role="tree"` with treeitems carrying `aria-level` (group headers are level 1 and carry `aria-expanded`); a flat list stays a listbox of options. **When not to use** List: for commands that run and close (use a Menu, which takes focus back to its trigger); List is for picking and acting on items that stay on screen.
+
 Keyboard (tree pattern): Up and Down move; Right expands or enters; Left collapses or goes to the parent; Enter renames; Space toggles selection; Shift and Ctrl extend it; Delete removes with undo. Drag to reorder has a keyboard and menu alternative (Move up, Move down, Move into group), per WCAG 2.5.7.
 
 ### 6.13 Badge and Status
@@ -554,21 +558,21 @@ Sits inside a panel. Leading icon, bold title, body, optional actions, optional 
 
 ### 6.15 Tooltip
 
-Inverse surface, caption text, optional shortcut. Opens after 500ms hover or immediately on keyboard focus; once one tooltip is open, neighbours open instantly with no delay or animation. Never holds information that is not also available elsewhere; never on a disabled native button (use `aria-disabled` so it stays focusable, or put the reason in text).
+Inverse surface, caption text, optional shortcut. **When not to use:** for anything interactive or longer than a line (use a Popover; a tooltip cannot be entered or clicked). Opens after 500ms hover or immediately on keyboard focus; once one tooltip is open, neighbours open instantly with no delay or animation. Never holds information that is not also available elsewhere; never on a disabled native button (use `aria-disabled` so it stays focusable, or put the reason in text).
 
 ### 6.16 Menu
 
-Raised surface, 4px vertical padding, 28px items: icon column, label, shortcut or hint. Highlight is the inverted solid fill (hover and keyboard alike). Disabled items stay visible with a hint that says why ("Sketch only"). Separators are hairlines; group labels are caption, tertiary.
+Raised surface, 4px vertical padding, 28px items: icon column, label, shortcut or hint. Highlight is the inverted solid fill (hover and keyboard alike). **When not to use:** to choose one value that stays shown in a field (use a Select, which shows the current choice when closed); a Menu runs commands. Disabled items stay visible with a hint that says why ("Sketch only"). Separators are hairlines; group labels are caption, tertiary.
 
 Keyboard: from the trigger, Enter, Space or Down opens and focuses the first item; Up opens to the last. In the menu, arrows move, Home and End jump, typing a letter jumps to the next match, Enter activates and closes, Escape and Tab close and return focus to the trigger. Menus open instantly.
 
 ### 6.17 Popover
 
-Raised surface with 12px padding. Opens from its trigger: from a pointer it grows from the trigger side (enter preset); from the keyboard it appears instantly. Focus moves into it; Escape closes and returns focus. Clicking outside closes non-modal popovers.
+Raised surface with 12px padding. **When not to use:** when the user must answer before going on, or the content needs its own title and footer actions (use a Dialog, which makes the page inert); a Popover is light and closes on an outside click. Opens from its trigger: from a pointer it grows from the trigger side (enter preset); from the keyboard it appears instantly. Focus moves into it; Escape closes and returns focus. Clicking outside closes non-modal popovers.
 
 ### 6.18 Dialog
 
-Native `<dialog>` opened with `showModal()`: the page behind becomes inert, focus is trapped, Escape closes, and focus returns to the opener. Header (title, 16/600; close button), body (14px, secondary), footer (right-aligned actions, primary last). The title names the action and the object ("Delete "Flow field"?"); the body states what is lost and whether it can be undone; buttons are verb plus object ("Delete layer", "Cancel"). Initial focus goes to the least destructive action. Enter and exit use the overlay preset; the scrim animates on the same clock.
+Native `<dialog>` opened with `showModal()`: the page behind becomes inert, focus is trapped, Escape closes, and focus returns to the opener. Header (title, 16/600; close button), body (14px, secondary), footer (right-aligned actions, primary last). Header and footer stay put while the body scrolls, so the actions never leave a short window. Every close (Escape, the close button, the parent) reports to `onClose` once. The title names the action and the object ("Delete "Flow field"?"); the body states what is lost and whether it can be undone; buttons are verb plus object ("Delete layer", "Cancel"). Initial focus goes to the first control of the body, or else the first footer action, which is the least destructive; never the close button. Enter and exit use the overlay preset; the scrim animates on the same clock.
 
 ### 6.19 Toast
 
@@ -576,8 +580,8 @@ Inverse surface, bottom-right, in a polite live region that exists before any to
 
 ### 6.20 Progress, Spinner, Skeleton
 
-- **Progress:** a 2px bar, white on line.subtle, `role="progressbar"` with a value and a text twin ("Exporting frame 384 of 600"). Indeterminate slides a 30% segment.
-- **Spinner:** a 12px round arc (1.5px, three quarters of a circle, the one allowed radius), rotating at 900ms linear and centred in its box; `role="status"` with a label. Static under reduced motion.
+- **Progress:** a 2px bar, white on line.subtle, `role="progressbar"` with a value and a text twin ("Exporting frame 384 of 600"). Indeterminate slides a 30% segment; under reduced motion it fills the track in line.strong instead (a still 30% would read as 30% done).
+- **Spinner:** a 12px round arc (1.5px, three quarters of a circle, the one allowed radius), rotating at 900ms linear and centred in its box. With a `label` it is `role="img"` with that name; without one it is decoration (`aria-hidden`), and the surrounding text says what is loading. Under reduced motion it breathes in place instead of turning.
 - **Skeleton:** flat control-rest blocks at the content's real geometry; a slow opacity pulse that stops under reduced motion. No shimmer gradients.
 
 ### 6.21 Empty state
@@ -586,7 +590,7 @@ Says what the place is, how to fill it, and offers one next action: title (ui, 6
 
 ### 6.22 Code surface
 
-The CodeMirror 6 theme is built from these tokens. Inter with `ss02`, tabular figures and slashed zero; 13px on a 20px line. Gutter numbers are disabled text; the current line number is secondary and its line gets the control-rest band; an error line number is primary and bold, and the error span gets a wavy underline in primary text. Syntax uses one hue: keywords primary 600, functions and numbers primary 400, properties secondary, strings secondary italic, comments tertiary.
+The CodeMirror 6 theme is built from these tokens. Inter with `ss02`, tabular figures and slashed zero; 13px on a 20px line. Gutter numbers are fg.gutter (gray.9, readable at 4.5:1 but quieter than code); the current line number is secondary and its line gets the control-rest band; an error line number is primary and bold, and the error span gets a wavy underline in primary text. Syntax uses one hue: keywords primary 600, functions and numbers primary 400, properties secondary, strings secondary italic, comments tertiary.
 
 Completion is a raised list (surface.raised, hairline line.subtle, no icons) in caption size: the matched letters are primary 600, the signature tertiary after the name, the chosen row control-selected. Brackets and quotes close as you type.
 
@@ -597,20 +601,20 @@ When a Code node is selected, the Code tab edits it: the header says "Node: name
 ### 6.23 Timeline parts
 
 - Track headers on the left (200px), tracks on the right, a 24px ruler with micro tick labels.
-- Keyframes are 9px diamonds (bezier), squares (linear) or narrow bars (hold); selected keys are white with an outer ring.
+- Keyframes are 9px diamonds (bezier), squares (linear) or narrow bars (hold); selected keys are white with an outer ring and `aria-current`. A focused key moves with Left and Right (Shift: ten frames), and the Key time field sets it exactly, so dragging is never the only way (WCAG 2.5.7).
 - Clips are control-hover blocks with a control boundary; a selected clip has a white boundary.
-- The playhead is a 1px white line with a pentagon head. It moves 1:1 with scrubbing and linearly during playback.
+- The playhead is a 1px line.selected line with a pentagon head, moved by `translate` (no layout per frame). It moves 1:1 with scrubbing and linearly during playback. Ruler labels count whole steps (0.3 s, never float noise).
 - Timecode uses tabular figures at 13/500.
 - Keyboard: Left and Right step one frame, Shift ten; J, K, L shuttle; Home and End jump; K or Space plays and pauses.
 
 ### 6.24 Node graph parts
 
 - Background: canvas ground with a 16px dot grid in line.subtle.
-- Nodes: raised surface, 184px, 28px header (kind icon, title, status mark), optional 72px live preview on the canvas ground, then ports at 22px.
+- Nodes: raised surface, 184px, 28px header (kind icon, title, status mark), optional 72px live preview on the canvas ground, then ports at 24px.
 - Port shapes name the type: square for values, diamond for geometry, triangle for fields. Connected ports are filled.
 - Wires: bezier curves; idle gray.7, data that changed this frame gray.10, selected white and 2px.
 - States: selected (white boundary and ring), error (inverted header and an error line naming the fix), bypassed (50% opacity, dashed boundary).
-- Built on xyflow through `GraphCanvas` and `GraphPort` (src/design-system/components/graph.tsx); never import xyflow directly. A port's hit area is 16px over its 8px shape.
+- Built on xyflow through `GraphCanvas` and `GraphPort` (src/design-system/components/graph.tsx); never import xyflow directly. A port's hit area is 24px over its 8px shape, on 24px rows, so neighbouring targets never overlap. Every wire can also be made without dragging: the inspector's Input from select lists each output that fits the input and makes no loop ("Circle 2" when two share a name).
 - Rows truncate: a long name or value ends in an ellipsis inside the node, and the inspector shows it whole. The header's count uses grouped digits. An error line stops at three lines; the inspector's Message has all of it.
 - Inputs that take wires (shapes, points, numbers) have a port; the rest (choices, colours, text, switches) are rows in tertiary text with no port, set in the inspector.
 - A node type the app does not know (a newer file) shows as "Unknown node" with an alert icon and the ports its wires use, so it can be seen and deleted.

@@ -23,14 +23,17 @@ describe('List', () => {
     await mount(
       <>
         <button type="button">before</button>
-        <List label="Layers">
+        <List label="Layers" tree>
           <ListRow selected={false} icon="group" title="Group" name="Group" aria-expanded onClick={() => clicks.push('group')} />
-          <ListRow selected={false} icon="code" title="A" name="A" onClick={() => clicks.push('a')} />
+          <ListRow selected={false} icon="code" title="A" name="A" depth={1} onClick={() => clicks.push('a')} />
           <ListRow selected={false} icon="code" title="B" name="B" onClick={() => clicks.push('b')} />
         </List>
       </>,
     );
-    const rows = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    // A row that folds makes it a tree: treeitems with levels (aria-expanded is not valid on an option).
+    expect(document.querySelector('[role="tree"]')).not.toBeNull();
+    const rows = [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    expect(rows.map(r => r.getAttribute('aria-level'))).toEqual(['1', '2', '1']);
     expect(rows.map(r => r.tabIndex)).toEqual([0, -1, -1]);
     (document.querySelector('button') as HTMLElement).focus();
     await userEvent.tab();
