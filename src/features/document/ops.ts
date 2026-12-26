@@ -183,22 +183,28 @@ export function movedBy(doc: DocumentV2, ids: readonly Id[]): Id[] {
   return [...out];
 }
 
+/**
+ * Sets a number Param to `next(its value now)`: the fixed value, or on an animated Param the key at
+ * `frame` (2.9, 2.10). `key` names the Param as v1's tracks do (`@x`, `@rotation`).
+ */
+export function setNumberAt(p: Draft<Param<number>>, id: Id, key: string, frame: number | undefined, next: (v: number) => number): void {
+  const keys = p.main.kind === 'keys' ? p.keys : undefined;
+  if (keys?.length && frame !== undefined) {
+    const track = { layerId: id, param: key, keys: keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as number, ease: k.ease })) };
+    const spec = transformSpec(key);
+    const now = spec ? (valueAt(track, frame, spec) as number) : p.value;
+    const out = setTrackKey(track, frame, next(now));
+    p.keys = out.keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as number, ease: k.ease })) as Draft<Key<number>>[];
+  } else p.value = next(p.value);
+}
+
 /** Adds (dx, dy) art px to each object's position; on an animated position, sets the key at `frame`. */
 export const moveObjects = (ids: readonly Id[], dx: number, dy: number, frame?: number): Recipe => s => {
   if (!dx && !dy) return;
   for (const id of movedBy(s.doc as DocumentV2, ids)) {
     const o = s.doc.objects[id]!;
-    for (const [axis, d] of [['x', dx], ['y', dy]] as const) {
-      if (!d) continue;
-      const p = o.transform[axis] as Draft<Param<number>>;
-      const keys = p.main.kind === 'keys' ? p.keys : undefined;
-      if (keys?.length && frame !== undefined) {
-        const track = { layerId: id, param: `@${axis}`, keys: keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as number, ease: k.ease })) };
-        const now = valueAt(track, frame, transformSpec(`@${axis}`)!) as number;
-        const next = setTrackKey(track, frame, now + d);
-        p.keys = next.keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as number, ease: k.ease })) as Draft<Key<number>>[];
-      } else p.value += d;
-    }
+    if (dx) setNumberAt(o.transform.x as Draft<Param<number>>, id, '@x', frame, v => v + dx);
+    if (dy) setNumberAt(o.transform.y as Draft<Param<number>>, id, '@y', frame, v => v + dy);
   }
 };
 

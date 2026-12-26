@@ -15,6 +15,10 @@ export interface CanvasApi {
   camera: Camera;
   gesture: RefObject<CanvasGesture>;
   artboard(): { width: number; height: number };
+  /** A placed sketch layer's picture corners (nw, ne, se, sw) and anchor point, world units (2.10). */
+  sketchBox(id: string): { corners: [number, number][]; anchor: [number, number] } | null;
+  /** View menu › Individual origins: each object rotates and scales about its own centre (2.10). */
+  individualOrigins(): boolean;
   /** Draws the hover outline, selection and marquee; null clears them. Hidden while presenting. */
   showSelection(draw: SelectionDraw | null): void;
   /**

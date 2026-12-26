@@ -15,9 +15,11 @@ export interface ViewOptions {
   hud: boolean;
   /** A 1 px outline on the object under the pointer (2.8). */
   hoverOutline: boolean;
+  /** Rotate and scale each selected object about its own centre (2.10, V §2.4). */
+  individualOrigins: boolean;
 }
 
-export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false, hoverOutline: true };
+export const DEFAULT_VIEW: ViewOptions = { checkerboard: true, ground: 'dark', outside: 'clip', hud: false, hoverOutline: true, individualOrigins: false };
 
 /** The token each ground uses, for Pixi (read through the browser) and the CSS around the canvas. */
 export const GROUND_TOKEN: Record<Ground, string> = {
@@ -44,6 +46,7 @@ export function viewOptions(saved: Record<string, unknown>): ViewOptions {
     outside: v.outside === 'clip' || v.outside === 'dim' ? v.outside : DEFAULT_VIEW.outside,
     hud: typeof v.hud === 'boolean' ? v.hud : DEFAULT_VIEW.hud,
     hoverOutline: typeof v.hoverOutline === 'boolean' ? v.hoverOutline : DEFAULT_VIEW.hoverOutline,
+    individualOrigins: typeof v.individualOrigins === 'boolean' ? v.individualOrigins : DEFAULT_VIEW.individualOrigins,
   };
 }
 
@@ -82,6 +85,7 @@ export function ViewMenu({ options, onChange, commands, compare, trigger }: { op
         <Menu.CheckboxItem label="Checkerboard" checked={options.checkerboard} onCheckedChange={checkerboard => onChange({ checkerboard })} />
         <Menu.CheckboxItem label="HUD" shortcut={['Alt', 'H']} checked={options.hud} onCheckedChange={hud => onChange({ hud })} />
         <Menu.CheckboxItem label="Hover outline" checked={options.hoverOutline} onCheckedChange={hoverOutline => onChange({ hoverOutline })} />
+        <Menu.CheckboxItem label="Individual origins" checked={options.individualOrigins} onCheckedChange={individualOrigins => onChange({ individualOrigins })} />
         <Menu.Separator />
         <Menu.Group label="Canvas ground">
           <Menu.RadioGroup value={options.ground} onValueChange={v => onChange({ ground: v as Ground })}>

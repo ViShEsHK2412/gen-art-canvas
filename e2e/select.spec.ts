@@ -193,3 +193,76 @@ test('arrows nudge the selection; a held arrow is one undo step', async ({ page 
   await page.keyboard.press('Control+z');
   expect(await posOf(page, 'a')).toEqual([1, 10]);
 });
+
+// ---- resize and rotate (2.10) -------------------------------------------------------------------------
+
+const boxOf = (page: Page, id: string) =>
+  page.evaluate(id => {
+    const d = (window.__gac.store as unknown as { doc: { getState(): { doc: { objects: Record<string, { transform: Record<string, { value: number }>; source?: { paths: { chunks: { x: number; y: number }[][] }[] } }> } } } }).doc.getState().doc;
+    const o = d.objects[id]!;
+    const pts = o.source!.paths.flatMap(p => p.chunks.flat());
+    const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    return { x0: Math.min(...xs) + o.transform.x!.value, y0: Math.min(...ys) + o.transform.y!.value, x1: Math.max(...xs) + o.transform.x!.value, y1: Math.max(...ys) + o.transform.y!.value, rotation: o.transform.rotation!.value };
+  }, id);
+
+test('the corner handle resizes from the opposite corner as one undo step; the cursor turns over it', async ({ page }) => {
+  await click(page, 200, 200);
+  const k = await page.evaluate(() => window.__gac.camera.get().k);
+  const [hx, hy] = await at(page, 300, 300);
+  await page.mouse.move(hx, hy);
+  expect(await page.locator('.canvas-host').evaluate(e => (e as HTMLElement).style.cursor)).toContain('nwse-resize');
+  await page.mouse.down();
+  await page.mouse.move(hx + 100 * k, hy + 50 * k, { steps: 6 });
+  await page.mouse.up();
+  const b = await boxOf(page, 'a');
+  expect(b.x0).toBeCloseTo(100, 0);
+  expect(b.y0).toBeCloseTo(100, 0);
+  expect(b.x1).toBeCloseTo(400, 0);
+  expect(b.y1).toBeCloseTo(350, 0);
+  await page.keyboard.press('Control+z');
+  expect((await boxOf(page, 'a')).x1).toBeCloseTo(300, 6);
+});
+
+test('Shift rotation lands on 15° steps, and the angle shows beside the pointer', async ({ page }) => {
+  await click(page, 200, 200);
+  const k = await page.evaluate(() => window.__gac.camera.get().k);
+  // Just outside the north-east corner: the rotate zone.
+  const [cx, cy] = await at(page, 300, 100);
+  await page.mouse.move(cx + 8, cy - 8);
+  expect(await page.locator('.canvas-host').evaluate(e => (e as HTMLElement).style.cursor)).toContain('grab');
+  await page.keyboard.down('Shift');
+  await page.mouse.down();
+  // A quarter turn about the centre (200, 200), give or take a few degrees.
+  const [ex, ey] = await at(page, 300 + 4 / k, 300);
+  await page.mouse.move(ex + 8, ey + 8, { steps: 10 });
+  await expect(page.locator('.angle-pill')).toBeVisible();
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  const r = (await boxOf(page, 'a')).rotation;
+  expect(r % 15).toBe(0);
+  expect(Math.abs(r)).toBe(90);
+  await expect(page.locator('.angle-pill')).toBeHidden();
+});
+
+test('Individual origins turns each selected shape in place', async ({ page }) => {
+  await page.getByRole('button', { name: /View options/ }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Individual origins' }).click();
+  await page.keyboard.press('Escape');
+  await click(page, 200, 200);
+  await click(page, 500, 200, ['Shift']);
+  const before = [await boxOf(page, 'a'), await boxOf(page, 'b')];
+  // Rotate from outside the selection's north-east corner (600, 100).
+  const [cx, cy] = await at(page, 600, 100);
+  await page.mouse.move(cx + 8, cy - 8);
+  await page.mouse.down();
+  const [ex, ey] = await at(page, 650, 260);
+  await page.mouse.move(ex, ey, { steps: 10 });
+  await page.mouse.up();
+  const after = [await boxOf(page, 'a'), await boxOf(page, 'b')];
+  for (let i = 0; i < 2; i++) {
+    expect(after[i]!.rotation).not.toBe(0);
+    // The anchor (the centre, for these squares) stays put: x0 + x moves by nothing on average.
+    expect((after[i]!.x0 + after[i]!.x1) / 2).toBeCloseTo((before[i]!.x0 + before[i]!.x1) / 2, 0);
+    expect((after[i]!.y0 + after[i]!.y1) / 2).toBeCloseTo((before[i]!.y0 + before[i]!.y1) / 2, 0);
+  }
+});

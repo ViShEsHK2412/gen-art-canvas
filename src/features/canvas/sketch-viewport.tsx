@@ -506,8 +506,11 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   // The sketch layers' placed boxes go into the scene index, for hit testing and the marquee (the
   // evaluator hook indexes the Shapes).
   const [indexed] = useState(() => new Set<string>());
+  /** Each placed sketch layer's picture corners and anchor, world units (2.10's resize and rotate). */
+  const [sketchBoxes] = useState(() => new Map<string, { corners: [number, number][]; anchor: [number, number] }>());
   useEffect(() => {
     const now = new Set<string>();
+    sketchBoxes.clear();
     for (const l of layers) {
       const size = sizes[l.id];
       if (!size || !l.visible) continue;
@@ -515,13 +518,15 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       const pts = [applyMatrix(m, 0, 0), applyMatrix(m, size.w, 0), applyMatrix(m, size.w, size.h), applyMatrix(m, 0, size.h)];
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
       const x0 = Math.min(...xs), y0 = Math.min(...ys);
+      const t = l.transform ?? IDENTITY;
+      sketchBoxes.set(l.id, { corners: pts, anchor: applyMatrix(m, t.anchorX * size.w, t.anchorY * size.h) });
       sceneIndex.update(l.id, { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 });
       now.add(l.id);
     }
     for (const id of indexed) if (!now.has(id)) sceneIndex.remove(id);
     indexed.clear();
     for (const id of now) indexed.add(id);
-  }, [layers, sizes, artboard.width, artboard.height, indexed]);
+  }, [layers, sizes, artboard.width, artboard.height, indexed, sketchBoxes]);
   useEffect(() => () => {
     for (const id of indexed) sceneIndex.remove(id);
   }, [indexed]);
@@ -534,6 +539,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       gesture,
       onArt: e => e.target === scene.current?.app.canvas,
       artboard: () => art.current,
+      sketchBox: id => sketchBoxes.get(id) ?? null,
+      individualOrigins: () => viewRef.current.individualOrigins,
       showSelection(d) {
         const sc = scene.current;
         if (!sc) return;
@@ -554,7 +561,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       handleClick.current = null;
       scene.current?.overlay.showSelection(null, 1, ink.current ?? { ink: '', fill: '' });
     };
-  }, [ready, onCanvas, camera, gesture]);
+  }, [ready, onCanvas, camera, gesture, sketchBoxes]);
   useEffect(() => {
     const sc = scene.current;
     if (presenting && sc) {

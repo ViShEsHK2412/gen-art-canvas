@@ -23,6 +23,12 @@ import { atLevel, isWithin, parentOf, pick } from './levels';
 import { marqueeIds, marqueeMode, type MarqueeMode } from './marquee';
 import { createNudgeMerge, nudgeDelta, NUDGE_MERGE_MS } from './nudge';
 import { lockAxis, startTranslate, type GestureStore, type Translate } from './translate';
+import { movedBy } from '@/features/document/ops';
+import { angleAbout, frameToWorld, multiply, resize, snapAngle, translation, type Affine, type Frame, type Handle } from '@/features/geometry/resize';
+import { resizeCursor, rotateCursor } from '@/features/canvas/cursors';
+import { grabAt, handleAngle, layoutHandles, type Grab, type HandleLayout } from './handles';
+import { ownCentre, resizeObjects, rotateObjects, type TransformContext } from './transform-ops';
+import { pathsBox, shapePlacement } from '../hit-test';
 
 export interface SelectIndex {
   search(r: Rect): string[];
@@ -124,7 +130,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       return o ? screenLines(o, t) : [];
     };
     const sel = deps.selection();
-    const boxes = sel.length >= 2 ? sel.map(id => outline(id)?.bbox).filter((b): b is Rect => !!b) : [];
+    const lay = handleLayout();
+    const boxes = sel.length >= 2 && !lay ? sel.map(id => outline(id)?.bbox).filter((b): b is Rect => !!b) : [];
     const b = union(boxes);
     const art = api.artboard();
     const m = marquee;
@@ -135,6 +142,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       preview: m ? m.ids.filter(id => !m.base.includes(id)).flatMap(lines) : [],
       marquee: m && { x: Math.min(m.from.x, m.to.x), y: Math.min(m.from.y, m.to.y), w: Math.abs(m.to.x - m.from.x), h: Math.abs(m.to.y - m.from.y), touch: m.mode === 'touch' },
       artboard: { x: t.x, y: t.y, w: art.width * t.k, h: art.height * t.k },
+      handles: lay && !marquee ? { corners: frameCorners(lay.frame), squares: lay.squares, pivot: lay.pivot } : null,
     };
     api.showSelection(d);
   };
@@ -156,6 +164,170 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
   const clickSelected = (id: Id, shift: boolean) => {
     if (shift) select(deps.selection().filter(x => x !== id));
     else select([id]);
+  };
+
+  // ---- the transform handles (2.10) -------------------------------------------------------------------
+  /** A pivot the user dragged (Alt+drag the cross), for this selection only. */
+  let pivotSet: { key: string; at: [number, number] } | null = null;
+  const selectionKey = () => deps.selection().join(',');
+  /** The selection's frame and pivot in world units, or null when the select tool shows no handles. */
+  const selectionFrame = (): { frame: Frame; even: boolean; pivot: [number, number]; ids: Id[] } | null => {
+    const doc = deps.doc();
+    const ids = [...deps.selection()];
+    const leaves = movedBy(doc, ids);
+    if (!leaves.length) return null;
+    const lone = ids.length === 1 ? doc.objects[ids[0]!] : undefined;
+    // One sketch layer keeps the 1.15 handles until they are retired.
+    if (lone && (lone.kind === 'sketch' || lone.kind === 'generator')) return null;
+    const even = leaves.some(id => doc.objects[id]!.kind !== 'shape');
+    let frame: Frame | null = null;
+    let anchor: [number, number] | null = null;
+    if (lone?.kind === 'shape') {
+      const p = shapePlacement(lone, deps.frame());
+      const b = pathsBox(lone.source.paths);
+      const r = (p.rotation * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+      const lx = (b.x + b.w / 2 - p.ax) * p.kx, ly = (b.y + b.h / 2 - p.ay) * p.ky;
+      frame = { cx: p.ax + lx * c - ly * s + p.x, cy: p.ay + lx * s + ly * c + p.y, w: b.w * Math.abs(p.kx), h: b.h * Math.abs(p.ky), rotation: p.rotation };
+      anchor = [p.ax + p.x, p.ay + p.y];
+    } else {
+      const box = union(ids.map(id => outline(id)?.bbox).filter((x): x is Rect => !!x));
+      if (box) frame = { cx: box.x + box.w / 2, cy: box.y + box.h / 2, w: box.w, h: box.h, rotation: 0 };
+    }
+    if (!frame) return null;
+    const key = selectionKey();
+    if (pivotSet && pivotSet.key !== key) pivotSet = null;
+    return { frame, even, pivot: pivotSet?.at ?? anchor ?? [frame.cx, frame.cy], ids };
+  };
+  const toScreenFrame = (f: Frame): Frame => {
+    const t = camera.get();
+    return { cx: f.cx * t.k + t.x, cy: f.cy * t.k + t.y, w: f.w * t.k, h: f.h * t.k, rotation: f.rotation };
+  };
+  const handleLayout = (): HandleLayout | null => {
+    if (tools.get() !== 'select' || translate) return null;
+    const s = selectionFrame();
+    if (!s) return null;
+    const t = camera.get();
+    return layoutHandles(toScreenFrame(s.frame), s.even, [s.pivot[0] * t.k + t.x, s.pivot[1] * t.k + t.y]);
+  };
+  const frameCorners = (f: Frame): [number, number][] => [frameToWorld(f, -f.w / 2, -f.h / 2), frameToWorld(f, f.w / 2, -f.h / 2), frameToWorld(f, f.w / 2, f.h / 2), frameToWorld(f, -f.w / 2, f.h / 2)];
+  const cursorFor = (g: Grab, f: Frame, at: GesturePoint): string => {
+    if (g.kind === 'pivot') return 'move';
+    if (g.kind === 'resize') return resizeCursor(handleAngle(f, g.handle));
+    return rotateCursor((Math.atan2(at.y - f.cy, at.x - f.cx) * 180) / Math.PI + 135);
+  };
+  const setCursor = (c: string) => {
+    if (el.style.cursor !== c) el.style.cursor = c;
+  };
+  /** The angle shown while rotating. */
+  const pill = document.createElement('div');
+  pill.className = 'angle-pill';
+  pill.hidden = true;
+  el.appendChild(pill);
+  const showPill = (at: GesturePoint | null, deg = 0) => {
+    pill.hidden = !at;
+    if (!at) return;
+    pill.textContent = `${Number(deg.toFixed(0))}°`;
+    pill.style.transform = `translate(${Math.round(at.x + 16)}px, ${Math.round(at.y + 16)}px)`;
+  };
+  let transforming = false;
+
+  /** Starts a handle drag: resize, rotate or moving the pivot. */
+  const startTransform = (e: PointerEvent, g: Grab, at: GesturePoint) => {
+    const s = selectionFrame();
+    if (!s) return;
+    const doc = deps.doc();
+    const frameNo = deps.frame();
+    const leaves = movedBy(doc, s.ids);
+    // Each sketch layer's anchor as it was at the press: the gesture works from the start state (D8).
+    const anchors = new Map(leaves.map(id => [id, api.sketchBox(id)?.anchor ?? null] as const));
+    const ctx: TransformContext = { frame: frameNo, sketchAnchor: id => anchors.get(id) ?? null };
+    const individual = api.individualOrigins();
+    const centres = new Map(s.ids.map(id => [id, ownCentre(doc, id, ctx)] as const));
+    const t0 = camera.get();
+    const [pwx, pwy] = toWorld(t0, at.x, at.y);
+    const lone = s.ids.length === 1 ? doc.objects[s.ids[0]!] : undefined;
+    const rot0 = lone ? (lone.kind === 'shape' ? shapePlacement(lone, frameNo).rotation : 0) : 0;
+    let gesture: ReturnType<GestureStore['gesture']> | null = null;
+    let handleAt: [number, number] = [0, 0];
+    if (g.kind === 'resize') handleAt = frameToWorld(s.frame, (g.handle.hx * s.frame.w) / 2, (g.handle.hy * s.frame.h) / 2);
+    const startAngle = angleAbout(s.pivot[0], s.pivot[1], pwx, pwy);
+    const cursor = cursorFor(g, toScreenFrame(s.frame), at);
+    transforming = true;
+    const tool = new GestureMachine({
+      start() {
+        deps.flush?.();
+        if (g.kind !== 'pivot') gesture = deps.store.gesture(`select.${g.kind}`, { label: g.kind === 'resize' ? 'Resize' : 'Rotate' });
+        live(leaves);
+      },
+      update(to, k) {
+        const [wx, wy] = toWorld(camera.get(), to.x, to.y);
+        if (g.kind === 'pivot') {
+          pivotSet = { key: selectionKey(), at: [wx, wy] };
+          redraw();
+          return;
+        }
+        if (!gesture) return;
+        if (g.kind === 'resize') {
+          const r = resize(s.frame, g.handle as Handle, { x: wx + handleAt[0] - pwx, y: wy + handleAt[1] - pwy }, { proportional: k.shift || s.even, fromCentre: k.alt });
+          if (!individual) gesture.update(resizeObjects(doc, s.ids, r.map, ctx));
+          else {
+            // Each object about its own centre: the same stretch, moved to sit on it.
+            const lin: Affine = [r.map[0], r.map[1], r.map[2], r.map[3], 0, 0];
+            const recipes = s.ids.map(id => {
+              const c = centres.get(id);
+              if (!c) return null;
+              const m = multiply(translation(c[0], c[1]), multiply(lin, translation(-c[0], -c[1])));
+              return resizeObjects(doc, [id], m, ctx);
+            });
+            gesture.update(st => recipes.forEach(rc => rc?.(st)));
+          }
+        } else {
+          const raw = angleAbout(s.pivot[0], s.pivot[1], wx, wy) - startAngle;
+          const wrapped = ((raw + 540) % 360) - 180;
+          const deg = snapAngle(rot0 + wrapped, k.shift) - rot0;
+          gesture.update(rotateObjects(doc, s.ids, deg, s.pivot, individual, ctx));
+          showPill(to, lone ? rot0 + deg : deg);
+        }
+      },
+      commit() {
+        gesture?.commit();
+        finish();
+      },
+      cancel() {
+        gesture?.cancel();
+        finish();
+      },
+    });
+    const finish = () => {
+      transforming = false;
+      deps.setLive([]);
+      showPill(null);
+      setCursor('');
+      redraw();
+    };
+    machine = tool;
+    tool.down(at, keys.get(), e.pointerType);
+    pointer = at;
+    setCursor(cursor);
+    api.gesture.current.busy = true;
+    offKeys = keys.subscribe(now => tool.keysChanged(now));
+    stopFollowing = followPointer(el, e, {
+      move(points, ev) {
+        keys.sync(ev);
+        pointer = local(points[points.length - 1]!);
+        tool.move(pointer, keys.get());
+      },
+      up(ev) {
+        keys.sync(ev);
+        tool.up(local(ev), keys.get());
+        end();
+      },
+      lost() {
+        tool.cancel();
+        end();
+      },
+    });
+    window.addEventListener('keydown', onEscape, true);
   };
 
   // ---- the press ------------------------------------------------------------------------------------
@@ -205,6 +377,9 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     keys.sync(e);
     const k = keys.get();
     const at = local(e);
+    const lay = handleLayout();
+    const grab = lay && grabAt(lay, at.x, at.y, k.alt);
+    if (grab) return startTransform(e, grab, at);
     const doc = deps.doc();
     const before = [...deps.selection()];
     const leaf = leafAt(at, e.pointerType === 'touch');
@@ -321,8 +496,16 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     redraw();
   };
   const move = (e: PointerEvent) => {
-    if (machine?.active || e.buttons) return;
-    if (tools.get() !== 'select' || api.gesture.current.space || api.gesture.current.busy || !api.onArt(e)) return setHover(null);
+    if (machine?.active || e.buttons || transforming) return;
+    if (tools.get() !== 'select' || api.gesture.current.space || api.gesture.current.busy || !api.onArt(e)) {
+      setCursor('');
+      return setHover(null);
+    }
+    const at = local(e);
+    const lay = handleLayout();
+    const grab = lay && grabAt(lay, at.x, at.y, e.altKey);
+    setCursor(grab && lay ? cursorFor(grab, lay.frame, at) : '');
+    if (grab) return setHover(null);
     const leaf = leafAt(local(e), e.pointerType === 'touch');
     const p = leaf ? pick(deps.doc(), leaf, level()) : null;
     setHover(p && !selected(p.id) ? p.id : null);
@@ -424,6 +607,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
       api.onHandleClick(null);
+      pill.remove();
+      el.style.cursor = '';
       offCamera();
       offDoc();
       offTool();

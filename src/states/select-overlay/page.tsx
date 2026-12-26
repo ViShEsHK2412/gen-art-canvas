@@ -5,6 +5,8 @@ import { useEffect, useRef } from 'react';
 import type { Application } from 'pixi.js';
 import { createOverlay, cssColor, type Overlay } from '@/features/canvas/overlay';
 import { NO_SELECTION, type ScreenLine, type SelectionDraw } from '@/features/canvas/overlays/selection';
+import { cornersOf, type Frame } from '@/features/geometry/resize';
+import { layoutHandles } from '@/features/tools/select/handles';
 import { WorkbenchPage, type WorkbenchState } from '../workbench';
 
 const W = 360, H = 240;
@@ -36,6 +38,10 @@ interface Scene {
   turn?: number;
   marquee?: R & { touch: boolean };
   preview?: R[];
+  /** The select tool's handles around a frame, world units (2.10); `even` hides the sides. */
+  handles?: { frame: Frame; even?: boolean };
+  /** A selected outline drawn as given, world units (a turned or flipped shape). */
+  outline?: [number, number][];
 }
 
 function lineOf(r: R, s: Scene, turn = 0): ScreenLine {
@@ -60,7 +66,16 @@ function drawOf(s: Scene): SelectionDraw {
     preview: (s.preview ?? []).map(r => lineOf(r, s)),
     marquee: s.marquee ? { ...screen(s.marquee, s), touch: s.marquee.touch } : null,
     artboard: screen(s.artboard, s),
+    ...(s.outline ? { selected: [{ xy: s.outline.flatMap(([x, y]) => [x * s.k + s.tx, y * s.k + s.ty]), closed: true }] } : {}),
+    handles: s.handles ? handlesOf(s) : null,
   };
+}
+
+function handlesOf(s: Scene) {
+  const f = s.handles!.frame;
+  const sf: Frame = { cx: f.cx * s.k + s.tx, cy: f.cy * s.k + s.ty, w: f.w * s.k, h: f.h * s.k, rotation: f.rotation };
+  const l = layoutHandles(sf, !!s.handles!.even, [sf.cx, sf.cy]);
+  return { corners: cornersOf(sf), squares: l.squares, pivot: l.pivot };
 }
 
 function Stage({ scene }: { scene: Scene }) {
@@ -109,3 +124,18 @@ const states = (): WorkbenchState[] => [
 ];
 
 export const SelectOverlayPage = () => <WorkbenchPage states={states} widths={[1200, 320]} height={300} />;
+
+const handleStates = (): WorkbenchState[] => [
+  { id: 'one', label: 'One shape', group: 'Handles', render: () => <Stage scene={base({ handles: { frame: { cx: 150, cy: 100, w: 140, h: 90, rotation: 0 } } })} /> },
+  { id: 'tiny', label: 'Tiny (10×10): corners only', group: 'Thinning', render: () => <Stage scene={base({ handles: { frame: { cx: 150, cy: 100, w: 15, h: 15, rotation: 0 } } })} /> },
+  { id: 'speck', label: 'Under 12 px: no squares, the edges still resize', group: 'Thinning', render: () => <Stage scene={base({ handles: { frame: { cx: 150, cy: 100, w: 8, h: 8, rotation: 0 } } })} /> },
+  { id: 'thin', label: 'Thin (1×400 at 40%)', group: 'Thinning', render: () => <Stage scene={base({ k: 0.4, tx: 175, ty: 20, handles: { frame: { cx: 0, cy: 250, w: 1, h: 400, rotation: 0 } } })} /> },
+  { id: 'turned', label: 'Turned 37°', group: 'Handles', render: () => <Stage scene={base({ handles: { frame: { cx: 150, cy: 100, w: 140, h: 80, rotation: 37 } } })} /> },
+  { id: 'flipped', label: 'Flipped (the frame stays upright)', group: 'Handles', render: () => <Stage scene={base({ outline: [[220, 60], [80, 60], [80, 140], [220, 140]], handles: { frame: { cx: 150, cy: 100, w: 140, h: 80, rotation: 0 } } })} /> },
+  { id: 'group', label: 'A group with a turned child: its box, upright', group: 'Handles', render: () => <Stage scene={base({ selected: [{ x: 60, y: 40, w: 180, h: 120 }], turn: 0, handles: { frame: { cx: 150, cy: 100, w: 180, h: 120, rotation: 0 } } })} /> },
+  { id: 'even', label: 'With a sketch layer: no side handles', group: 'Handles', render: () => <Stage scene={base({ handles: { frame: { cx: 150, cy: 100, w: 160, h: 100, rotation: 0 }, even: true } })} /> },
+  { id: 'locked', label: 'Locked: the outline, no handles', group: 'Handles', render: () => <Stage scene={base({ selected: [{ x: 80, y: 60, w: 140, h: 80 }] })} /> },
+  { id: 'dpr3', label: 'Turned 37° at DPR 3', group: 'Density', render: () => <Stage scene={base({ dpr: 3, handles: { frame: { cx: 150, cy: 100, w: 140, h: 80, rotation: 37 } } })} /> },
+];
+
+export const TransformHandlesPage = () => <WorkbenchPage states={handleStates} widths={[1200, 320]} height={300} />;

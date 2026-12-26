@@ -87,6 +87,54 @@ function localOf(o: ShapeObject, step: number): { lines: Polyline[]; box: Rect }
   return out;
 }
 
+/** Where a shape's local outline lands: p ↦ A + R·K·(p − A) + (x, y), as the evaluator places it. */
+export interface ShapePlacement {
+  /** The anchor, local units: on the styled box (the outline grown by half the widest stroke). */
+  ax: number;
+  ay: number;
+  x: number;
+  y: number;
+  /** Degrees. */
+  rotation: number;
+  kx: number;
+  ky: number;
+  /** Half the widest stroke, local units (it grows the box the anchor sits on). */
+  half: number;
+}
+
+/** The anchor point on the styled box of `box` (the outline's own box). */
+export const anchorOn = (box: Rect, half: number, anchorX: number, anchorY: number): [number, number] => [box.x - half + (box.w + 2 * half) * anchorX, box.y - half + (box.h + 2 * half) * anchorY];
+
+/** The flattened local box of some paths (fine tolerance, for placement maths). */
+export function pathsBox(paths: ShapeObject['source']['paths']): Rect {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const { xy } of flatten(paths, 0.05))
+    for (let i = 0; i < xy.length; i += 2) {
+      if (xy[i]! < x0) x0 = xy[i]!;
+      if (xy[i]! > x1) x1 = xy[i]!;
+      if (xy[i + 1]! < y0) y0 = xy[i + 1]!;
+      if (xy[i + 1]! > y1) y1 = xy[i + 1]!;
+    }
+  return x0 <= x1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+
+/** A shape's placement at `frame` (2.10's resize and rotate work from it). */
+export function shapePlacement(o: ShapeObject, frame: number): ShapePlacement {
+  const ctx = contextAt(frame, o.id, o.seed);
+  const t = resolveTransform(o.transform, ctx);
+  const sx = resolveParam(o.transform.scaleX, BUILT_IN_META['transform/scaleX']!, ctx) as number;
+  const sy = resolveParam(o.transform.scaleY, BUILT_IN_META['transform/scaleY']!, ctx) as number;
+  let strokeLocal = 0;
+  for (const it of o.style.items) {
+    if (!it.on || it.type !== 'stroke') continue;
+    const w = resolveParam(it.width, STYLE_META.width!, ctx) as number;
+    if (w > 0) strokeLocal = Math.max(strokeLocal, it.align === 'center' ? w : w * 2);
+  }
+  const half = strokeLocal / 2;
+  const [ax, ay] = anchorOn(pathsBox(o.source.paths), half, t.anchorX, t.anchorY);
+  return { ax, ay, x: t.x, y: t.y, rotation: t.rotation, kx: t.scale * sx, ky: t.scale * sy, half };
+}
+
 function shapeOf(o: ShapeObject, frame: number, zoom: number): HitShape {
   const step = Math.round(Math.log2(Math.max(zoom, 1e-6)));
   const key = `${isStill(o) ? '' : frame}@${step}`;

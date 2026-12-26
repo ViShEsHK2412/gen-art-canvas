@@ -20,6 +20,8 @@ export interface SelectionDraw {
   marquee: { x: number; y: number; w: number; h: number; touch: boolean } | null;
   /** The artboard on screen: a selected outline that matches it is drawn 1 px inside, so it shows. */
   artboard: { x: number; y: number; w: number; h: number } | null;
+  /** The select tool's transform handles (2.10): the frame's corners, the squares, the pivot cross. */
+  handles?: { corners: readonly [number, number][]; squares: readonly { x: number; y: number }[]; pivot: [number, number] | null } | null;
 }
 
 export const NO_SELECTION: SelectionDraw = { hover: [], selected: [], bounds: null, preview: [], marquee: null, artboard: null };
@@ -64,6 +66,23 @@ export function drawSelection(g: PixiGraphics, d: SelectionDraw, dpr: number, c:
   for (const l of [...d.hover, ...d.preview]) polyline(g, l, dpr, c.ink);
   for (const l of d.selected) polyline(g, d.artboard && sameBox(l, d.artboard) ? boxLine(inset(d.artboard, 1)) : l, dpr, c.ink);
   if (d.bounds) polyline(g, boxLine(d.bounds), dpr, c.ink, 0.6);
+  const h = d.handles;
+  if (h) {
+    polyline(g, { xy: h.corners.flat(), closed: true }, dpr, c.ink);
+    // 8 px squares on whole device pixels, filled with the surface, one-pixel ink edge.
+    const half = 4;
+    for (const s of h.squares) {
+      const x = Math.round((s.x - half) * dpr) / dpr, y = Math.round((s.y - half) * dpr) / dpr;
+      g.rect(x, y, 2 * half, 2 * half).fill({ color: c.fill });
+      g.rect(x + 0.5 / dpr, y + 0.5 / dpr, 2 * half - 1 / dpr, 2 * half - 1 / dpr).stroke({ color: c.ink, width: 1 / dpr });
+    }
+    if (h.pivot) {
+      const [px, py] = [snap(h.pivot[0], dpr), snap(h.pivot[1], dpr)];
+      line(g, [px - 5, py], [px + 5, py], dpr, c.ink);
+      line(g, [px, py - 5], [px, py + 5], dpr, c.ink);
+      g.circle(px, py, 2.5).stroke({ color: c.ink, width: 1 / dpr });
+    }
+  }
   const m = d.marquee;
   if (m && m.w > 0 && m.h > 0) {
     g.rect(m.x, m.y, m.w, m.h).fill({ color: c.ink, alpha: 0.06 });
