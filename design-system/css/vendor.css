@@ -1,0 +1,22 @@
+/* Overrides for third-party widgets that inject their own unlayered styles at runtime. An unlayered
+   rule beats every layered one whatever its specificity, so these cannot live in components.css
+   (layer components); src/index.css imports this file without a layer, after the others. Keep each
+   selector scoped to our own wrapper class. */
+
+/* react-colorful, in ColorField's picker: squared to the system (zero radius, no shadow), with a
+   square handle that reads on any colour. */
+.color-picker .react-colorful { width: 100%; height: 200px; gap: var(--space-3); }
+.color-picker .react-colorful__saturation,
+.color-picker .react-colorful__hue,
+.color-picker .react-colorful__alpha,
+.color-picker .react-colorful__last-control { border-radius: 0; border-bottom: 0; }
+.color-picker .react-colorful__hue, .color-picker .react-colorful__alpha { height: var(--space-7); flex: none; }
+.color-picker .react-colorful__pointer {
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  border: var(--border-width-thick) solid var(--color-fg-primary);
+  box-shadow: 0 0 0 var(--border-width-hairline) var(--color-surface-base);
+}
+.color-picker .react-colorful__interactive:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
+.color-picker .react-colorful__interactive:focus .react-colorful__pointer { transform: translate(-50%, -50%); }

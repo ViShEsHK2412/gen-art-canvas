@@ -6,6 +6,7 @@
 @import "../design-system/css/tokens.css" layer(base);
 @import "../design-system/css/base.css" layer(base);
 @import "../design-system/css/components.css" layer(components);
+@import "../design-system/css/vendor.css";
 
 @source "../design-system/css";
 

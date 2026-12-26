@@ -7,7 +7,11 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - Dialog: native dialog with showModal, required title. `@/design-system/components/dialog`
 - DriverMark: the keyframe diamond before an animatable parameter. `@/design-system/components/driver-mark`
 - Feedback: Status, Badge, Progress, Spinner, Message, EmptyState, Kbd. `@/design-system/components/feedback`
-- Fields: Field (a visible label over a control that names itself), Switch, ColorField, TextField, TextArea. `@/design-system/components/fields`
+- Fields: Field (a visible label over a control that names itself), Switch, TextField, TextArea. `@/design-system/components/fields`
+- ColorField: swatch and hex input; the swatch opens a picker (saturation, hue, alpha, OKLCH text, optional palette slot). `@/design-system/components/color-field`
+- GradientBar: gradient stops on a painted bar; click adds, drag off removes, chosen stop edited below. `@/design-system/components/gradient-bar`
+- XYPad: a 2D point dragged on a square pad (Shift locks an axis), with X and Y fields. `@/design-system/components/xy-pad`
+- AngleDial: an angle set by dragging around a centre (Shift snaps to 15°, wheel ±1°), with a field. `@/design-system/components/angle-dial`
 - Graph: GraphCanvas (xyflow with the system's look and defaults), GraphPort and GraphProvider, for node editors. `@/design-system/components/graph`
 - Icon: a Lucide icon from the sprite, named by job. `@/design-system/components/icon`
 - InlineField: edits a name in place (layer rename, project name). `@/design-system/components/inline-field`

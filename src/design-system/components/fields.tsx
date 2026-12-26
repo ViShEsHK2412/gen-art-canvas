@@ -1,4 +1,4 @@
-import { useId, useState, type InputHTMLAttributes } from 'react';
+import { useId, type InputHTMLAttributes } from 'react';
 import { cn } from '../cn';
 import { Icon } from './icon';
 
@@ -38,74 +38,6 @@ export function Switch({ label, hideLabel, id, shortcut, checked, onChange, disa
       <input id={id ?? own} type="checkbox" role="switch" aria-label={hideLabel ? label : undefined} aria-keyshortcuts={shortcut} checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
       {!hideLabel && <span>{label}</span>}
     </label>
-  );
-}
-
-const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-
-/** "abc", "#AABBCC" or "#AABBCC80" (with alpha) to lower-case 6 or 8 digits; anything else null. */
-export function normalizeHex(text: string): string | null {
-  const m = HEX.exec(text.trim());
-  if (!m) return null;
-  const h = m[1]!.toLowerCase();
-  return `#${h.length <= 4 ? [...h].map(c => c + c).join('') : h}`;
-}
-
-export interface ColorFieldProps {
-  label: string;
-  /** Lands on the hex input, for a PropertyRow's `htmlFor`. */
-  id?: string;
-  value: string;
-  onChange: (hex: string) => void;
-  disabled?: boolean;
-  className?: string;
-}
-
-/**
- * A swatch (user content: the one place hue appears) that opens the platform colour picker, beside the
- * hex value, which can be typed. Text that is not a colour is never committed.
- */
-export function ColorField({ label, id: hexId, value, onChange, disabled, className }: ColorFieldProps) {
-  const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? value.replace('#', '').toUpperCase();
-  const hex8 = /^#[0-9a-f]{8}$/i.test(value);
-  const solid = hex8 ? value.slice(0, 7) : value;
-  // The platform picker has no alpha: a colour picked there keeps the value's alpha.
-  const alpha = hex8 ? value.slice(7) : '';
-  const invalid = draft !== null && draft !== '' && normalizeHex(draft) === null;
-  const commit = () => {
-    const h = draft === null ? null : normalizeHex(draft);
-    if (h && h !== value.toLowerCase()) onChange(h);
-    setDraft(null);
-  };
-  return (
-    <div className={cn('color-field', className)} aria-disabled={disabled || undefined}>
-      <label className="relative grid shrink-0 place-items-center" htmlFor={id}>
-        <span className="swatch" style={{ '--swatch': value } as React.CSSProperties} />
-        <input id={id} type="color" className="absolute inset-0 opacity-0" aria-label={`${label}, ${value.toUpperCase()}. Open picker`} value={solid} disabled={disabled} onChange={e => onChange(e.target.value + alpha)} />
-      </label>
-      <input
-        id={hexId ?? `${id}-hex`}
-        className="color-field__hex min-w-0 border-0 bg-transparent"
-        aria-label={`${label} hex`}
-        value={text}
-        maxLength={9}
-        spellCheck={false}
-        disabled={disabled}
-        aria-invalid={invalid || undefined}
-        onChange={e => setDraft(e.target.value.replace('#', '').toUpperCase())}
-        onBlur={commit}
-        onKeyDown={e => {
-          if (e.key === 'Enter') e.currentTarget.blur();
-          if (e.key === 'Escape' && draft !== null) {
-            // Escape puts the colour back; the next Escape is free to close whatever holds the field.
-            e.stopPropagation();
-            setDraft(null);
-          }
-        }}
-      />
-    </div>
   );
 }
 

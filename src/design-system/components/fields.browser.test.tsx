@@ -2,7 +2,8 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { ColorField, normalizeHex, TextField } from './fields';
+import { ColorField, normalizeHex } from './color-field';
+import { TextField } from './fields';
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;

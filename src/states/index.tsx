@@ -18,6 +18,7 @@ import { CanvasOverlayPage } from './canvas-overlay/page';
 import { CommandSearchPage } from './command-search/page';
 import { DsFloatingPage } from './ds-floating-page';
 import { NumberFieldPage } from './number-field-page';
+import { WidgetsPage } from './widgets-page';
 
 const PAGES: Record<string, () => React.ReactNode> = {
   'states/sketch-viewport': () => <SketchViewportStates />,
@@ -48,6 +49,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/command-search': () => <CommandSearchPage />,
   'states/ds-floating': () => <DsFloatingPage />,
   'states/number-field': () => <NumberFieldPage />,
+  'states/widgets': () => <WidgetsPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {
