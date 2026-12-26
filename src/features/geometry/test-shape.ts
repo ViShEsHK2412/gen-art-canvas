@@ -1,8 +1,8 @@
 // "Add test shape" (DECISION 1.G): Shape objects exist in Phase 1 only through fixtures and this
 // dev-build command, which production builds leave out. Phase 2's tools replace it.
-import { createPath } from '@/features/geometry/path';
-import { newId } from './ids';
-import type { DocumentV2, Param, ShapeObject } from './types';
+import { newId } from '@/features/document/ids';
+import type { DocumentV2, Param, ShapeObject } from '@/features/document/types';
+import { createPath } from './path';
 
 const fixed = <V extends Param['value']>(value: V): Param<V> => ({ value, main: { kind: 'fixed' }, extras: [] });
 const item = { on: true, opacity: fixed(1), blend: 'normal' as const, clip: 'none' as const, feather: fixed(0), offset: { x: fixed(0), y: fixed(0) } };
