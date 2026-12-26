@@ -15,6 +15,8 @@ export interface SectionProps {
    * key names the kind of object and the section, never the object: every layer opens alike.
    */
   remember?: string;
+  /** Held open while set (a search or filter is showing what is inside), without changing what is remembered. */
+  forceOpen?: boolean;
   className?: string;
   children: ReactNode;
 }
@@ -34,8 +36,9 @@ function recall(key: string | undefined, fallback: boolean) {
  * A collapsible inspector section: native details and summary, so Enter and Space toggle it. A closed
  * section unmounts its body, so its controls cost nothing until opened.
  */
-export function Section({ title, defaultOpen = true, action, remember, className, children }: SectionProps) {
-  const [open, setOpen] = useState(() => recall(remember, defaultOpen));
+export function Section({ title, defaultOpen = true, action, remember, forceOpen, className, children }: SectionProps) {
+  const [chosen, setOpen] = useState(() => recall(remember, defaultOpen));
+  const open = chosen || !!forceOpen;
   const details = (
     <details
       className={cn('section', className)}
@@ -53,7 +56,8 @@ export function Section({ title, defaultOpen = true, action, remember, className
         }
       }}
     >
-      <summary>
+      {/* Held open: a click would close the details behind React's back, so it does nothing. */}
+      <summary onClick={forceOpen ? e => e.preventDefault() : undefined}>
         <Icon name="chevron-right" size="sm" />
         <span className="min-w-0 flex-1 truncate" title={title}>
           {title}
@@ -110,20 +114,26 @@ export interface MoreRowsProps {
   children: ReactNode;
   /** How many show before the fold (default SECTION_ROWS). */
   show?: number;
+  /** Held open while set (a search found a row inside). */
+  open?: boolean;
+  /** Added to the summary after the count, such as "2 changed above". */
+  note?: string;
 }
 
 /** Rows of a section with the ones past the first five folded under "More (n)": native details, so Enter and Space toggle it. */
-export function MoreRows({ children, show = SECTION_ROWS }: MoreRowsProps) {
+export function MoreRows({ children, show = SECTION_ROWS, open, note }: MoreRowsProps) {
   const rows = Children.toArray(children);
   if (rows.length <= show) return <>{rows}</>;
   const rest = rows.slice(show);
   return (
     <>
       {rows.slice(0, show)}
-      <details className="more">
+      <details className="more" open={open || undefined}>
         <summary>
           <Icon name="chevron-right" size="sm" />
-          <span>More ({rest.length})</span>
+          <span>
+            More ({rest.length}){note ? ` · ${note}` : ''}
+          </span>
         </summary>
         <div className="more__body">{rest}</div>
       </details>

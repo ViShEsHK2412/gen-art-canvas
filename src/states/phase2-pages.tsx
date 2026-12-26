@@ -1,7 +1,7 @@
 // State-machine + break-ui workbenches for Phase 2: timeline, project bar, keyframe diamonds.
 import { VIEW_RESOLVE } from '@/features/document/views';
 import { useState } from 'react';
-import { Inspector } from '@/components/inspector';
+import { Inspector } from '@/components/inspector/inspector';
 import { ProjectBar } from '@/components/project-bar';
 import { Timeline } from '@/components/timeline';
 import { setKey, type Track } from '@/lib/animation';

@@ -9,7 +9,7 @@ import { Splitter } from '@/design-system/components/splitter';
 import { Tabs } from '@/design-system/components/tabs';
 import { Toolbar, ToolbarSeparator, ToolbarSpacer } from '@/design-system/components/toolbar';
 import { ConsoleLog } from '@/components/console-log';
-import { Inspector, type InspectorProps } from '@/components/inspector';
+import { Inspector, type InspectorProps } from '@/components/inspector/inspector';
 import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dialogs';
 import { COST_BADGE_MS, LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
@@ -848,6 +848,7 @@ function InspectorHost({ store, frames, frame, artboardSize, dispatch, onGroupSe
       onNewSeed={onNewSeed}
       onDelete={onDeleteThis}
       nodes={nodes}
+      artboardSize={artboardSize}
     />
   );
 }
