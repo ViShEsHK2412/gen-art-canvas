@@ -10,7 +10,7 @@
     "design-system/one-way-imports": ["error", { "layers": ["src/design-system", "src/lib", "src/components", "src/features/document", "src/features/geometry", "src/features/style", "src/features/input", "src/features/evaluator", "src/features/canvas", "src/features", "src/app"] }],
     "design-system/no-cross-surface-imports": ["error", { "surfaces": ["src/features"], "shared": ["document", "geometry", "style", "input", "evaluator", "canvas"] }],
     "design-system/wrapped-libraries": ["error", { "libraries": ["@radix-ui", "@base-ui/react", "@xyflow/react", "@codemirror", "dockview"] }],
-    "design-system/complete-composition": ["error", { "parts": { "Menu": ["Menu.Trigger", "Menu.Content"], "Popover": ["Popover.Trigger", "Popover.Content"] } }],
+    "design-system/complete-composition": ["error", { "parts": { "Menu": ["Menu.Trigger", "Menu.Content"], "Popover": ["Popover.Trigger", "Popover.Content"], "ContextMenu": ["ContextMenu.Area", "ContextMenu.Content"] } }],
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn"
   }

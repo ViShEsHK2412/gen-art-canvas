@@ -32,7 +32,7 @@ export function ArtboardSettings({ artboard, size, onChange, typed }: { artboard
     onChange({ width: s.width, height: s.height });
   };
   return (
-    <Section title="Artboard">
+    <Section title="Artboard" remember="document:artboard">
       <PropertyRow label="Size" htmlFor={`${id}-size`}>
         <Select id={`${id}-size`} label="Artboard size" hideLabel options={ARTBOARD_SIZES} value={choice} onChange={choose} />
       </PropertyRow>

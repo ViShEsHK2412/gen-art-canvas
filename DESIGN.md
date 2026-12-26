@@ -449,11 +449,11 @@ Keyboard: Enter and Space activate. Accessibility: icon-only buttons require `ar
 
 ### 6.2 Tool and toolbar
 
-Tools are 32px square icon toggles in a `role="toolbar"`. Exactly one tool in a group is `aria-pressed="true"`, shown inverted (solid fill, dark icon). Tools never animate. Each tool's accessible name includes its shortcut ("Pen (P)"). Toolbar groups are separated by a 16px hairline. Arrow keys move between tools; Tab leaves the toolbar.
+Tools are 32px square icon toggles in a `role="toolbar"`. Exactly one tool in a group is `aria-pressed="true"`, shown inverted (solid fill, dark icon). Tools never animate. Each tool's accessible name includes its shortcut ("Pen (P)"). Toolbar groups are separated by a 16px hairline. Arrow keys move between tools; Tab leaves the toolbar. `Toolbar` keeps its own roving tab stop rather than Base UI `Toolbar`: Base UI roves only between its own `Toolbar.Button` items, and ours hold menus, tooltip-wrapped buttons, a rename field and the timecode.
 
 ### 6.3 Segmented control
 
-A `role="radiogroup"` of `role="radio"` buttons. The checked item takes the selected fill. Arrow keys move and select (roving tabindex); only the checked item is in the tab order. Use for 2 to 4 mutually exclusive options that are all visible (renderer, input source). **When not to use:** five or more options, or labels longer than about 12 characters: use a Select, which keeps the panel width.
+A `role="radiogroup"` of `role="radio"` buttons. The checked item takes the selected fill. Arrow keys move and select (roving tabindex); only the checked item is in the tab order. Use for 2 to 4 mutually exclusive options that are all visible (renderer, input source). Built as `Segmented` on Base UI `RadioGroup`; it never grows past its column: items shrink to 28px and labels truncate, with the full label as the button's title. **When not to use:** five or more options, or labels longer than about 12 characters: use a Select, which keeps the panel width.
 
 ### 6.4 Field, text input, select
 
@@ -525,7 +525,7 @@ A swatch (content colour, 1px white-10% inset outline) and the hex value in tabu
 ### 6.11 Panel, Section, PropertyRow
 
 - **Panel:** header (32px: title or tabs, trailing actions) above a scrolling body. Panels sit flush against one another with 1px seams.
-- **Section:** native `<details>` and `<summary>` with a chevron that rotates 90° (120ms; instant under reduced motion). Enter and Space toggle it; open state persists per panel.
+- **Section:** native `<details>` and `<summary>` with a chevron that rotates 90° (120ms; instant under reduced motion). Enter and Space toggle it. A closed section unmounts its body; an open one skips layout and paint while scrolled out of view (`content-visibility: auto`). With `remember="kind:section"` the open state is kept per kind of object and section, across selections and reloads. A section action (Reset) sits beside the summary, which keeps room for one short word.
 - **PropertyRow:** a three-column grid: 16px driver mark, 88px label (secondary, truncates with the full name in a tooltip), control. Rows are 24px, 8px apart.
 
 ### 6.12 TreeRow (layers)
@@ -563,6 +563,8 @@ Inverse surface, caption text, optional shortcut. **When not to use:** for anyth
 ### 6.16 Menu
 
 Raised surface, 4px vertical padding, 28px items: icon column, label, shortcut or hint. Highlight is the inverted solid fill (hover and keyboard alike). **When not to use:** to choose one value that stays shown in a field (use a Select, which shows the current choice when closed); a Menu runs commands. Disabled items stay visible with a hint that says why ("Sketch only"). Separators are hairlines; group labels are caption, tertiary.
+
+**ContextMenu** is the same menu opened by right-click, or the menu key and Shift+F10 on anything focused inside its area, at the pointer. It is a shortcut, never the only way to an action: everything in it is also in a toolbar, the inspector or Ctrl+K.
 
 Keyboard: from the trigger, Enter, Space or Down opens and focuses the first item; Up opens to the last. In the menu, arrows move, Home and End jump, typing a letter jumps to the next match, Enter activates and closes, Escape and Tab close and return focus to the trigger. Menus open instantly.
 

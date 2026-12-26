@@ -1,4 +1,4 @@
-import { Children, type ReactNode } from 'react';
+import { Children, useState, type ReactNode } from 'react';
 import { cn } from '../cn';
 import { Icon } from './icon';
 
@@ -10,21 +10,56 @@ export interface SectionProps {
    * inside a summary is a control inside a control, and a closed section would hide it.
    */
   action?: ReactNode;
+  /**
+   * Remember open or closed under this key ("layer:transform"), across selections and reloads. The
+   * key names the kind of object and the section, never the object: every layer opens alike.
+   */
+  remember?: string;
   className?: string;
   children: ReactNode;
 }
 
-/** A collapsible inspector section: native details and summary, so Enter and Space toggle it. */
-export function Section({ title, defaultOpen = true, action, className, children }: SectionProps) {
+const STORE = 'gac.section.';
+function recall(key: string | undefined, fallback: boolean) {
+  if (!key) return fallback;
+  try {
+    const v = localStorage.getItem(STORE + key);
+    return v === null ? fallback : v === '1';
+  } catch {
+    return fallback; // storage blocked (private mode): fall back without remembering
+  }
+}
+
+/**
+ * A collapsible inspector section: native details and summary, so Enter and Space toggle it. A closed
+ * section unmounts its body, so its controls cost nothing until opened.
+ */
+export function Section({ title, defaultOpen = true, action, remember, className, children }: SectionProps) {
+  const [open, setOpen] = useState(() => recall(remember, defaultOpen));
   const details = (
-    <details className={cn('section', className)} open={defaultOpen}>
+    <details
+      className={cn('section', className)}
+      open={open}
+      onToggle={e => {
+        const now = e.currentTarget.open;
+        if (now === open) return;
+        setOpen(now);
+        if (remember) {
+          try {
+            localStorage.setItem(STORE + remember, now ? '1' : '0');
+          } catch {
+            // storage blocked: the section still toggles, it is only not remembered
+          }
+        }
+      }}
+    >
       <summary>
         <Icon name="chevron-right" size="sm" />
         <span className="min-w-0 flex-1 truncate" title={title}>
           {title}
         </span>
       </summary>
-      <div className="section__body">{children}</div>
+      {open && <div className="section__body">{children}</div>}
     </details>
   );
   if (!action) return details;

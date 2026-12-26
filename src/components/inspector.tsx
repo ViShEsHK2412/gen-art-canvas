@@ -112,6 +112,7 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
       {nodes}
       {(!nodes || params.length > 0) && (
       <Section
+        remember="layer:parameters"
         title="Parameters"
         action={
           changed && !locked ? (
@@ -195,6 +196,7 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
   const [sx, sy, ss, sr] = TRANSFORM_SPECS;
   return (
     <Section
+      remember="layer:transform"
       title="Transform"
       defaultOpen={startOpen}
       action={
@@ -269,7 +271,7 @@ const LayerSection = memo(
   function LayerSection({ layer, locked, onSet, onNewSeed }: LayerSectionProps) {
     const id = useId();
     return (
-      <Section title="Layer">
+      <Section title="Layer" remember="layer:layer">
         <MoreRows>
         <PropertyRow label="Visible" htmlFor={`${id}-visible`}>
           <Switch id={`${id}-visible`} label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />

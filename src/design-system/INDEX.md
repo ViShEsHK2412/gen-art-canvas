@@ -11,14 +11,15 @@ Every primitive in `src/design-system/components/`. outtrue's `index-in-sync` fa
 - Graph: GraphCanvas (xyflow with the system's look and defaults), GraphPort and GraphProvider, for node editors. `@/design-system/components/graph`
 - Icon: a Lucide icon from the sprite, named by job. `@/design-system/components/icon`
 - InlineField: edits a name in place (layer rename, project name). `@/design-system/components/inline-field`
-- Menu: Base UI menu (items with icon, shortcut and hint; checkbox, radio, groups, submenus). `@/design-system/components/menu`
-- List: single-select listbox and ListRow. `@/design-system/components/list`
+- Menu: Base UI menu (items with icon, shortcut and hint; checkbox, radio, groups, submenus), and ContextMenu (the same items, opened by right-click or Shift+F10 over an area). `@/design-system/components/menu`
+- List: single-select listbox (or tree, for rows that nest and fold) and ListRow. `@/design-system/components/list`
 - NumberField: scrubbable number with letter handle. `@/design-system/components/number-field`
 - Popover: Base UI popover, raised panel opened from a trigger; grows from it on pointer open. `@/design-system/components/popover`
 - PortalContainer: where menus, popovers and tooltips mount (Present mode supplies its fullscreen element). `@/design-system/components/portal-container`
 - Panel: docked panel with header, title, actions and body. `@/design-system/components/panel`
 - ParamSlider: filled-bar parameter slider. `@/design-system/components/param-slider`
-- Section: collapsible inspector section, PropertyRow, and MoreRows (rows past the first five fold under "More (n)", SECTION_ROWS). `@/design-system/components/section`
+- Section: collapsible inspector section (closed bodies unmount; `remember` keeps open state per kind), PropertyRow, and MoreRows (rows past the first five fold under "More (n)", SECTION_ROWS). `@/design-system/components/section`
+- Segmented: 2 to 4 always-visible choices as a radiogroup of buttons (Base UI RadioGroup). `@/design-system/components/segmented`
 - Select: a native select with a required label. `@/design-system/components/select`
 - Splitter: resizable seam between panels (drag, collapse, double-click reset, keyboard). `@/design-system/components/splitter`
 - Tabs: APG tabs and TabPanel. `@/design-system/components/tabs`

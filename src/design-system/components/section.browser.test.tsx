@@ -67,4 +67,28 @@ describe('Section', () => {
     expect(resets).toBe(1);
     expect(document.querySelector('details')!.open).toBe(false);
   });
+
+  it('unmounts its body while closed, and remembers being opened under its key', async () => {
+    localStorage.removeItem('gac.section.test:shape');
+    await mount(
+      <Section title="Shape" defaultOpen={false} remember="test:shape">
+        <input aria-label="Width" />
+      </Section>,
+    );
+    expect(document.querySelector('input')).toBeNull();
+    await userEvent.click(document.querySelector('summary')!);
+    expect(document.querySelector('input')).not.toBeNull();
+    expect(localStorage.getItem('gac.section.test:shape')).toBe('1');
+    // A section with the same key opens as it was left, here after a remount.
+    await act(async () => root!.unmount());
+    host!.remove();
+    await mount(
+      <Section title="Shape" defaultOpen={false} remember="test:shape">
+        <input aria-label="Width" />
+      </Section>,
+    );
+    expect(document.querySelector('details')!.open).toBe(true);
+    expect(document.querySelector('input')).not.toBeNull();
+    localStorage.removeItem('gac.section.test:shape');
+  });
 });

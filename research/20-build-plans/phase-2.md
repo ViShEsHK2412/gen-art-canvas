@@ -564,3 +564,16 @@ Names follow [CONSISTENCY §1](CONSISTENCY.md). Each line: the canonical name �
 - **D-2f:** paint items don't count toward the 5-row limit.
 - **D-2g:** Undo History is a popover from the undo button and Ctrl+K.
 - **D-2h:** sketch layers export as recorded vectors when present, otherwise as embedded PNG.
+
+## Build log (filled in while building; the phase report is written from it)
+
+- **2.0** done (00f5cb0). As written in the step's "As built" note: ranked core and engine layers, `canvas` shared, `test-shape.ts` moved to geometry. Checked with planted imports: tools → canvas and tools → document pass; canvas → evaluator passes; document → tools, geometry → canvas and evaluator → canvas fail.
+
+- **2.1** done. Differences from the plan:
+  - **Toolbar stays hand-written.** Base UI `Toolbar` only roves between its own `Toolbar.Button` items; ours holds the project menus, tooltip-wrapped buttons, the rename field and the timecode, so each would need nested `render` props. The 262bae0 version already passes `toolbar.browser.test` (one tab stop, arrows, Home, End, focus kept on return).
+  - **Segmented, not ToggleGroup.** DESIGN §6.3 asks for a radiogroup where arrows move and choose; Base UI `ToggleGroup` makes toggle buttons whose arrows only move focus. `segmented.tsx` is Base UI `RadioGroup` + `Radio` rendered as buttons, on the existing `.segmented` CSS.
+  - **Section stays on native details** (refresh note): closed bodies unmount, `content-visibility: auto` on open bodies, `remember` keys (`layer:parameters`, `layer:transform`, `layer:layer`, `document:artboard`) in `localStorage` under `gac.section.`.
+  - **ContextMenu** is Base UI `ContextMenu` with our Menu items and CSS; `complete-composition` now requires `ContextMenu.Area` and `ContextMenu.Content`.
+  - **react-colorful** moved to 2.3, where it is used.
+  - **Break-ui** (`states/ds-floating`, worst data): the context menu stays in view at all four edges, 40 items scroll inside it, no items says so. Fixed: Segmented grew to 630 px in a 208 px column (now `max-width: 100%`, items shrink to 34 px with six options, labels truncate with a title); a section title ran 1.9 px under its Reset button (room beside the summary is now 72 px, leaving a 6 px gap).
+  - **Tests:** `menu.browser.test` (context menu by right-click and Shift+F10, Escape returns focus, empty menu; Segmented radiogroup and arrow keys), `section.browser.test` (unmounts when closed, remembers under its key). DS and components browser suites 29/29. e2e artboard, palette, evaluator, snapshots, preset-picker, handles 25/25. `lazy-panels` "startup … idle prefetch" fails on this run with and without the step's changes (the node editor prefetch, last in line, is not reached within 3 s on the freshly restarted dev server under low memory); it passed earlier the same day, so it is environmental and is rechecked at the gate.
