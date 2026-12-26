@@ -291,7 +291,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
           )}
           {phase.kind === 'form' && phase.note && <p className="text-caption text-fg-secondary">{phase.note}</p>}
           <div className="grid grid-cols-2 gap-4">
-            <Select label="Format" options={FORMATS.filter(f => f.value !== 'svg' || renderSvg).map(f => ({ value: f.value, label: f.label, disabled: f.value === 'png-sequence' && !folders }))} value={format} onChange={changeFormat} />
+            <Select label="Format" options={FORMATS.filter(f => f.value !== 'svg' || renderSvg).map(f => (f.value === 'png-sequence' && !folders ? { value: f.value, label: `${f.label} (needs folder access, not in this browser)`, disabled: true } : { value: f.value, label: f.label }))} value={format} onChange={changeFormat} />
             {format !== 'html' && format !== 'svg' && <Select label="Size" options={scaleOptions} value={String(scaleNow) as `${Scale}`} onChange={v => setScale(Number(v) as Scale)} />}
           </div>
           {format === 'html' ? (

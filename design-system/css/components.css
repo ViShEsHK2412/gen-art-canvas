@@ -223,7 +223,6 @@
   font-weight: var(--font-weight-medium);
   color: var(--color-fg-secondary);
 }
-.field__label [data-required] { color: var(--color-fg-tertiary); font-weight: var(--font-weight-regular); }
 .field__help { font-size: var(--font-size-caption); line-height: var(--font-leading-snug); color: var(--color-fg-tertiary); }
 .field__error {
   display: flex;
@@ -234,7 +233,7 @@
   color: var(--color-fg-primary);
   font-weight: var(--font-weight-medium);
 }
-.field__error .icon { width: var(--size-icon-sm); height: var(--size-icon-sm); margin-top: 2px; }
+.field__error .icon { flex: none; margin-top: var(--space-1); }
 
 .input {
   width: 100%;
@@ -260,13 +259,17 @@
   font-size: var(--font-size-ui);
 }
 .inline-field[data-size="toolbar"] { height: var(--size-control-md); padding: 0 var(--space-4); }
+.inline-field:focus-visible { outline-offset: 1px; }
 .input::placeholder { color: var(--color-fg-tertiary); opacity: 1; }
 @media (hover: hover) {
-  .input:hover:not(:disabled) { border-color: var(--color-line-strong); }
+  .input:hover:not(:disabled):not([aria-invalid="true"]) { border-color: var(--color-line-strong); }
 }
 .input:focus-visible { outline-offset: 1px; border-color: var(--color-line-strong); }
-/* Invalid: thicker boundary drawn inside + the error line below. Never colour alone. */
-.input[aria-invalid="true"] {
+/* Invalid, one look for every control: a white boundary drawn twice as thick, inside, plus the error
+   line below where there is room. Never colour alone, and hover never hides it. */
+.input[aria-invalid="true"],
+.number:has([aria-invalid="true"]),
+.color-field:has([aria-invalid="true"]) {
   border-color: var(--color-line-selected);
   box-shadow: inset 0 0 0 1px var(--color-line-selected);
 }
@@ -276,7 +279,6 @@
   border-color: var(--color-line-subtle);
   color: var(--color-fg-disabled);
 }
-.input[readonly] { background: transparent; border-color: var(--color-line-subtle); }
 .textarea--code { font-feature-settings: var(--font-features-code); font-variant-numeric: tabular-nums slashed-zero; white-space: pre; overflow-wrap: normal; }
 textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); padding: var(--space-3) var(--space-4); line-height: var(--font-leading-normal); resize: vertical; }
 
@@ -304,6 +306,9 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 @media (hover: hover) {
   .select:hover:not(:disabled) { border-color: var(--color-line-strong); }
 }
+.select:focus-visible { outline-offset: 1px; border-color: var(--color-line-strong); }
+/* Inside an inspector row every control is 24px tall, so a select, a text box and a slider line up. */
+.prop .select, .prop .input { height: var(--size-control-sm); }
 .select:disabled { border-style: dashed; border-color: var(--color-line-subtle); color: var(--color-fg-disabled); background-color: transparent; }
 
 /* =========================================================================
@@ -320,7 +325,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .number__scrub {
   display: grid;
   place-items: center;
-  min-width: 20px;
+  min-width: calc(var(--size-icon-md) + var(--space-2));
   padding: 0 var(--space-2);
   color: var(--color-fg-tertiary);
   font-size: var(--font-size-caption);
@@ -329,7 +334,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   touch-action: none;
 }
 @media (hover: hover) {
-  .number:hover { border-color: var(--color-line-strong); }
+  .number:hover:not([aria-disabled="true"]):not(:has([aria-invalid="true"])) { border-color: var(--color-line-strong); }
   .number__scrub:hover { color: var(--color-fg-primary); }
 }
 .number[data-scrubbing] { border-color: var(--color-line-selected); }
@@ -385,7 +390,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   pointer-events: none;
 }
 @media (hover: hover) {
-  .slider:hover { border-color: var(--color-line-strong); }
+  .slider:hover:not([aria-disabled="true"]) { border-color: var(--color-line-strong); }
 }
 .slider[data-dragging] { border-color: var(--color-line-selected); }
 .slider[data-dragging] .slider__fill { border-inline-end-color: var(--color-line-selected); }
@@ -396,10 +401,11 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 
 /* Animated parameter: a keyframe marker before the label tells you a driver owns this value. */
 .driver {
+  position: relative;
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: var(--size-icon-md);
+  height: var(--size-icon-md);
   border: 0;
   padding: 0;
   background: transparent;
@@ -412,6 +418,8 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   rotate: 45deg;
   border: var(--border-width-hairline) solid currentColor;
 }
+/* A 24px target round the 16px mark (WCAG 2.5.8); the row's 4px gap keeps it off the label. */
+.driver::after { content: ""; position: absolute; inset: calc(var(--space-2) * -1); }
 .driver[data-driver="keys"]::before { background: transparent; }
 .driver[data-driver="keys"][data-at-key]::before { background: currentColor; }
 .driver:disabled,
@@ -424,7 +432,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .driver[data-driver="link"]::before { rotate: 0deg; width: 8px; height: 2px; border-width: 0; background: currentColor; }
 .driver[data-driver="live"]::before { rotate: 0deg; width: 8px; height: 8px; border-width: 0; background: currentColor; animation: pulse 1.6s var(--ease-in-out) infinite; }
 @media (hover: hover) {
-  .driver:hover { color: var(--color-icon-active); }
+  .driver:hover:not(:disabled) { color: var(--color-icon-active); }
 }
 
 /* =========================================================================
@@ -498,7 +506,7 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
   transition-timing-function: var(--ease-out);
 }
 .switch input:checked { background: var(--color-solid-rest); border-color: var(--color-solid-rest); }
-.switch input:checked::after { translate: 12px 0; background: var(--color-fg-inverse); }
+.switch input:checked::after { translate: calc(100% + var(--space-1)) 0; background: var(--color-fg-inverse); }
 .switch input:disabled { border-style: dashed; border-color: var(--color-line-subtle); background: transparent; }
 .switch input:disabled::after { background: var(--color-fg-disabled); }
 
@@ -526,8 +534,12 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 }
 .color-field[aria-disabled="true"] { background: transparent; border-style: dashed; border-color: var(--color-line-subtle); }
 .color-field[aria-disabled="true"] .color-field__hex { color: var(--color-fg-disabled); }
-.color-field__hex { flex: 1; min-width: 0; font-variant-numeric: tabular-nums slashed-zero; font-size: var(--font-size-ui); text-transform: uppercase; }
-.color-field__alpha { color: var(--color-fg-tertiary); font-variant-numeric: tabular-nums; font-size: var(--font-size-ui); }
+.color-field__hex { flex: 1; min-width: 0; font-variant-numeric: tabular-nums slashed-zero; font-size: var(--font-size-ui); }
+/* Both inputs draw no ring of their own: the field rings when its hex is focused, the swatch when the
+   picker is (the picker input is invisible over it). */
+.color-field__hex:focus-visible, .color-field input[type="color"]:focus-visible { outline: none; }
+.color-field:has(.color-field__hex:focus-visible) { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
+.color-field label:has(input:focus-visible) .swatch { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
 
 /* =========================================================================
    Tabs
