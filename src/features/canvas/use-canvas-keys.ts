@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useCommands } from '@/features/input/commands';
-import { tools, type ToolId } from '@/features/input/tool-state';
+import { isShapeTool, tools, type ToolId } from '@/features/input/tool-state';
 import { centredAt, fit, nextPreset, ZOOM_DRAG_PX, zoomAt, zoomToRect, type Camera, type CameraState } from './camera';
 import { animateCamera } from './use-camera-input';
 import type { OverlayOption, ViewCommands } from './view-menu';
@@ -73,6 +73,9 @@ export function useCanvasKeys(host: RefObject<HTMLElement | null>, camera: Camer
       else delete el.dataset.pan;
       if (g.zoom && !g.space) el.dataset.zoom = g.zoom;
       else delete el.dataset.zoom;
+      // A shape tool draws (2.14): a crosshair, unless Space pans meanwhile.
+      if (isShapeTool(tool) && !g.space) el.dataset.draw = '';
+      else delete el.dataset.draw;
     };
     const endPress = () => {
       press?.rect?.remove();

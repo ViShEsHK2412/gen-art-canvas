@@ -22,6 +22,8 @@ export interface SelectionDraw {
   artboard: { x: number; y: number; w: number; h: number } | null;
   /** The select tool's transform handles (2.10): the frame's corners, the squares, the pivot cross. */
   handles?: { corners: readonly [number, number][]; squares: readonly { x: number; y: number }[]; pivot: [number, number] | null } | null;
+  /** A live shape's setting dots (2.14): corner radius, arc ends, sides, inner depth. */
+  dots?: readonly [number, number][];
 }
 
 export const NO_SELECTION: SelectionDraw = { hover: [], selected: [], bounds: null, preview: [], marquee: null, artboard: null };
@@ -83,6 +85,8 @@ export function drawSelection(g: PixiGraphics, d: SelectionDraw, dpr: number, c:
       g.circle(px, py, 2.5).stroke({ color: c.ink, width: 1 / dpr });
     }
   }
+  // 8 px dots, filled with the surface, one-pixel ink ring: round, so they never read as resize squares.
+  for (const [x, y] of d.dots ?? []) g.circle(x, y, 4).fill({ color: c.fill }).circle(x, y, 4 - 0.5 / dpr).stroke({ color: c.ink, width: 1 / dpr });
   const m = d.marquee;
   if (m && m.w > 0 && m.h > 0) {
     g.rect(m.x, m.y, m.w, m.h).fill({ color: c.ink, alpha: 0.06 });

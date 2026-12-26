@@ -9,6 +9,19 @@ export interface GacLayer {
   transform?: { x: number; y: number; scale: number; rotation: number };
 }
 
+type GacParam = { value: unknown; main: { kind: string } };
+/** A v2 object as the tests read it: its transform and, for a live shape, its source Params. */
+export interface GacObject {
+  id: string;
+  name: string;
+  kind: string;
+  transform: Record<string, GacParam | number>;
+  source?: { kind: string; params?: Record<string, GacParam> };
+  style?: { items: { type: string; paint?: { color?: GacParam } }[] };
+}
+
+export type GacTool = 'select' | 'hand' | 'zoom' | 'rect' | 'ellipse' | 'polygon' | 'star';
+
 export interface Gac {
   store: {
     getState(): { layers: GacLayer[]; selectedId: string | null; selection: string[] };
@@ -16,7 +29,7 @@ export interface Gac {
     getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
     undo(): void;
     /** The v2 store underneath (Phase 1): its patch events, one per applied change. */
-    doc: { onPatches(fn: (e: unknown) => void): () => void; getState(): { doc: { guides: { id: string; axis: 'x' | 'y'; at: number }[] } } };
+    doc: { onPatches(fn: (e: unknown) => void): () => void; getState(): { doc: { guides: { id: string; axis: 'x' | 'y'; at: number }[]; root: string[]; objects: Record<string, GacObject> }; session: { selection: string[] } } };
   };
   transport: { play(): void; pause(): void; seek(frame: number): void; getState(): { playing: boolean; frame: number; fps: number } };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };
@@ -36,7 +49,7 @@ export interface Gac {
   /** The Select tool's entered group and hover outline (2.8). */
   select: { entered: string | null; hover: string | null };
   /** The active canvas tool (2.7). */
-  tools: { get(): 'select' | 'hand' | 'zoom'; set(id: 'select' | 'hand' | 'zoom'): void };
+  tools: { get(): GacTool; set(id: GacTool): void };
   camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
   openProject(raw: unknown): Promise<void>;
   exportFile(format: string, settings: Record<string, unknown>): Promise<string>;

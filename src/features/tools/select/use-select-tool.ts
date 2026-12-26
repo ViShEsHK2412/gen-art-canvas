@@ -7,9 +7,11 @@ import type { Id } from '@/features/document/types';
 import { exposeForTests } from '@/lib/dev-hook';
 import { attachSelectTool, selectTool } from './machine';
 import { attachGuides } from '../guides/controller';
+import { attachShapeTool } from '../shapes/draw-shape';
+import { liveHandles } from '../shapes/live-handles';
 
 /**
- * The viewport's `onCanvas` for the Select tool (2.8): attaches it to the canvas with the document
+ * The viewport's `onCanvas` for the Select tool (2.8) and the shape tools (2.14): attaches them to the canvas with the document
  * store, the clock's frame and the scene index. `setSelection` writes the session's selection.
  */
 export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly Id[]) => void, frame: () => number, flush?: () => void): (api: CanvasApi) => () => void {
@@ -30,6 +32,8 @@ export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly
       });
       // Ruler guides ride along with the select tool's canvas hook (2.12); they attach first, so a press on a guide is theirs.
       const guides = attachGuides(api, { doc: () => store.getState().doc, subscribe: fn => store.subscribe(fn), store });
+      // The shape tools (2.14) share the canvas hook: each acts only while its tool is up.
+      const shapes = attachShapeTool(api, { doc: () => store.getState().doc, frame, index: sceneIndex, mask: id => display.mask(id), viewport: () => display.viewport, store, setLive: ids => display.setLive(ids), flush });
       exposeForTests('select', {
         get entered() {
           return selectTool.current?.entered ?? null;
@@ -38,9 +42,16 @@ export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly
           return selectTool.current?.hover ?? null;
         },
       });
+      // The live-setting dots of the one selected shape, world units (2.14).
+      exposeForTests('liveHandles', () => {
+        const st = store.getState();
+        const o = st.session.selection.length === 1 ? st.doc.objects[st.session.selection[0]!] : undefined;
+        return o?.kind === 'shape' ? liveHandles(o, frame(), api.camera.get().k) : [];
+      });
       return () => {
         tool.dispose();
         guides.dispose();
+        shapes.dispose();
       };
     },
     [store, setSelection, frame, flush],

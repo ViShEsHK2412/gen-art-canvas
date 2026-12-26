@@ -32,6 +32,7 @@ import { shapePlacement } from '../hit-test';
 import { createSnapSession, measureBetween, snapBox, type SnapResult, type SnapSession } from '../snap/session';
 import { boundsOf, isSquare, shapeFrame, snapBoxFor, snapTargets, toSnapDraw } from './snap-targets';
 import type { SnapBox } from '@/features/geometry/ports/excalidraw-snapping';
+import { dragValues, liveHandles, setLiveValues, type LiveHandle } from '../shapes/live-handles';
 
 export interface SelectIndex {
   search(r: Rect): string[];
@@ -146,6 +147,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       marquee: m && { x: Math.min(m.from.x, m.to.x), y: Math.min(m.from.y, m.to.y), w: Math.abs(m.to.x - m.from.x), h: Math.abs(m.to.y - m.from.y), touch: m.mode === 'touch' },
       artboard: { x: t.x, y: t.y, w: art.width * t.k, h: art.height * t.k },
       handles: lay && !marquee ? { corners: frameCorners(lay.frame), squares: lay.squares, pivot: lay.pivot } : null,
+      dots: lay && !marquee ? liveDots().map(h => [h.at[0] * t.k + t.x, h.at[1] * t.k + t.y] as [number, number]) : [],
     };
     api.showSelection(d);
   };
@@ -210,6 +212,85 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     const a = alt && hover !== null && sel.length && !machine?.active && !transforming ? union(sel.map(id => outline(id)?.bbox).filter((b): b is Rect => !!b)) : null;
     const b = a && hover !== null ? outline(hover)?.bbox : undefined;
     showSnap(a && b ? { offset: { x: 0, y: 0 }, lines: [], distances: measureBetween(boundsOf(a), boundsOf(b)) } : null);
+  };
+
+  // ---- live-setting dots (2.14) ------------------------------------------------------------------------
+  /** The dots of the one selected live shape, world units. */
+  const liveDots = (): LiveHandle[] => {
+    const sel = deps.selection();
+    const o = sel.length === 1 ? deps.doc().objects[sel[0]!] : undefined;
+    return o?.kind === 'shape' && !transforming ? liveHandles(o, deps.frame(), camera.get().k) : [];
+  };
+  /** The dot under a screen point, within 6 px. Dots are checked before the resize squares (S7). */
+  const dotAt = (at: GesturePoint): LiveHandle | null => {
+    const t = camera.get();
+    let best: LiveHandle | null = null, bestD = 6;
+    // The last dot drawn is on top: an ellipse's end dot wins over a start dot under it.
+    for (const h of liveDots()) {
+      const d = Math.hypot(h.at[0] * t.k + t.x - at.x, h.at[1] * t.k + t.y - at.y);
+      if (d <= bestD) {
+        best = h;
+        bestD = d;
+      }
+    }
+    return best;
+  };
+  /** Drags a live-setting dot: one undo step, re-applied from the press every frame (D8). */
+  const startLive = (e: PointerEvent, h: LiveHandle, at: GesturePoint) => {
+    const id = deps.selection()[0]!;
+    const base = deps.doc();
+    const o = base.objects[id];
+    if (o?.kind !== 'shape') return;
+    const frameNo = deps.frame();
+    let gesture: ReturnType<GestureStore['gesture']> | null = null;
+    transforming = true;
+    const tool = new GestureMachine({
+      start() {
+        deps.flush?.();
+        gesture = deps.store.gesture('select.live', { label: 'Edit shape' });
+        live([id]);
+      },
+      update(to, k) {
+        const [wx, wy] = toWorld(camera.get(), to.x, to.y);
+        const v = dragValues(o, h.id, wx, wy, frameNo, k);
+        if (gesture && v) gesture.update(setLiveValues(o, v, frameNo));
+      },
+      commit() {
+        gesture?.commit();
+        finish();
+      },
+      cancel() {
+        gesture?.cancel();
+        finish();
+      },
+    });
+    const finish = () => {
+      transforming = false;
+      deps.setLive([]);
+      redraw();
+    };
+    machine = tool;
+    tool.down(at, keys.get(), e.pointerType);
+    pointer = at;
+    api.gesture.current.busy = true;
+    offKeys = keys.subscribe(now => tool.keysChanged(now));
+    stopFollowing = followPointer(el, e, {
+      move(points, ev) {
+        keys.sync(ev);
+        pointer = local(points[points.length - 1]!);
+        tool.move(pointer, keys.get());
+      },
+      up(ev) {
+        keys.sync(ev);
+        tool.up(local(ev), keys.get());
+        end();
+      },
+      lost() {
+        tool.cancel();
+        end();
+      },
+    });
+    window.addEventListener('keydown', onEscape, true);
   };
 
   // ---- the transform handles (2.10) -------------------------------------------------------------------
@@ -438,6 +519,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     const k = keys.get();
     const at = local(e);
     const lay = handleLayout();
+    const dot = lay && !k.ctrl ? dotAt(at) : null;
+    if (dot) return startLive(e, dot, at);
     const grab = lay && grabAt(lay, at.x, at.y, k.alt);
     if (grab) return startTransform(e, grab, at);
     const doc = deps.doc();

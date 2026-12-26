@@ -35,6 +35,8 @@ export const ICONS = {
   'pen': 'pen-tool',
   'rect': 'square',
   'ellipse': 'circle',
+  'polygon': 'pentagon',
+  'star': 'star',
   'text': 'type',
   'frame': 'frame',
   'hand': 'hand',

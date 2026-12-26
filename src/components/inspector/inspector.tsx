@@ -60,6 +60,8 @@ export interface InspectorProps {
   onDelete: () => void;
   /** Shown when nothing is selected: the artboard's settings. */
   empty?: ReactNode;
+  /** A selected object with no layer (a live shape, 2.14): its rows, in place of the empty state. */
+  object?: ReactNode;
   /** The artboard in pixels: a typed "50%" in X or Y is half of it (D-2b). */
   artboardSize?: { width: number; height: number };
   /** For a node layer: the node section shown instead of the code's parameters. */
@@ -75,7 +77,7 @@ const MAX_SEED = 999_999_999;
  * hidden. The filter bar narrows every section to changed rows (Changed only) or to rows whose label
  * or description matches the search, opening the sections and folds that hold them.
  */
-export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, artboardSize, className }: InspectorProps) {
+export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask = false, groupLocked = false, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, empty, object, artboardSize, className }: InspectorProps) {
   const [changedOnly, setChangedOnly] = useState(false);
   const [query, setQuery] = useState('');
   const filtering = changedOnly || query.trim() !== '';
@@ -90,7 +92,9 @@ export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onP
         <PanelTitle>Inspector</PanelTitle>
       </PanelHeader>
       <PanelBody>
-        {!layer ? (
+        {!layer && object ? (
+          object
+        ) : !layer ? (
           <>
             {empty ?? <EmptyState title="Nothing selected">Select a layer to see its settings and parameters.</EmptyState>}
             {empty && <p className="px-3 py-2 text-caption text-fg-tertiary">Select a layer in the Layers panel to edit it.</p>}
@@ -125,7 +129,7 @@ export function Inspector({ layer, resolve, tracks, frame, fps, onToggleKey, onP
   );
 }
 
-function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, artboardSize }: Omit<InspectorProps, 'layer' | 'className' | 'empty'> & { layer: Layer }) {
+function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onParam, onSet, onTransform, onResetTransform, canMask, groupLocked, group, onGroupSet, onUngroup, onResetParams, onNewSeed, onDelete, nodes, artboardSize }: Omit<InspectorProps, 'layer' | 'className' | 'empty' | 'object'> & { layer: Layer }) {
   const id = useId();
   const locked = layer.locked || !!groupLocked;
   // What the artwork shows now: animated parameters at the playhead, the rest as set.
@@ -492,7 +496,7 @@ const ParamRow = memo(function ParamRow({ id, spec, value, disabled, driver, at,
   return <ParamControl id={id} spec={spec} value={value} disabled={disabled} onChange={v => onParam(spec.key, v)} lead={lead} />;
 });
 
-function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: string; spec: ParamSpec; value: ParamValue; disabled: boolean; onChange: (v: ParamValue) => void; lead: React.ReactNode }) {
+export function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: string; spec: ParamSpec; value: ParamValue; disabled: boolean; onChange: (v: ParamValue) => void; lead: React.ReactNode }) {
   switch (spec.kind) {
     case 'number': {
       const v = typeof value === 'number' ? value : spec.value;

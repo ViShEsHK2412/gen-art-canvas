@@ -13,7 +13,7 @@ export function useToolCommands(state: ToolState = appTools): void {
   useCommands([
     ...TOOLS.map(t =>
       t.id === 'zoom'
-        ? { id: `tool.${t.id}`, label: `${t.label} tool`, group: 'Tools', keywords: t.keywords, shownKeys: [t.key], checked: () => state.get() === t.id, run: () => state.set(t.id) }
+        ? { id: `tool.${t.id}`, label: `${t.label} tool`, group: 'Tools', keywords: t.keywords, shownKeys: [...(t.shown ?? [t.key])], checked: () => state.get() === t.id, run: () => state.set(t.id) }
         : { id: `tool.${t.id}`, label: `${t.label} tool`, group: 'Tools', keywords: t.keywords, keys: [t.code], checked: () => state.get() === t.id, run: () => state.set(t.id) },
     ),
     // Esc puts a tool down; with Select up it leaves an entered group or clears the selection (2.8). Only
@@ -35,7 +35,7 @@ export function ToolStrip({ state = appTools, className }: { state?: ToolState; 
   return (
     <Toolbar label="Tools" orientation="vertical" className={className}>
       {TOOLS.map(t => (
-        <ToolButton key={t.id} icon={t.icon} label={t.label} shortcut={[t.key]} pressed={active === t.id} onClick={() => state.set(t.id as ToolId)} />
+        <ToolButton key={t.id} icon={t.icon} label={t.label} shortcut={t.shown ?? [t.key]} pressed={active === t.id} onClick={() => state.set(t.id as ToolId)} />
       ))}
     </Toolbar>
   );

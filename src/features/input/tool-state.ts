@@ -1,7 +1,11 @@
 // Which canvas tool is active (2.7). Here in input, below the canvas, so the canvas's pointer and key
 // handling can read it; the tool list itself (names, icons, keys) is features/tools/registry.ts.
 
-export type ToolId = 'select' | 'hand' | 'zoom';
+export type ToolId = 'select' | 'hand' | 'zoom' | ShapeToolId;
+
+/** The live-shape tools (2.14): each draws one kind of live shape. */
+export type ShapeToolId = 'rect' | 'ellipse' | 'polygon' | 'star';
+export const isShapeTool = (id: ToolId): id is ShapeToolId => id === 'rect' || id === 'ellipse' || id === 'polygon' || id === 'star';
 
 type Listener = (next: ToolId, prev: ToolId) => void;
 
