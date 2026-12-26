@@ -112,6 +112,7 @@ function MenuGroup({ label, children }: { label: string; children: ReactNode }) 
 }
 
 /** An item that opens a nested menu to the side. */
+/** A submenu's `hint` is a sentence about its choices; it opens at the top of the submenu, never beside the label. */
 function MenuSubmenu({ icon, label, disabled, hint, children }: Omit<ItemContent, 'shortcut'> & { children: ReactNode }) {
   const container = usePortalContainer();
   return (
@@ -119,11 +120,14 @@ function MenuSubmenu({ icon, label, disabled, hint, children }: Omit<ItemContent
       <Base.SubmenuTrigger className="menu__item" disabled={disabled} label={label}>
         {icon ? <Icon name={icon} /> : <span />}
         <span className="menu__text">{label}</span>
-        {hint ? <span className="kbd">{hint}</span> : <Icon name="chevron-right" size="sm" />}
+        <Icon name="chevron-right" size="sm" />
       </Base.SubmenuTrigger>
       <Base.Portal container={container}>
         <Base.Positioner side="right" align="start" alignOffset={-4} collisionPadding={8} className="menu-positioner">
-          <Base.Popup className="menu">{children}</Base.Popup>
+          <Base.Popup className="menu">
+            {hint && <p className="menu__note">{hint}</p>}
+            {children}
+          </Base.Popup>
         </Base.Positioner>
       </Base.Portal>
     </Base.SubmenuRoot>

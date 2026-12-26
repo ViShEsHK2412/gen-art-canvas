@@ -258,7 +258,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
   return (
     <Dialog open={open} onClose={close} title="Export" size="md" footer={footer}>
       {phase.kind === 'running' ? (
-        <div className="grid gap-3" aria-live="polite">
+        <div className="grid gap-3">
           <p className="tabular-nums">{format === 'svg' ? `Recording frame ${formatTimecode(frame, FPS)} as shapes` : phase.stage === 'colours' ? `Writing frame ${count(phase.done)} of ${count(phase.total)} in one palette of 256 colours` : `Rendering frame ${count(phase.done)} of ${count(phase.total)} at ${out.width} × ${out.height}`}</p>
           <Progress label="Export progress" value={format === 'svg' ? undefined : phase.total ? phase.done / phase.total : undefined} />
           <p className="text-caption text-fg-tertiary">{phase.eta}. The preview is paused while the export runs. Closing this cancels it.</p>

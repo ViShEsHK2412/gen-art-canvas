@@ -39,7 +39,9 @@ test('typing 99999 keeps the side at 16384 and says so', async ({ page }) => {
   await width.fill('99999');
   await width.press('Enter');
   await expect.poll(() => page.evaluate(() => (window.__gac.store.getState() as unknown as { artboard: unknown }).artboard)).toEqual({ width: 16384, height: 1080 });
-  await expect(page.getByText('Size kept in range')).toBeVisible();
+  await expect(page.getByText('Size kept in range', { exact: true })).toBeVisible();
+  // Screen readers hear it too: the live region takes the message's text after it appears.
+  await expect(page.getByRole('status').filter({ hasText: 'Size kept in range' })).toHaveCount(1);
 });
 
 test('an error banner floats: the artboard does not move by a pixel', async ({ page }) => {

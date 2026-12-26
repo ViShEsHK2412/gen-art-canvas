@@ -1,4 +1,4 @@
-import type { DragEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../cn';
 import type { IconName } from '../icon-names';
 import { Icon } from './icon';
@@ -11,8 +11,17 @@ export interface ListProps {
   children: ReactNode;
 }
 
-/** A single-select listbox: Up and Down move focus between rows, the selected row is the tab stop. */
+/**
+ * A single-select listbox: Up and Down move focus between rows and select the row they land on.
+ * The selected row is the one tab stop; with nothing selected, the first row is.
+ */
 export function List({ label, className, scroll, children }: ListProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rows = [...(ref.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
+    const stop = rows.find(r => r.getAttribute('aria-selected') === 'true') ?? rows[0];
+    for (const r of rows) r.tabIndex = r === stop ? 0 : -1;
+  });
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.altKey || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End')) return;
     if ((e.target as HTMLElement).closest('input, textarea')) return;
@@ -23,10 +32,11 @@ export function List({ label, className, scroll, children }: ListProps) {
     if (!row) return;
     e.preventDefault();
     row.focus();
-    row.click();
+    // Selection follows focus, but a row that folds (a group header) only takes focus: arrows never act.
+    if (!row.hasAttribute('aria-expanded')) row.click();
   };
   return (
-    <div role="listbox" aria-label={label} className={cn('tree', className)} data-scroll={scroll || undefined} onKeyDown={onKeyDown}>
+    <div ref={ref} role="listbox" aria-label={label} className={cn('tree', className)} data-scroll={scroll || undefined} onKeyDown={onKeyDown}>
       {children}
     </div>
   );
@@ -60,7 +70,6 @@ export interface ListRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   actions?: ReactNode;
   drop?: DropEdge;
   depth?: number;
-  onDragStart?: (e: DragEvent<HTMLDivElement>) => void;
 }
 
 /** One row of a list or tree: icon, name, meta and trailing actions. */
