@@ -93,6 +93,7 @@
     "q5": "4.10.2",
     "rbush": "4.0.1",
     "react": "19.3.1",
+    "react-colorful": "5.9.0",
     "react-dom": "19.3.1",
     "simplex-noise": "4.0.3",
     "tinykeys": "4.0.1",

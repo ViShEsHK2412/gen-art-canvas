@@ -545,11 +545,17 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .color-field[aria-disabled="true"] { background: transparent; border-style: dashed; border-color: var(--color-line-subtle); }
 .color-field[aria-disabled="true"] .color-field__hex { color: var(--color-fg-disabled); }
 .color-field__hex { flex: 1; min-width: 0; font-variant-numeric: tabular-nums slashed-zero; font-size: var(--font-size-ui); }
-/* Both inputs draw no ring of their own: the field rings when its hex is focused, the swatch when the
-   picker is (the picker input is invisible over it). */
-.color-field__hex:focus-visible, .color-field input[type="color"]:focus-visible { outline: none; }
+/* The swatch is the picker's trigger. Neither control draws a ring of its own: the field rings when
+   its hex is focused, the swatch when its button is. */
+.color-field__swatch { display: grid; place-items: center; flex: none; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.color-field__swatch:disabled { cursor: default; }
+.color-field__hex:focus-visible, .color-field__swatch:focus-visible { outline: none; }
 .color-field:has(.color-field__hex:focus-visible) { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
-.color-field label:has(input:focus-visible) .swatch { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
+.color-field__swatch:focus-visible .swatch { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
+
+/* The picker in the swatch's popover. react-colorful's own areas are restyled in vendor.css. */
+.color-picker { display: grid; gap: var(--space-4); width: 224px; padding: var(--space-4); }
+.color-picker__text { width: 100%; min-width: 0; font-variant-numeric: tabular-nums slashed-zero; }
 
 /* =========================================================================
    Tabs
@@ -1403,3 +1409,98 @@ html[data-resizing] * { user-select: none; }
 .command-search__item[data-disabled="true"] .icon { color: var(--color-icon-disabled); }
 .command-search__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .command-search__empty { padding: var(--space-6); color: var(--color-fg-tertiary); font-size: var(--font-size-ui); overflow-wrap: anywhere; }
+
+/* =========================================================================
+   Editor widgets (Z §4): gradient bar, XY pad, angle dial
+   ========================================================================= */
+.gradient-bar { display: grid; gap: var(--space-4); min-width: 0; }
+.gradient-bar__track {
+  position: relative;
+  height: var(--size-control-sm);
+  margin: 0 var(--space-3);
+  border: var(--border-width-hairline) solid var(--color-line-control);
+  cursor: copy;
+  touch-action: none;
+}
+.gradient-bar__strip { display: block; width: 100%; height: 100%; pointer-events: none; image-rendering: auto; }
+/* A stop is its colour in a square standing over the bar, so it is grabbed and seen on any colour. */
+.gradient-bar__stop {
+  --_at: 0;
+  position: absolute;
+  top: calc(-1 * var(--space-2));
+  bottom: calc(-1 * var(--space-2));
+  left: calc(var(--_at) * 100%);
+  width: var(--space-5);
+  translate: -50% 0;
+  background: var(--swatch);
+  border: var(--border-width-hairline) solid var(--color-fg-secondary);
+  box-shadow: 0 0 0 var(--border-width-hairline) var(--color-surface-base);
+  cursor: grab;
+  touch-action: none;
+}
+.gradient-bar__stop[data-selected] { border: var(--border-width-thick) solid var(--color-fg-primary); z-index: 1; }
+.gradient-bar__stop[data-removing] { opacity: 0.3; border-style: dashed; }
+.gradient-bar__stop:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
+@media (hover: hover) {
+  .gradient-bar__stop:hover { border-color: var(--color-fg-primary); }
+}
+.gradient-bar__edit { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.gradient-bar[aria-disabled="true"] .gradient-bar__track { cursor: default; opacity: 0.5; }
+.gradient-bar[aria-disabled="true"] .gradient-bar__stop { cursor: default; }
+
+.xy-pad { display: flex; gap: var(--space-4); align-items: flex-start; min-width: 0; }
+.xy-pad__area {
+  --_x: 0.5;
+  --_y: 0.5;
+  position: relative;
+  flex: none;
+  width: 72px;
+  aspect-ratio: 1;
+  background: var(--color-control-rest);
+  border: var(--border-width-hairline) solid var(--color-line-control);
+  cursor: crosshair;
+  touch-action: none;
+}
+.xy-pad__dot {
+  position: absolute;
+  left: calc(var(--_x) * 100%);
+  top: calc(var(--_y) * 100%);
+  width: var(--space-4);
+  height: var(--space-4);
+  translate: -50% -50%;
+  background: var(--color-fg-primary);
+  box-shadow: 0 0 0 var(--border-width-hairline) var(--color-surface-base);
+  pointer-events: none;
+}
+.xy-pad__area:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
+.xy-pad__fields { display: grid; gap: var(--space-2); flex: 1; min-width: 0; }
+.xy-pad[aria-disabled="true"] .xy-pad__area { cursor: default; border-style: dashed; }
+.xy-pad[aria-disabled="true"] .xy-pad__dot { background: var(--color-fg-disabled); }
+
+.angle-dial { display: flex; gap: var(--space-4); align-items: center; min-width: 0; }
+.angle-dial__face {
+  --_angle: 0deg;
+  position: relative;
+  flex: none;
+  width: var(--size-control-lg);
+  height: var(--size-control-lg);
+  background: var(--color-control-rest);
+  border: var(--border-width-hairline) solid var(--color-line-control);
+  cursor: grab;
+  touch-action: none;
+}
+/* The hand runs from the centre toward the angle: 0° points right, positive turns clockwise. */
+.angle-dial__hand {
+  position: absolute;
+  left: 50%;
+  top: calc(50% - var(--border-width-thick) / 2);
+  width: 45%;
+  height: var(--border-width-thick);
+  background: var(--color-fg-primary);
+  transform-origin: 0 50%;
+  rotate: var(--_angle);
+  pointer-events: none;
+}
+.angle-dial__face:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 1px; }
+.angle-dial[aria-disabled="true"] .angle-dial__face { cursor: default; border-style: dashed; }
+.angle-dial[aria-disabled="true"] .angle-dial__hand { background: var(--color-fg-disabled); }

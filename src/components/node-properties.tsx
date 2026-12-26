@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
 import { Message } from '@/design-system/components/feedback';
-import { ColorField, Switch, TextField } from '@/design-system/components/fields';
+import { ColorField } from '@/design-system/components/color-field';
+import { Switch, TextField } from '@/design-system/components/fields';
 import { NumberField } from '@/design-system/components/number-field';
 import { ParamSlider } from '@/design-system/components/param-slider';
 import { PropertyRow, Section } from '@/design-system/components/section';

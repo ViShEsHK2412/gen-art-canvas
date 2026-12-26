@@ -113,6 +113,13 @@
       "shipped": "bundle"
     },
     {
+      "package": "react-colorful",
+      "name": "react-colorful",
+      "url": "https://github.com/omgovich/react-colorful",
+      "shipped": "bundle",
+      "notice": "The colour field's picker (hue, saturation and alpha areas)."
+    },
+    {
       "package": "culori",
       "name": "culori (palette generator)",
       "url": "https://culorijs.org",

@@ -393,12 +393,15 @@ All components are implemented in `design-system/css/components.css` and shown, 
 | InlineField | `.inline-field` | — | row, toolbar | React ready |
 | Select | `.select` (native) | — | — | React ready |
 | NumberField | `.number` | — | — | React ready |
-| VecField | `.vec` of NumberFields | — | — | css ready |
+| VecField | `.vec` of NumberFields | — | — | React ready |
 | ParamSlider | `.slider` | — | — | React ready |
 | DriverMark | `.driver` | const, keys, expr, link, live | — | React ready (const, keys) |
 | Checkbox | `.check` | — | — | css ready |
 | Switch | `.check.switch` | — | — | React ready |
-| ColorField | `.color-field` + `.swatch` | — | — | React ready |
+| ColorField | `.color-field` + `.swatch`; picker `.color-picker` (react-colorful) | — | — | React ready |
+| GradientBar | `.gradient-bar` (track, strip, stop, edit) | — | — | React ready |
+| XYPad | `.xy-pad` (area, dot, fields) | — | — | React ready |
+| AngleDial | `.angle-dial` (face, hand) | — | — | React ready |
 | Tabs | `.tabs` / `.tab` | — | — | React ready |
 | Panel | `.panel` (header, title, actions, body) | — | — | React ready |
 | Section | `details.section` | — | — | React ready |
@@ -516,7 +519,13 @@ Checkbox: 14px square, solid when checked with a dark tick, a bar when indetermi
 
 ### 6.9 ColorField
 
-A swatch (content colour, 1px white-10% inset outline) and the hex value in tabular uppercase. The hex box reads 3, 4, 6 or 8 digits; alpha lives in the last two, and picking a new colour keeps it. Text it cannot read gets the invalid look; Escape puts the colour back; leaving without a change commits nothing. Focus rings the hex box when it has focus, and the swatch when the picker does. This is the only component that shows hue, because the hue is the user's content.
+A swatch (content colour, 1px white-10% inset outline) and the hex value in tabular uppercase. The hex box reads 3, 4, 6 or 8 digits; alpha lives in the last two, and picking a new colour keeps it. Text it cannot read gets the invalid look; Escape puts the colour back; leaving without a change commits nothing. Focus rings the hex box when it has focus, and the swatch when its button does. The swatch opens a popover picker: react-colorful's saturation, hue and alpha areas (each a slider: arrows move it), squared to the system, and the value as OKLCH text, which takes any CSS colour (`oklch(…)`, `rgb(…)`, a name) and commits it as hex. A `palette` slot under it holds the document's palette; the design system draws none of its own. react-colorful injects unlayered styles, so its overrides live in `vendor.css`, imported after the layers. This is the only component that shows hue, besides the gradient bar, because the hue is the user's content.
+
+### 6.9a Editor widgets (Z §4)
+
+- **GradientBar:** the gradient painted from samples on a 24px bar, each stop a square of its colour standing over it. Click the bar to add a stop with the colour already there; drag a stop along it, or more than 24px off it to remove it (never below two stops; it dims while off). Each stop is a slider: arrows 1% (Shift 10%), Home and End, Delete removes. The chosen stop's colour, position and Remove sit under the bar. Hand-written, not Base UI `Slider`: Base UI moves the nearest thumb when the track is pressed, where pressing here adds a stop.
+- **XYPad:** a 72px square, y growing downward as on the canvas, with a square dot and X and Y fields beside it. Drag anywhere; Shift locks to the axis moved most. Arrows step (Shift ×10).
+- **AngleDial:** a 32px square with a hand from the centre, 0° pointing right, clockwise positive. Pressing points it at the pointer the shorter way round; dragging keeps whole turns (−720° stays −720°); Shift snaps to 15°. Arrows turn 1° (Shift 15°), the wheel 1° (it does not scroll the panel). A NumberField beside it takes typed angles and sums.
 
 ### 6.10 Tabs
 
