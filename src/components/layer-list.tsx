@@ -256,7 +256,6 @@ function GroupRow({ group, count, renaming, onRenameStart, onRenameChange, onRen
     <ListRow
       data-group={group.id}
       selected={false}
-      tabIndex={0}
       icon="group"
       aria-expanded={!group.collapsed}
       title={`${group.name}, a group of ${count} ${count === 1 ? 'layer' : 'layers'}`}

@@ -1520,7 +1520,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         {booting && (
           <div className="absolute inset-0 grid place-items-center">
             <span className="flex items-center gap-3 text-ui text-fg-secondary">
-              <Spinner label="Starting sketch" />
+              <Spinner />
               Starting {layers.length === 1 ? 'sketch' : `${layers.length} sketches`}
             </span>
           </div>
@@ -1616,7 +1616,7 @@ export function SketchProblemMessage({ layerName, status, others = 0, onRestart 
   const line = status.line ? ` on line ${status.line}` : '';
   const first = status.message.split(/\r?\n/)[0]?.trim() || status.name;
   return (
-    <Message tone="error" announce="alert" title={`${status.name} ${where}${line}`} actions={restart}>
+    <Message tone="error" announce="status" title={`${status.name} ${where}${line}`} actions={restart}>
       <LayerName name={layerName} />
       <code className="block text-fg-primary wrap-anywhere">{first}</code>
       <span className="mt-1 block">

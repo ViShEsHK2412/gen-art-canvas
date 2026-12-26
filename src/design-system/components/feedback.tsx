@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../cn';
 import type { IconName } from '../icon-names';
 import { Icon } from './icon';
@@ -47,8 +47,9 @@ export function Progress({ label, value, className }: { label: string; value?: n
   );
 }
 
-export function Spinner({ label, className }: { label: string; className?: string }) {
-  return <span className={cn('spinner', className)} role="status" aria-label={label} />;
+/** Beside visible text ("Starting sketch"), leave `label` out: the text names it. Alone, `label` names it. */
+export function Spinner({ label, className }: { label?: string; className?: string }) {
+  return <span className={cn('spinner', className)} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} />;
 }
 
 /** A flat block standing in for content still loading, at the content's size (DESIGN §6.20). */
@@ -65,17 +66,28 @@ export interface MessageProps {
   actions?: ReactNode;
   /** Trailing control, usually a dismiss IconButton. */
   dismiss?: ReactNode;
-  /** `alert` only when the message appears in response to the user's own action. */
+  /** Read out when it appears: `status` politely, `alert` only for an urgent failure (a layer that stopped responding). */
   announce?: 'alert' | 'status' | 'none';
   className?: string;
 }
 
 /** An inline banner inside a panel. The error tone names the fix in its body. */
 export function Message({ tone, title, children, actions, dismiss, announce = 'none', className }: MessageProps) {
+  // A live region that arrives already holding its text is often not read out. The region mounts empty
+  // and takes the message's text one commit later, so screen readers hear every message that appears.
+  const text = useRef<HTMLDivElement>(null);
+  const region = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    // Title and body only: the action buttons are reached by Tab, not read out with the message.
+    const parts = text.current?.querySelectorAll('.message__title, .message__body') ?? [];
+    const said = [...parts].map(p => (p as HTMLElement).innerText).join(' ').replace(/\s+/g, ' ').trim();
+    if (region.current && region.current.textContent !== said) region.current.textContent = said;
+  });
   return (
-    <div className={cn('message', className)} data-tone={tone === 'info' ? undefined : tone} role={announce === 'none' ? undefined : announce}>
+    <div className={cn('message', className)} data-tone={tone === 'info' ? undefined : tone}>
       <Icon name={tone === 'error' ? 'alert' : 'info'} />
-      <div className="min-w-0">
+      {announce !== 'none' && <span ref={region} role={announce} className="visually-hidden" />}
+      <div ref={text} className="min-w-0">
         <div className="message__title">{title}</div>
         {children && <div className="message__body">{children}</div>}
         {actions && <div className="message__actions">{actions}</div>}
