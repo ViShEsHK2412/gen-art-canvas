@@ -316,6 +316,11 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 /* =========================================================================
    Number field: drag the label to scrub, type to set
    ========================================================================= */
+.vec {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
 .number {
   display: flex;
   align-items: stretch;
