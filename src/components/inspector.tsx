@@ -97,7 +97,7 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
       <LayerSection layer={layer} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
       {group && (
         <Section title={`Group: ${group.name}`}>
-          <PropertyRow label="Opacity" htmlFor={`${id}-group-opacity`}>
+          <PropertyRow label="Opacity" focuses={`${id}-group-opacity`}>
             <ParamSlider id={`${id}-group-opacity`} label="Group opacity" value={Math.round(group.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={group.locked} onChange={v => onGroupSet?.({ opacity: v / 100 })} />
           </PropertyRow>
           <p className="text-caption text-fg-tertiary">Hiding, locking or fading the group applies to all its layers. Fold, rename and hide it in the Layers panel.</p>
@@ -118,10 +118,7 @@ function LayerSettings({ layer, resolve, tracks, frame, fps, onToggleKey, onPara
             <Button
               variant="ghost"
               size="sm"
-              onClick={e => {
-                e.preventDefault(); // inside <summary>: do not toggle the section
-                onResetParams();
-              }}
+              onClick={() => onResetParams()}
             >
               Reset
             </Button>
@@ -205,10 +202,7 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
           <Button
             variant="ghost"
             size="sm"
-            onClick={e => {
-              e.preventDefault(); // inside <summary>: do not toggle the section
-              onResetTransform?.();
-            }}
+            onClick={() => onResetTransform?.()}
           >
             Reset
           </Button>
@@ -229,11 +223,12 @@ function TransformSettingsView({ layer, resolve, tracks, frame, at, locked, canM
       <PropertyRow label="Rotation" htmlFor={`${id}-r`} lead={driver(sr!.key, 'Rotation')}>
         <NumberField id={`${id}-r`} label="Rotation" letter="°" value={Math.round(t.rotation * 10) / 10} step={1} min={sr!.min} max={sr!.max} disabled={locked} onChange={v => onParam(sr!.key, v)} />
       </PropertyRow>
-      <PropertyRow label="Mask">
-        <Select label="Mask" hideLabel options={MASK_MODES} value={layer.mask} disabled={locked || (!canMask && layer.mask === 'off')} onChange={(v: MaskMode) => onSet({ mask: v })} />
+      <PropertyRow label="Mask" htmlFor={`${id}-mask`}>
+        <Select id={`${id}-mask`} label="Mask" hideLabel options={MASK_MODES} value={layer.mask} disabled={locked || (!canMask && layer.mask === 'off')} onChange={(v: MaskMode) => onSet({ mask: v })} />
       </PropertyRow>
-      <PropertyRow label="Anchor">
+      <PropertyRow label="Anchor" htmlFor={`${id}-anchor`}>
         <Select
+          id={`${id}-anchor`}
           label="Anchor"
           hideLabel
           options={anchor === 'custom' ? [...ANCHORS, { value: 'custom', label: 'Custom' }] : ANCHORS}
@@ -276,24 +271,25 @@ const LayerSection = memo(
     return (
       <Section title="Layer">
         <MoreRows>
-        <PropertyRow label="Visible">
-          <Switch label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
+        <PropertyRow label="Visible" htmlFor={`${id}-visible`}>
+          <Switch id={`${id}-visible`} label="Visible" hideLabel checked={layer.visible} onChange={v => onSet({ visible: v })} />
         </PropertyRow>
-        <PropertyRow label="Locked">
-          <Switch label="Locked" hideLabel checked={layer.locked} onChange={v => onSet({ locked: v })} />
+        <PropertyRow label="Locked" htmlFor={`${id}-locked`}>
+          <Switch id={`${id}-locked`} label="Locked" hideLabel checked={layer.locked} onChange={v => onSet({ locked: v })} />
         </PropertyRow>
-        <PropertyRow label="Opacity" htmlFor={`${id}-opacity`}>
+        <PropertyRow label="Opacity" focuses={`${id}-opacity`}>
           <ParamSlider id={`${id}-opacity`} label="Opacity" value={Math.round(layer.opacity * 100)} min={0} max={100} step={1} unit="%" disabled={locked} onChange={v => onSet({ opacity: v / 100 })} />
         </PropertyRow>
-        <PropertyRow label="Blend">
-          <Select label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
+        <PropertyRow label="Blend" htmlFor={`${id}-blend`}>
+          <Select id={`${id}-blend`} label="Blend mode" hideLabel options={BLEND_MODES} value={layer.blend} disabled={locked} onChange={(v: BlendMode) => onSet({ blend: v })} />
         </PropertyRow>
         <PropertyRow label="Seed" htmlFor={`${id}-seed`}>
           <SeedDice id={id} layerId={layer.id} seed={layer.seed} locked={locked} onSet={onSet} onNewSeed={onNewSeed} />
         </PropertyRow>
         {layer.runtime === 'p5' && (
-          <PropertyRow label="Version">
+          <PropertyRow label="Version" htmlFor={`${id}-p5`}>
             <Select
+              id={`${id}-p5`}
               label="p5 version"
               hideLabel
               options={[
@@ -328,7 +324,7 @@ function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: strin
       const v = typeof value === 'number' ? value : spec.value;
       const ranged = spec.min !== undefined && spec.max !== undefined && spec.max > spec.min;
       return (
-        <PropertyRow label={spec.label} htmlFor={id} lead={lead}>
+        <PropertyRow label={spec.label} htmlFor={ranged ? undefined : id} focuses={ranged ? id : undefined} lead={lead}>
           {ranged ? (
             <ParamSlider id={id} label={spec.label} value={v} min={spec.min!} max={spec.max!} step={spec.step} disabled={disabled} onChange={onChange} />
           ) : (
@@ -339,32 +335,32 @@ function ParamControl({ id, spec, value, disabled, onChange, lead }: { id: strin
     }
     case 'boolean':
       return (
-        <PropertyRow label={spec.label} lead={lead}>
-          <Switch label={spec.label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
+        <PropertyRow label={spec.label} htmlFor={id} lead={lead}>
+          <Switch id={id} label={spec.label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
     case 'color':
       return (
-        <PropertyRow label={spec.label} lead={lead}>
-          <ColorField label={spec.label} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
+        <PropertyRow label={spec.label} htmlFor={id} lead={lead}>
+          <ColorField id={id} label={spec.label} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
     case 'select':
       return (
-        <PropertyRow label={spec.label} lead={lead}>
-          <Select label={spec.label} hideLabel options={spec.options.map(o => ({ value: o, label: o }))} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
+        <PropertyRow label={spec.label} htmlFor={id} lead={lead}>
+          <Select id={id} label={spec.label} hideLabel options={spec.options.map(o => ({ value: o, label: o }))} value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
     case 'text':
       return (
-        <PropertyRow label={spec.label} lead={lead}>
-          <TextField label={spec.label} hideLabel value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
+        <PropertyRow label={spec.label} htmlFor={id} lead={lead}>
+          <TextField id={id} label={spec.label} hideLabel value={typeof value === 'string' ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
     case 'palette':
       return (
-        <PropertyRow label={spec.label} lead={lead}>
-          <PaletteField label={spec.label} value={isPalette(value) ? value : spec.value} disabled={disabled} onChange={onChange} />
+        <PropertyRow label={spec.label} htmlFor={id} lead={lead}>
+          <PaletteField id={id} label={spec.label} value={isPalette(value) ? value : spec.value} disabled={disabled} onChange={onChange} />
         </PropertyRow>
       );
   }

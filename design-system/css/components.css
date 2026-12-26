@@ -594,6 +594,10 @@ textarea.input { height: auto; min-height: calc(var(--size-control-md) * 3); pad
 .section > summary .icon { color: var(--color-icon-muted); transition: rotate var(--duration-micro) var(--ease-out); }
 .section[open] > summary .icon:first-child { rotate: 90deg; }
 .section > summary:focus-visible { outline-offset: -2px; }
+/* A header action (Reset) sits over the summary's end as its sibling; the summary keeps room for it. */
+.section-host { position: relative; }
+.section-host > .section > summary { padding-inline-end: calc(var(--space-5) + var(--space-9)); }
+.section__action { position: absolute; inset-block-start: var(--space-1); inset-inline-end: var(--space-5); display: flex; }
 .section__body { display: grid; gap: var(--space-2); padding: var(--space-1) var(--space-5) var(--space-5); }
 
 /* More: rows past the first five of a section, folded (Param tiers, AC §9). */
@@ -1199,6 +1203,9 @@ html[data-resizing] * { user-select: none; }
 @keyframes indeterminate { from { translate: -100% 0; } to { translate: 340% 0; } }
 
 /* Console: what sketches and Code nodes print, under the code editor (DESIGN.md §6.22). */
+.console-host { position: relative; flex: none; }
+/* Clear (28px bar, 24px button at 2px from the top) sits over the bar's end; the bar keeps room for it. */
+.console-host:has(> .button) .console__bar { padding-inline-end: calc(var(--space-3) + var(--space-9)); }
 .console { flex: none; border-top: var(--border-width-hairline) solid var(--color-line-subtle); background: var(--color-surface-base); }
 .console__bar { display: flex; align-items: center; gap: var(--space-2); height: var(--size-control-md); padding: 0 var(--space-3); list-style: none; font-size: var(--font-size-caption); font-weight: var(--font-weight-semibold); color: var(--color-fg-secondary); cursor: default; user-select: none; }
 .console__bar::-webkit-details-marker { display: none; }

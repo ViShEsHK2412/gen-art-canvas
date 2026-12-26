@@ -5,7 +5,10 @@ import { Icon } from './icon';
 export interface SectionProps {
   title: string;
   defaultOpen?: boolean;
-  /** Trailing control in the header, such as a reset button. */
+  /**
+   * A control at the header's end, such as Reset. It sits beside the summary, not inside it: a button
+   * inside a summary is a control inside a control, and a closed section would hide it.
+   */
   action?: ReactNode;
   className?: string;
   children: ReactNode;
@@ -13,22 +16,32 @@ export interface SectionProps {
 
 /** A collapsible inspector section: native details and summary, so Enter and Space toggle it. */
 export function Section({ title, defaultOpen = true, action, className, children }: SectionProps) {
-  return (
+  const details = (
     <details className={cn('section', className)} open={defaultOpen}>
       <summary>
         <Icon name="chevron-right" size="sm" />
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        {action}
+        <span className="min-w-0 flex-1 truncate" title={title}>
+          {title}
+        </span>
       </summary>
       <div className="section__body">{children}</div>
     </details>
+  );
+  if (!action) return details;
+  return (
+    <div className="section-host">
+      {details}
+      <div className="section__action">{action}</div>
+    </div>
   );
 }
 
 export interface PropertyRowProps {
   label: string;
-  /** Id of the control, so the label names it. */
+  /** Id of a native control (input, select, button): the label names it, and clicking it acts on it. */
   htmlFor?: string;
+  /** Id of a custom control a label cannot point at (ParamSlider): clicking the label focuses it. */
+  focuses?: string;
   /** The 16px slot before the label: a driver mark in later phases. */
   lead?: ReactNode;
   className?: string;
@@ -36,7 +49,7 @@ export interface PropertyRowProps {
 }
 
 /** Driver slot, label, control: one inspector row. The label truncates; its title shows it in full. */
-export function PropertyRow({ label, htmlFor, lead, className, children }: PropertyRowProps) {
+export function PropertyRow({ label, htmlFor, focuses, lead, className, children }: PropertyRowProps) {
   return (
     <div className={cn('prop', className)}>
       <span className="grid place-items-center">{lead}</span>
@@ -45,7 +58,7 @@ export function PropertyRow({ label, htmlFor, lead, className, children }: Prope
           {label}
         </label>
       ) : (
-        <span className="prop__label" title={label}>
+        <span className="prop__label" title={label} onClick={focuses ? () => document.getElementById(focuses)?.focus() : undefined}>
           {label}
         </span>
       )}

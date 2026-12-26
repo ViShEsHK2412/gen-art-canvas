@@ -32,6 +32,8 @@ export function PaletteStrip({ palette, className }: { palette: Palette; classNa
 
 export interface PaletteFieldProps {
   label: string;
+  /** Lands on the trigger button, for a PropertyRow's `htmlFor`. */
+  id?: string;
   value: Palette;
   disabled?: boolean;
   onChange: (palette: Palette) => void;
@@ -46,14 +48,14 @@ export interface PaletteFieldProps {
 }
 
 /** A palette setting: the strip and name, opening a picker with the libraries and a generator. */
-export function PaletteField({ label, value, disabled, onChange, initialTab, defaultOpen, demoLibrary, initialScheme }: PaletteFieldProps) {
+export function PaletteField({ label, id, value, disabled, onChange, initialTab, defaultOpen, demoLibrary, initialScheme }: PaletteFieldProps) {
   const [open, setOpen] = useState(!!defaultOpen);
   const [tab, setTab] = useState<Tab>(initialTab ?? (value.source === 'gac' && value.id.startsWith('gac/generated') ? 'generate' : value.source));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         render={
-          <Button size="sm" className="w-full min-w-0 justify-start" disabled={disabled} aria-label={`${label}: ${value.name}. Change palette`}>
+          <Button id={id} size="sm" className="w-full min-w-0 justify-start" disabled={disabled} aria-label={`${label}: ${value.name}. Change palette`}>
             <span className="flex min-w-0 flex-1 items-center gap-2">
               <PaletteStrip palette={value} />
               <span className="min-w-0 flex-1 truncate text-start">{value.name}</span>

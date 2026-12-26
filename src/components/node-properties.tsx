@@ -59,10 +59,7 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph, onEditCod
           <Button
             variant="ghost"
             size="sm"
-            onClick={e => {
-              e.preventDefault(); // inside <summary>: do not toggle the section
-              reset();
-            }}
+            onClick={() => reset()}
           >
             Reset
           </Button>
@@ -90,14 +87,14 @@ export function NodeProperties({ graph, nodeId, info, locked, onGraph, onEditCod
         </div>
       )}
       {!isUnknown(def) && def.outputs.length > 0 && (
-        <PropertyRow label="Bypass">
-          <Switch label={`Bypass ${def.label} (B)`} hideLabel checked={!!node.bypass} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'bypass', on) : n)) })} />
+        <PropertyRow label="Bypass" htmlFor={`${base}-bypass`}>
+          <Switch id={`${base}-bypass`} label={`Bypass ${def.label} (B)`} hideLabel checked={!!node.bypass} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'bypass', on) : n)) })} />
         </PropertyRow>
       )}
       {node.bypass && <p className="text-caption text-fg-tertiary">Bypassed: its first {def.outputs[0]?.type === 'number' ? 'number' : 'shapes'} input passes straight through{def.inputs.some(i => i.type === def.outputs[0]?.type) ? '' : ', and as it has none, it gives nothing'}.</p>}
       {(def.outputs[0]?.type === 'shapes' || def.outputs[0]?.type === 'points') && (
-        <PropertyRow label="Preview">
-          <Switch label={`Show a preview in ${def.label} (P)`} hideLabel checked={!!node.preview} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'preview', on) : n)) })} />
+        <PropertyRow label="Preview" htmlFor={`${base}-preview`}>
+          <Switch id={`${base}-preview`} label={`Show a preview in ${def.label} (P)`} hideLabel checked={!!node.preview} disabled={locked} onChange={on => onGraph({ ...graph, nodes: graph.nodes.map(n => (n.id === node.id ? setFlag(n, 'preview', on) : n)) })} />
         </PropertyRow>
       )}
       {isUnknown(def) && <Message tone="error" title="Unknown node">{def.help}</Message>}
@@ -204,7 +201,7 @@ function InputControl({ id, input, value, disabled, onChange, end }: { id: strin
       const step = input.step ?? (Number.isInteger(input.value) ? 1 : 0.01);
       const ranged = input.min !== undefined && input.max !== undefined && input.max > input.min;
       return (
-        <PropertyRow label={label} htmlFor={id}>
+        <PropertyRow label={label} htmlFor={ranged ? undefined : id} focuses={ranged ? id : undefined}>
           <Trailing end={end}>
             {ranged ? (
               <ParamSlider id={id} label={label} value={v} min={input.min!} max={input.max!} step={step} disabled={disabled} onChange={onChange} />
@@ -217,33 +214,33 @@ function InputControl({ id, input, value, disabled, onChange, end }: { id: strin
     }
     case 'bool':
       return (
-        <PropertyRow label={label}>
+        <PropertyRow label={label} htmlFor={id}>
           <Trailing end={end}>
-            <Switch label={label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
+            <Switch id={id} label={label} hideLabel checked={value === true} disabled={disabled} onChange={onChange} />
           </Trailing>
         </PropertyRow>
       );
     case 'color':
       return (
-        <PropertyRow label={label}>
+        <PropertyRow label={label} htmlFor={id}>
           <Trailing end={end}>
-            <ColorField label={label} value={String(value)} disabled={disabled} onChange={onChange} />
+            <ColorField id={id} label={label} value={String(value)} disabled={disabled} onChange={onChange} />
           </Trailing>
         </PropertyRow>
       );
     case 'select':
       return (
-        <PropertyRow label={label}>
+        <PropertyRow label={label} htmlFor={id}>
           <Trailing end={end}>
-            <Select label={label} hideLabel options={(input.options ?? []).map(o => ({ value: o, label: o }))} value={String(value)} disabled={disabled} onChange={onChange} />
+            <Select id={id} label={label} hideLabel options={(input.options ?? []).map(o => ({ value: o, label: o }))} value={String(value)} disabled={disabled} onChange={onChange} />
           </Trailing>
         </PropertyRow>
       );
     default:
       return (
-        <PropertyRow label={label}>
+        <PropertyRow label={label} htmlFor={id}>
           <Trailing end={end}>
-            <TextField label={label} hideLabel value={String(value)} disabled={disabled} onChange={onChange} />
+            <TextField id={id} label={label} hideLabel value={String(value)} disabled={disabled} onChange={onChange} />
           </Trailing>
         </PropertyRow>
       );

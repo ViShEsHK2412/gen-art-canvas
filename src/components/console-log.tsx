@@ -30,6 +30,8 @@ export function ConsoleLog({ lines, dropped, onClear }: ConsoleLogProps) {
   }, [lines]);
   const count = lines.length;
   return (
+    // Clear sits beside the summary, not inside it: a button inside a summary is a control inside a control.
+    <div className="console-host">
     <details className="console" open={count > 0 || undefined}>
       <summary className="console__bar">
         <span className="console__chevron">
@@ -38,19 +40,6 @@ export function ConsoleLog({ lines, dropped, onClear }: ConsoleLogProps) {
         <span>Console</span>
         {count > 0 && <span className="font-normal text-fg-tertiary">{count === 1 ? '1 line' : `${count.toLocaleString('en-US')} lines`}</span>}
         {dropped > 0 && <span className="min-w-0 truncate font-normal text-fg-tertiary">({dropped.toLocaleString('en-US')} left out: over 200 a second)</span>}
-        {count > 0 && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="ms-auto"
-            onClick={e => {
-              e.preventDefault(); // inside <summary>: do not toggle
-              onClear();
-            }}
-          >
-            Clear
-          </Button>
-        )}
       </summary>
       {count === 0 ? (
         <p className="console__empty">Nothing printed yet. console.log in a sketch or a Code node shows here.</p>
@@ -79,5 +68,11 @@ export function ConsoleLog({ lines, dropped, onClear }: ConsoleLogProps) {
         </ol>
       )}
     </details>
+    {count > 0 && (
+      <Button variant="ghost" size="sm" className="absolute end-1.5 top-0.5" onClick={onClear}>
+        Clear
+      </Button>
+    )}
+    </div>
   );
 }

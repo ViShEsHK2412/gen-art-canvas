@@ -20,17 +20,20 @@ export interface SwitchProps {
   /** Describes the ON state: "Show trails". Visible unless hideLabel, then the accessible name. */
   label: string;
   hideLabel?: boolean;
+  /** For a PropertyRow's `htmlFor`, so its label toggles the switch. */
+  id?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   className?: string;
 }
 
-export function Switch({ label, hideLabel, checked, onChange, disabled, className }: SwitchProps) {
+export function Switch({ label, hideLabel, id, checked, onChange, disabled, className }: SwitchProps) {
+  const own = useId();
   return (
     <label className={cn('check switch', className)}>
-      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
-      <span className={hideLabel ? 'visually-hidden' : undefined}>{label}</span>
+      <input id={id ?? own} type="checkbox" role="switch" aria-label={hideLabel ? label : undefined} checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+      {!hideLabel && <span>{label}</span>}
     </label>
   );
 }
@@ -47,6 +50,8 @@ export function normalizeHex(text: string): string | null {
 
 export interface ColorFieldProps {
   label: string;
+  /** Lands on the hex input, for a PropertyRow's `htmlFor`. */
+  id?: string;
   value: string;
   onChange: (hex: string) => void;
   disabled?: boolean;
@@ -57,7 +62,7 @@ export interface ColorFieldProps {
  * A swatch (user content: the one place hue appears) that opens the platform colour picker, beside the
  * hex value, which can be typed. Text that is not a colour is never committed.
  */
-export function ColorField({ label, value, onChange, disabled, className }: ColorFieldProps) {
+export function ColorField({ label, id: hexId, value, onChange, disabled, className }: ColorFieldProps) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? value.replace('#', '').toUpperCase();
@@ -75,6 +80,7 @@ export function ColorField({ label, value, onChange, disabled, className }: Colo
         <input id={id} type="color" className="absolute inset-0 opacity-0" aria-label={`${label}, ${value.toUpperCase()}. Open picker`} value={solid} disabled={disabled} onChange={e => onChange(e.target.value)} />
       </label>
       <input
+        id={hexId ?? `${id}-hex`}
         className="color-field__hex min-w-0 border-0 bg-transparent"
         aria-label={`${label} hex`}
         value={text}
@@ -99,16 +105,20 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 }
 
 /** A labelled text input with optional help or error text. */
-export function TextField({ label, hideLabel, value, onChange, help, error, className, ...rest }: TextFieldProps) {
-  const id = useId();
+export function TextField({ label, hideLabel, value, onChange, help, error, className, id: given, ...rest }: TextFieldProps) {
+  const own = useId();
+  const id = given ?? own;
   return (
     <div className={cn('field', className)}>
-      <label htmlFor={id} className={hideLabel ? 'visually-hidden' : 'field__label'}>
-        {label}
-      </label>
+      {!hideLabel && (
+        <label htmlFor={id} className="field__label">
+          {label}
+        </label>
+      )}
       <input
         {...rest}
         id={id}
+        aria-label={hideLabel ? label : undefined}
         className="input"
         value={value}
         aria-invalid={error ? true : undefined}
