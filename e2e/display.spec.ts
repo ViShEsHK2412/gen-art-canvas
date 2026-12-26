@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import './gac';
+import { SPOTS } from './display-doc';
 
 type Gac = {
   openProject(raw: unknown): Promise<void>;
@@ -9,6 +10,7 @@ type Gac = {
     settled(): { runs: unknown[]; live: unknown[]; result: { live: unknown[]; culled: number; order: string[] } | null };
     display: { setLive(ids: string[]): void };
     sceneIndex: { searchPoint(p: { x: number; y: number }, margin?: number): string[] };
+    hitAt(x: number, y: number): string | null;
   };
 };
 
@@ -98,4 +100,26 @@ test('an off-screen shape is culled, and the scene index holds the drawn bounds'
   expect(hits.red).toEqual(['red']);
   expect(hits.far).toEqual(['far']);
   expect(hits.none).toEqual([]);
+});
+
+// 2.6: hit testing in the running app. Shapes by their outline and fill, top first; a sketch layer by its
+// alpha mask (SPOTS: 32 px opaque squares on transparency).
+test('hitAt finds the topmost shape and a sketch layer only where it has pixels', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => !!window.__gac?.openProject && !!window.__gac.camera);
+  await page.evaluate(d => (window.__gac as unknown as Gac).openProject(d), SPOTS);
+  const v2 = await page.evaluate(() => (window.__gac.store.doc as unknown as { getState(): { doc: Record<string, unknown> & { root: string[]; objects: Record<string, unknown> } } }).getState().doc);
+  const both = { ...v2, root: [...v2.root, 'red', 'half'], objects: { ...v2.objects, red: square('red', 600, 600, 800, 800, '#ff0000'), half: square('half', 700, 700, 900, 900, '#ffffff', 0.5) } };
+  await page.evaluate(d => (window.__gac as unknown as Gac).openProject(d), both);
+  await page.waitForFunction(() => (window.__gac as unknown as Gac).evaluator?.settled().result?.order.length === 3);
+  const hit = (x: number, y: number) => page.evaluate(([px, py]) => (window.__gac as unknown as Gac).evaluator!.hitAt(px!, py!), [x, y]);
+  expect(await hit(750, 750)).toBe('half'); // the top one where they overlap
+  expect(await hit(650, 650)).toBe('red');
+  // The sketch layer: its mask arrives with its first settled picture. At 200% the margin is 2.25 px,
+  // well inside a 32 px square (zoomed out, 4.5 screen px reaches the next square).
+  await page.evaluate(() => window.__gac.camera.set({ x: 0, y: 0, k: 2 }));
+  await expect.poll(() => hit(48, 16)).toBe('still');
+  expect(await hit(16, 16)).toBeNull(); // a transparent square
+  expect(await hit(80, 16)).toBeNull(); // the next square along: transparent again
+  expect(await hit(80, 48)).toBe('still'); // diagonal from it: opaque
 });

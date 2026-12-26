@@ -20,6 +20,7 @@ import type { LiveDraw } from '@/features/canvas/live-layer';
 import { exposeForTests } from '@/lib/dev-hook';
 import { evaluated } from '@/lib/perf';
 import { SceneIndex } from '@/features/geometry/scene-index';
+import { hitTest } from '@/features/tools/hit-test';
 
 interface Clock {
   subscribe(fn: () => void): () => void;
@@ -215,7 +216,9 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
     const offDisplay = display.subscribe(() => ask());
     const offQuality = quality.subscribe(() => ask());
     ask();
-    exposeForTests('evaluator', { ask, settled: settledRuns.get, cache: pictureCache, display, sceneIndex });
+    // The object under a world point (2.6), as the Select tool (2.8) will ask on hover.
+    const hitAt = (x: number, y: number) => hitTest(store.getState().doc, sceneIndex, { x, y, frame: clock.getState().frame, zoom: camera?.get().k ?? 1, viewport: display.viewport, mask: id => display.mask(id) });
+    exposeForTests('evaluator', { ask, settled: settledRuns.get, cache: pictureCache, display, sceneIndex, hitAt });
     return () => {
       gone = true;
       offClock();

@@ -14,7 +14,20 @@ export interface Rect {
 
 type Listener = () => void;
 
+/** A sketch layer's quarter-resolution alpha, placed in world space, for hit testing (2.6). */
+export interface AlphaMask {
+  id: string;
+  alpha: Uint8Array;
+  w: number;
+  h: number;
+  /** World point → mask pixel: [a, b, c, d, tx, ty]. */
+  toMask: readonly [number, number, number, number, number, number];
+  /** Mask pixels per world unit. */
+  scale: number;
+}
+
 let viewport = { w: 0, h: 0 };
+const masks = new Map<string, AlphaMask>();
 let live: readonly string[] = [];
 const listeners = new Set<Listener>();
 const changed = () => {
@@ -39,6 +52,14 @@ export const display = {
   },
   get viewport(): { w: number; h: number } {
     return viewport;
+  },
+  /** The viewport keeps each sketch layer's mask current: after a settled picture, and every 250 ms while playing. */
+  setMask(id: string, mask: AlphaMask | null): void {
+    if (mask) masks.set(id, mask);
+    else masks.delete(id);
+  },
+  mask(id: string): AlphaMask | undefined {
+    return masks.get(id);
   },
   subscribe(fn: Listener): () => void {
     listeners.add(fn);

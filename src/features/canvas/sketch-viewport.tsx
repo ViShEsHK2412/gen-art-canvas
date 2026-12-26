@@ -132,6 +132,8 @@ interface Slot {
   crisp: string | null;
   /** The live picture, kept while a crisp one is shown: zoomed back out, it is shown again (exact at 100%). */
   base: ImageBitmap | null;
+  /** When its hit mask was last taken (2.6). */
+  maskAt: number;
 }
 
 /** A handle drag's document change: `update` replaces the last one (from the start), `commit` keeps it. */
@@ -162,6 +164,8 @@ interface Scene {
   /** Redraws the artboard clip and outline for a new artboard size. */
   relayout: () => void;
   fit: (slot: Slot) => void;
+  /** Takes the layer's quarter-resolution alpha for hit testing (2.6), placed as `fit` places its sprite. */
+  captureMask: (id: string, slot: Slot, bitmap: ImageBitmap, layerW: number, layerH: number) => void;
   /**
    * Shows `bitmap` as the slot's picture on a new texture (its size or density changed). `crisp`: the
    * picture cache's key when the cache owns the bitmap (a crisp replay), null when the slot owns it.
@@ -611,6 +615,37 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         quality(slot);
       };
 
+      let maskCanvas: OffscreenCanvas | null = null;
+      const captureMask = (id: string, slot: Slot, bitmap: ImageBitmap, layerW: number, layerH: number) => {
+        if (!layerW || typeof OffscreenCanvas === 'undefined') return;
+        const w = Math.max(1, Math.ceil(bitmap.width / 4)), h = Math.max(1, Math.ceil(bitmap.height / 4));
+        maskCanvas ??= new OffscreenCanvas(w, h);
+        if (maskCanvas.width !== w || maskCanvas.height !== h) {
+          maskCanvas.width = w;
+          maskCanvas.height = h;
+        }
+        const g = maskCanvas.getContext('2d', { willReadFrequently: true });
+        if (!g) return;
+        g.clearRect(0, 0, w, h);
+        g.drawImage(bitmap, 0, 0, w, h);
+        const rgba = g.getImageData(0, 0, w, h).data;
+        const alpha = new Uint8Array(w * h);
+        for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[i * 4 + 3]!;
+        // The sprite maps bitmap pixels to artboard units by this matrix (as fit sets it); its inverse,
+        // scaled to the mask, takes a world point to a mask pixel.
+        const { width: AW, height: AH } = art.current;
+        const m = placement(layerW, layerH, AW, AH, slot.transform);
+        // Bitmap pixels per layer unit (the density this picture was drawn at).
+        const d = bitmap.width / layerW;
+        const a = m[0] / d, b = m[1] / d, c = m[2] / d, e = m[3] / d, tx = m[4], ty = m[5];
+        const det = a * e - b * c;
+        if (!det) return;
+        const s = w / bitmap.width;
+        const toMask = [(e / det) * s, (-b / det) * s, (-c / det) * s, (a / det) * s, ((c * ty - e * tx) / det) * s, ((b * tx - a * ty) / det) * s] as const;
+        display.setMask(id, { id, alpha, w, h, toMask, scale: s / Math.sqrt(Math.abs(det)) });
+        slot.maskAt = performance.now();
+      };
+
       /** Upload-plus-mipmap time per layer while playing; above the budget, playing layers drop mipmaps. */
       let playMipsOk = true;
       let slowUploads = 0;
@@ -857,7 +892,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         // Last on the stage: above the artboard, its outline and the compare wipe.
         const overlay = createOverlay(pixi!);
         app.stage.addChild(overlay.container);
-        scene.current = { app, settled, liveLayer, overlay, handles, board, slots, relayout, fit, setPicture, showBase, crispPass, requestRender, paint, uploaded: (mips: boolean) => {
+        scene.current = { app, settled, liveLayer, overlay, handles, board, slots, relayout, fit, captureMask, setPicture, showBase, crispPass, requestRender, paint, uploaded: (mips: boolean) => {
           uploads++;
           if (mips) mipUploads++;
         }, quality, applyView, applyCompare, capture: () => {
@@ -1179,6 +1214,11 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         }, PLAYING_MS + 50);
         slot.frame = info.frame;
         slot.version++;
+        // The hit mask (2.6): every settled picture, and at most every 250 ms while playing.
+        if (!playingRef.current || performance.now() - slot.maskAt >= 250) {
+          const id = [...sc.slots].find(([, x]) => x === slot)?.[0];
+          if (id) sc.captureMask(id, slot, bitmap, info.width, info.height);
+        }
         // Paused, a new picture (a seek, a changed value) is sharpened again once pictures rest.
         if (!playingRef.current) scheduleCrisp.current();
         const resized = info.width !== slot.w || info.height !== slot.h;
@@ -1212,11 +1252,12 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       slot.off();
       closeSprite(slot);
       sc.slots.delete(id);
+      display.setMask(id, null);
     }
     for (const layer of layers) {
       const slot = sc.slots.get(layer.id);
       if (!slot) {
-        const fresh: Slot = { sprite: null, w: 0, h: 0, mips: false, lastFrameAt: 0, settle: undefined, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY, density: 1, pw: 0, ph: 0, frame: 0, version: 0, crisp: null, base: null };
+        const fresh: Slot = { sprite: null, w: 0, h: 0, mips: false, lastFrameAt: 0, settle: undefined, off: () => {}, frames: layer.frames, transform: layer.transform ?? IDENTITY, density: 1, pw: 0, ph: 0, frame: 0, version: 0, crisp: null, base: null, maskAt: 0 };
         // Registered first: a source with a picture ready delivers it during subscribe, and that
         // first picture is where the layer's size (and so its transform handles) comes from.
         sc.slots.set(layer.id, fresh);
