@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { cn } from '../cn';
 import { formatNumber, parseNumber, snap } from '../number';
 
@@ -26,26 +26,27 @@ export interface NumberFieldProps {
  */
 export function NumberField({ label, id, letter, value, step, min, max, unit, plain, onChange, disabled, className }: NumberFieldProps) {
   const fmt = (v: number) => formatNumber(v, step, !plain);
+  // The text to edit never groups thousands: "12,345" would read back as 12.345 in parseNumber.
+  const editText = (v: number) => formatNumber(v, step, false);
   // While editing, the typed text; otherwise the formatted value (derived, never copied from props).
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? fmt(value);
   const [scrubbing, setScrubbing] = useState(false);
   const scrub = useRef({ x: 0, base: 0 });
-  const [invalid, setInvalid] = useState(false);
   const cancelled = useRef(false);
-
+  // What the field held when focus arrived: leaving without typing commits nothing.
+  const startText = useRef('');
+  // Partial input ("-", ".") is not an error yet; anything else that does not read as a number is.
+  const invalid = draft !== null && draft.trim() !== '' && !/^[-+]?[.,]?$/.test(draft.trim()) && !Number.isFinite(parseNumber(draft));
 
   const commit = () => {
-    if (cancelled.current) {
-      cancelled.current = false;
-      setDraft(null);
-      setInvalid(false);
-      return;
+    const typed = draft !== null && draft !== startText.current;
+    if (!cancelled.current && typed) {
+      const n = parseNumber(draft);
+      if (Number.isFinite(n)) onChange(snap(n, step, min, max));
     }
-    const n = parseNumber(text);
-    if (Number.isFinite(n)) onChange(snap(n, step, min, max));
+    cancelled.current = false;
     setDraft(null);
-    setInvalid(false);
   };
 
   const onScrubDown = (e: PointerEvent<HTMLSpanElement>) => {
@@ -54,6 +55,17 @@ export function NumberField({ label, id, letter, value, step, min, max, unit, pl
     scrub.current = { x: e.clientX, base: value };
     setScrubbing(true);
   };
+  // Escape while scrubbing puts the value back where the drag started.
+  const onScrubKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape') return;
+    onChange(scrub.current.base);
+    setScrubbing(false);
+  };
+  useEffect(() => {
+    if (!scrubbing) return;
+    window.addEventListener('keydown', onScrubKey);
+    return () => window.removeEventListener('keydown', onScrubKey);
+  });
   const onScrubMove = (e: PointerEvent<HTMLSpanElement>) => {
     if (!scrubbing) return;
     const dx = e.clientX - scrub.current.x;
@@ -69,6 +81,7 @@ export function NumberField({ label, id, letter, value, step, min, max, unit, pl
           aria-hidden="true"
           onPointerDown={onScrubDown}
           onPointerMove={onScrubMove}
+          onLostPointerCapture={() => setScrubbing(false)}
           onPointerUp={() => setScrubbing(false)}
           onPointerCancel={() => setScrubbing(false)}
         >
@@ -78,16 +91,21 @@ export function NumberField({ label, id, letter, value, step, min, max, unit, pl
       <input
         id={id}
         className={cn('number__input', !letter && 'ps-2')}
+        role="spinbutton"
         aria-label={label}
+        aria-valuenow={value}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuetext={`${fmt(value)}${unit ? ` ${unit}` : ''}`}
         aria-invalid={invalid || undefined}
         inputMode="decimal"
         disabled={disabled}
         value={text}
-        onFocus={() => setDraft(fmt(value))}
-        onChange={e => {
-          setDraft(e.target.value);
-          setInvalid(!Number.isFinite(parseNumber(e.target.value)));
+        onFocus={() => {
+          startText.current = editText(value);
+          setDraft(startText.current);
         }}
+        onChange={e => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={e => {
           if (e.key === 'Enter') e.currentTarget.blur();
@@ -99,7 +117,8 @@ export function NumberField({ label, id, letter, value, step, min, max, unit, pl
             e.preventDefault();
             const next = snap(value + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1), step, min, max);
             onChange(next);
-            setDraft(fmt(next));
+            startText.current = editText(next);
+            setDraft(startText.current);
           }
         }}
       />
