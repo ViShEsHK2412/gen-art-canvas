@@ -1,6 +1,8 @@
 // Recipes for the store: each one change, written as an Immer recipe on a draft of the store's state.
 // 1.4's bridge builds v1's actions from these; later phases add their own.
 import type { Draft } from 'immer';
+import { setKey as setTrackKey, valueAt } from '@/lib/animation';
+import { transformSpec } from '@/lib/transform';
 import { freshId } from './ids';
 import { getParam } from './paths';
 import type { Recipe, StoreState } from './store';
@@ -150,4 +152,93 @@ export const setDocument = (patch: Partial<Pick<DocumentV2, 'name' | 'artboard' 
 /** Replaces the selection (2.8): `ids` in pick order, the last the primary. */
 export const select = (ids: readonly Id[]): Recipe => (s: Draft<StoreState>) => {
   s.session.selection = [...ids];
+};
+
+// ---- moving and duplicating (2.9) -----------------------------------------------------------------
+
+/** Whether `id` or a group holding it is locked. */
+export function lockedIn(doc: DocumentV2, id: Id): boolean {
+  for (let at: Id | null = id; at !== null; ) {
+    if (doc.objects[at]?.locked) return true;
+    let up: Id | null = null;
+    for (const o of Object.values(doc.objects)) if (o.kind === 'group' && o.children.includes(at)) up = o.id;
+    at = up;
+  }
+  return false;
+}
+
+/**
+ * What moving `ids` moves: each one, a group by everything drawn inside it (groups carry no placement
+ * of their own yet), without repeats, and nothing locked.
+ */
+export function movedBy(doc: DocumentV2, ids: readonly Id[]): Id[] {
+  const out = new Set<Id>();
+  for (const id of ids) {
+    if (!doc.objects[id] || lockedIn(doc, id)) continue;
+    for (const x of withDescendants(doc, id)) {
+      const o = doc.objects[x];
+      if (o && o.kind !== 'group' && !o.locked) out.add(x);
+    }
+  }
+  return [...out];
+}
+
+/** Adds (dx, dy) art px to each object's position; on an animated position, sets the key at `frame`. */
+export const moveObjects = (ids: readonly Id[], dx: number, dy: number, frame?: number): Recipe => s => {
+  if (!dx && !dy) return;
+  for (const id of movedBy(s.doc as DocumentV2, ids)) {
+    const o = s.doc.objects[id]!;
+    for (const [axis, d] of [['x', dx], ['y', dy]] as const) {
+      if (!d) continue;
+      const p = o.transform[axis] as Draft<Param<number>>;
+      const keys = p.main.kind === 'keys' ? p.keys : undefined;
+      if (keys?.length && frame !== undefined) {
+        const track = { layerId: id, param: `@${axis}`, keys: keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as number, ease: k.ease })) };
+        const now = valueAt(track, frame, transformSpec(`@${axis}`)!) as number;
+        const next = setTrackKey(track, frame, now + d);
+        p.keys = next.keys.map(k => ({ id: k.id, frame: k.frame, value: k.value as number, ease: k.ease })) as Draft<Key<number>>[];
+      } else p.value += d;
+    }
+  }
+};
+
+/**
+ * Fresh ids for copies of `ids` and everything inside them, picked once so a gesture that re-applies
+ * the copy every frame (Alt-drag) makes the same objects each time.
+ */
+export function copyIds(doc: DocumentV2, ids: readonly Id[]): Map<Id, Id> {
+  const taken = new Set(Object.keys(doc.objects));
+  const out = new Map<Id, Id>();
+  for (const id of ids) {
+    if (!doc.objects[id] || out.has(id)) continue;
+    for (const x of withDescendants(doc, id)) {
+      const fresh = freshId(taken);
+      taken.add(fresh);
+      out.set(x, fresh);
+    }
+  }
+  return out;
+}
+
+/**
+ * Copies `ids` (with what they hold) each just above its original, under the ids `copyIds` picked,
+ * and selects the copies. A selected object inside another selected one is copied once, with it.
+ */
+export const duplicateObjects = (ids: readonly Id[], fresh: ReadonlyMap<Id, Id>): Recipe => s => {
+  const doc = s.doc as DocumentV2;
+  const inside = (id: Id) => ids.some(o => o !== id && withDescendants(doc, o).includes(id));
+  const tops = ids.filter(id => doc.objects[id] && fresh.has(id) && !inside(id));
+  for (const id of tops) {
+    for (const x of withDescendants(doc, id)) {
+      const copy = JSON.parse(JSON.stringify(doc.objects[x])) as DocObject;
+      copy.id = fresh.get(x)!;
+      if (copy.kind === 'group') copy.children = copy.children.map(c => fresh.get(c)!);
+      s.doc.objects[copy.id] = copy as Draft<DocObject>;
+      const run = s.session.objects[x];
+      if (run) s.session.objects[copy.id] = JSON.parse(JSON.stringify(run));
+    }
+    const place = placeOf(s.doc, id);
+    place?.list.splice(place.index + 1, 0, fresh.get(id)!);
+  }
+  s.session.selection = tops.map(id => fresh.get(id)!);
 };

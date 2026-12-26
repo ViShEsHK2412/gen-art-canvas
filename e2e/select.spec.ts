@@ -120,3 +120,76 @@ test('marquee: left to right encloses, right to left touches, Shift adds, Esc pu
   await page.mouse.up();
   expect(await selection(page)).toEqual(['a', 'b', 'g']);
 });
+
+// ---- moving (2.9) -----------------------------------------------------------------------------------
+
+const posOf = (page: Page, id: string) =>
+  page.evaluate(id => {
+    const d = (window.__gac.store as unknown as { doc: { getState(): { doc: { objects: Record<string, { transform: { x: { value: number }; y: { value: number } } }> } } } }).doc.getState().doc;
+    const o = d.objects[id];
+    return o ? [o.transform.x.value, o.transform.y.value] : null;
+  }, id);
+const objectCount = (page: Page) => page.evaluate(() => Object.keys((window.__gac.store as unknown as { doc: { getState(): { doc: { objects: object } } } }).doc.getState().doc.objects).length);
+
+test('a drag moves the selection as one undo step, and Esc mid-drag puts it back', async ({ page }) => {
+  const k = await page.evaluate(() => window.__gac.camera.get().k);
+  await drag(page, [200, 200], [250, 230]);
+  expect(await selection(page)).toEqual(['a']);
+  const [x, y] = (await posOf(page, 'a'))!;
+  expect(x).toBeCloseTo(50, 0);
+  expect(y).toBeCloseTo(30, 0);
+  await page.keyboard.press('Control+z');
+  expect(await posOf(page, 'a')).toEqual([0, 0]);
+  // A multi-selection drags by any member.
+  await click(page, 500, 200, ['Shift']);
+  await drag(page, [500, 200], [500, 260]);
+  expect((await posOf(page, 'a'))![1]).toBeCloseTo(60, 0);
+  expect((await posOf(page, 'b'))![1]).toBeCloseTo(60, 0);
+  // Esc mid-drag.
+  const [x0, y0] = await at(page, 250, 260);
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x0 + 100 * k, y0, { steps: 6 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect((await posOf(page, 'a'))![0]).toBeCloseTo(0, 0);
+});
+
+test('Alt pressed mid-drag moves copies, released takes them out', async ({ page }) => {
+  const [x0, y0] = await at(page, 200, 200);
+  const k = await page.evaluate(() => window.__gac.camera.get().k);
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x0 + 80 * k, y0, { steps: 6 });
+  await page.keyboard.down('Alt');
+  await expect.poll(() => objectCount(page)).toBe(7);
+  expect((await posOf(page, 'a'))![0]).toBe(0);
+  await page.keyboard.up('Alt');
+  await expect.poll(() => objectCount(page)).toBe(6);
+  await page.keyboard.down('Alt');
+  await page.mouse.move(x0 + 100 * k, y0, { steps: 3 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  expect(await objectCount(page)).toBe(7);
+  const copy = (await selection(page))[0]!;
+  expect(copy).not.toBe('a');
+  expect((await posOf(page, copy))![0]).toBeCloseTo(100, 0);
+  await page.keyboard.press('Control+z');
+  expect(await objectCount(page)).toBe(6);
+});
+
+test('arrows nudge the selection; a held arrow is one undo step', async ({ page }) => {
+  await click(page, 200, 200);
+  await click(page, 500, 200, ['Shift']);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowDown');
+  expect(await posOf(page, 'a')).toEqual([1, 10]);
+  expect(await posOf(page, 'b')).toEqual([1, 10]);
+  await page.waitForTimeout(400);
+  await page.keyboard.down('ArrowLeft');
+  for (let i = 0; i < 20; i++) await page.keyboard.down('ArrowLeft'); // auto-repeat
+  await page.keyboard.up('ArrowLeft');
+  expect((await posOf(page, 'a'))![0]).toBe(-20);
+  await page.keyboard.press('Control+z');
+  expect(await posOf(page, 'a')).toEqual([1, 10]);
+});

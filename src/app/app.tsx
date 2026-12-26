@@ -472,7 +472,8 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   });
   const onSetSelection = useStableCallback((ids: readonly string[]) => dispatch({ type: 'selectMany', ids: [...ids] }));
   const currentFrame = useStableCallback(() => pool.transport.getState().frame);
-  const onCanvas = useSelectTool(store.doc, onSetSelection, currentFrame);
+  const flushFrames = useStableCallback(() => frames.flush());
+  const onCanvas = useSelectTool(store.doc, onSetSelection, currentFrame, flushFrames);
   // Shapes and groups count: a document of shapes alone is not empty (the viewport's layers are sketches only).
   const docEmpty = useSyncExternalStore(store.doc.subscribe, () => store.doc.getState().doc.root.length === 0);
   const onRenameLayer = useStableCallback((id: string, nm: string) => dispatch({ type: 'rename', id, name: nm }));

@@ -1,6 +1,7 @@
 // The Select tool on the canvas (2.8): hover outline, click, Shift-click, double-click into groups,
-// Esc, and the marquee. Selection is view state, so none of this writes history. Moving, resizing and
-// rotating what is selected are 2.9 and 2.10; until then the 1.15 handles move the one selected layer.
+// Esc, and the marquee. Selection is view state, so none of that writes history. Dragging moves the
+// selection, Alt-dragging moves copies, and the arrows nudge it (2.9); resizing and rotating are 2.10,
+// and until then the 1.15 handles still scale and turn the one selected sketch layer.
 //
 // Press rules (16 §3.1, tldraw): a press on an unselected object selects it at once, so a drag moves
 // it; a press on one already selected waits for the release, so a multi-selection drags by any
@@ -15,9 +16,13 @@ import { GestureMachine, type GesturePoint } from '@/features/input/gesture';
 import { modifierKeys, type ModifierKeys } from '@/features/input/modifiers-keys';
 import { followPointer } from '@/features/input/pointer';
 import { tools } from '@/features/input/tool-state';
+import type { ApplyOptions, Recipe } from '@/features/document/store';
+import { moveObjects } from '@/features/document/ops';
 import { hitTest, outlineOf, type Outline } from '../hit-test';
 import { atLevel, isWithin, parentOf, pick } from './levels';
 import { marqueeIds, marqueeMode, type MarqueeMode } from './marquee';
+import { createNudgeMerge, nudgeDelta, NUDGE_MERGE_MS } from './nudge';
+import { lockAxis, startTranslate, type GestureStore, type Translate } from './translate';
 
 export interface SelectIndex {
   search(r: Rect): string[];
@@ -36,7 +41,17 @@ export interface SelectDeps {
   mask(id: Id): HitMask | undefined;
   /** The canvas size, CSS px. */
   viewport(): { w: number; h: number };
+  /** The document store: drags and nudges write through it (2.9). */
+  store: GestureStore & { apply(recipe: Recipe, options?: ApplyOptions): void };
+  /** Lifts objects into the live layer while a drag holds them; [] settles them (display.setLive). */
+  setLive(ids: readonly Id[]): void;
+  /** Applies changes still waiting for the next frame, before a drag or nudge writes its own. */
+  flush?(): void;
 }
+
+/** Within this many px of the canvas edge a drag pans the camera (2.9). */
+const EDGE_PX = 16;
+const EDGE_SPEED = 12;
 
 export interface SelectTool {
   /** Esc: cancels a marquee, else leaves an entered group, else clears the selection. False when there was nothing to do. */
@@ -144,12 +159,40 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
   };
 
   // ---- the press ------------------------------------------------------------------------------------
+  let offKeys: (() => void) | null = null;
+  let edge = 0;
+  let pointer: GesturePoint | null = null;
   const end = () => {
     stopFollowing?.();
     stopFollowing = null;
+    offKeys?.();
+    offKeys = null;
+    if (edge) cancelAnimationFrame(edge);
+    edge = 0;
+    pointer = null;
     api.gesture.current.busy = false;
     window.removeEventListener('keydown', onEscape, true);
   };
+  /** While a drag holds the pointer near an edge, the camera pans and the drag follows. */
+  const edgeScroll = () => {
+    edge = 0;
+    if (!machine?.active || !pointer || (!translate && !marquee)) return;
+    const { w, h } = deps.viewport();
+    const sx = pointer.x < EDGE_PX ? 1 : pointer.x > w - EDGE_PX ? -1 : 0;
+    const sy = pointer.y < EDGE_PX ? 1 : pointer.y > h - EDGE_PX ? -1 : 0;
+    if (sx || sy) {
+      const t = camera.get();
+      camera.set({ ...t, x: t.x + sx * EDGE_SPEED, y: t.y + sy * EDGE_SPEED });
+      if (marquee) {
+        // The marquee's start is a world point: keep it there as the camera moves.
+        marquee.from = { x: marquee.from.x + sx * EDGE_SPEED, y: marquee.from.y + sy * EDGE_SPEED };
+      }
+      machine.move(pointer, keys.get());
+    }
+    edge = requestAnimationFrame(edgeScroll);
+  };
+  let translate: Translate | null = null;
+  const live = (ids: readonly Id[]) => deps.setLive(ids.filter(id => deps.doc().objects[id]?.kind === 'shape'));
   const onEscape = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || !machine?.active) return;
     e.preventDefault();
@@ -167,6 +210,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     const leaf = leafAt(at, e.pointerType === 'touch');
     const p = leaf ? pick(doc, leaf, level()) : null;
     let pending: { id: Id; shift: boolean } | null = null;
+    let origin = { x: 0, y: 0 };
     if (p) {
       entered = p.entered;
       if (!selected(p.id)) select(k.shift ? [...before, p.id] : [p.id]);
@@ -178,11 +222,30 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     hover = null;
     machine = new GestureMachine({
       start(from) {
-        // A drag from an object moves it (2.9); from empty canvas it is a marquee.
-        if (p) return;
+        edge ||= requestAnimationFrame(edgeScroll);
+        // A drag from an object moves the selection (2.9); from empty canvas it is a marquee.
+        if (p) {
+          const ids = deps.selection();
+          if (!ids.length) return;
+          const t = camera.get();
+          const [wx, wy] = toWorld(t, from.x, from.y);
+          origin = { x: wx, y: wy };
+          deps.flush?.();
+          translate = startTranslate(deps.store, deps.doc(), ids, deps.frame());
+          live(translate.moving);
+          return;
+        }
         marquee = { from, to: from, mode: 'enclose', locked: null, base: k.shift ? before : [], ids: [] };
       },
       update(to, keysNow) {
+        if (translate) {
+          const [wx, wy] = toWorld(camera.get(), to.x, to.y);
+          let dx = wx - origin.x, dy = wy - origin.y;
+          if (keysNow.shift) [dx, dy] = lockAxis(dx, dy);
+          translate.update(dx, dy, keysNow.alt);
+          live(translate.moving);
+          return;
+        }
         if (!marquee) return;
         const m = marquee;
         const lock = marqueeMode(to.x - m.from.x, m.locked);
@@ -197,6 +260,12 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
         redraw();
       },
       commit() {
+        if (translate) {
+          translate.commit();
+          translate = null;
+          deps.setLive([]);
+          return;
+        }
         if (!marquee) return;
         const m = marquee;
         marquee = null;
@@ -204,6 +273,12 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
         redraw();
       },
       cancel() {
+        if (translate) {
+          // Esc mid-drag: everything back where it was, copies gone, no undo step.
+          translate.cancel();
+          translate = null;
+          deps.setLive([]);
+        }
         // Esc mid-marquee: the selection as it was before the press.
         if (marquee) select(before);
         marquee = null;
@@ -215,12 +290,16 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       },
     });
     machine.down(at, k, e.pointerType);
+    pointer = at;
     api.gesture.current.busy = true;
+    // Alt and Shift pressed or released mid-drag take effect on that frame (S9).
+    offKeys = keys.subscribe(now => machine?.keysChanged(now));
     stopFollowing = followPointer(el, e, {
       move(points, ev) {
         keys.sync(ev);
         const last = points[points.length - 1]!;
-        machine?.move(local(last), keys.get());
+        pointer = local(last);
+        machine?.move(pointer, keys.get());
       },
       up(ev) {
         keys.sync(ev);
@@ -249,6 +328,35 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     setHover(p && !selected(p.id) ? p.id : null);
   };
   const leave = () => setHover(null);
+
+  // ---- nudges ---------------------------------------------------------------------------------------
+  const merge = createNudgeMerge();
+  /** Where an arrow key belongs to the canvas: nothing focused, or focus on the canvas itself. */
+  const canvasFocused = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (!t || t === document.body || t === document.documentElement) return true;
+    if (t.isContentEditable || t.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"], [role="slider"]')) return false;
+    return el.contains(t);
+  };
+  const keyDown = (e: KeyboardEvent) => {
+    // Alt and Space with an arrow are not nudges (tldraw #10397), nor Ctrl or ⌘ ones.
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || api.gesture.current.space || machine?.active) return;
+    if (tools.get() !== 'select' || !canvasFocused(e)) return;
+    // By the key's place (e.code), so any layout works; Shift from either physical key.
+    const d = nudgeDelta(e.code, e.shiftKey || keys.get().shift);
+    if (!d) return;
+    const ids = deps.selection();
+    if (!ids.length) return;
+    e.preventDefault();
+    deps.flush?.();
+    const n = ids.length;
+    deps.store.apply(moveObjects(ids, d[0], d[1], deps.frame()), { mergeKey: merge.key(ids), mergeWindowMs: NUDGE_MERGE_MS, label: n === 1 ? 'Nudge' : `Nudge ${n} objects` });
+  };
+  const keyUp = (e: KeyboardEvent) => {
+    if (nudgeDelta(e.code, false)) merge.keyUp();
+  };
+  window.addEventListener('keydown', keyDown);
+  window.addEventListener('keyup', keyUp);
 
   // A press the handles took (the one selected layer) that ended as a click.
   api.onHandleClick((at, k: ModifierKeys, count) => {
@@ -313,6 +421,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       el.removeEventListener('pointerdown', down);
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerleave', leave);
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
       api.onHandleClick(null);
       offCamera();
       offDoc();

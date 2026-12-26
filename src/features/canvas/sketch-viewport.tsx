@@ -564,7 +564,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   }, [presenting]);
   const nudgeKey = (e: React.KeyboardEvent) => {
     const sc = scene.current, tg = target.current;
-    if (!sc || !tg || tg.locked) return;
+    // With a canvas tool attached (2.9), the select tool nudges the whole selection itself.
+    if (!sc || !tg || tg.locked || onCanvas) return;
     // By the key's place (e.code), so the arrows nudge on any layout; Shift from the event or the tracker.
     const patch = sc.handles.nudge(e.code.startsWith('Arrow') ? e.code : e.key, e.shiftKey || modifierKeys().get().shift, tg.transform);
     if (!patch) return;

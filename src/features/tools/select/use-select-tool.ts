@@ -11,7 +11,7 @@ import { attachSelectTool, selectTool } from './machine';
  * The viewport's `onCanvas` for the Select tool (2.8): attaches it to the canvas with the document
  * store, the clock's frame and the scene index. `setSelection` writes the session's selection.
  */
-export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly Id[]) => void, frame: () => number): (api: CanvasApi) => () => void {
+export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly Id[]) => void, frame: () => number, flush?: () => void): (api: CanvasApi) => () => void {
   return useCallback(
     (api: CanvasApi) => {
       const tool = attachSelectTool(api, {
@@ -23,6 +23,9 @@ export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly
         index: sceneIndex,
         mask: id => display.mask(id),
         viewport: () => display.viewport,
+        store,
+        setLive: ids => display.setLive(ids),
+        flush,
       });
       exposeForTests('select', {
         get entered() {
@@ -34,6 +37,6 @@ export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly
       });
       return () => tool.dispose();
     },
-    [store, setSelection, frame],
+    [store, setSelection, frame, flush],
   );
 }
