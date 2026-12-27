@@ -13,11 +13,13 @@ const PANELS = [
 test('opening a lazy panel after the first load', async ({ page }) => {
   await page.goto('/');
   await waitForHooks(page);
+  // The app opens on an empty artboard (2.19): the Flow lines example gives the panels something to show.
+  await page.evaluate(() => window.__gac.loadStarter());
   await waitForPictures(page);
   // The idle prefetch has loaded every panel.
   await page.waitForFunction(() => performance.getEntriesByType('resource').some(r => /xyflow|node-editor/.test(r.name)), undefined, { timeout: 15_000 });
   await page.waitForTimeout(1000);
-  await page.getByRole('button', { name: 'Show code and timeline' }).click();
+  await page.getByRole('button', { name: 'Code and timeline', pressed: false }).click();
   for (const { tab, ready } of PANELS) {
     const ms = await median(3, async () => {
       // Away to another tab first, so each run mounts the panel afresh.

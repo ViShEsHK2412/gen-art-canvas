@@ -1,4 +1,4 @@
-import { formatHex, formatHex8, oklch, parse } from '../culori';
+import { formatHex, formatHex8, oklch, parse } from 'culori';
 import { useId, useState, type ReactNode } from 'react';
 import { HexAlphaColorPicker } from 'react-colorful';
 import { cn } from '../cn';

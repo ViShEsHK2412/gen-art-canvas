@@ -46,6 +46,7 @@
   "picker.warm.open@gpu": 130.4,
   "scrub.m.interface-work.p50@4x": 7.9,
   "scrub.m.interface-work.p50@4x@gpu": 20.8,
+  "scrub.m.x-field.interface-work.p50@4x@gpu": 73.2,
   "scrub.poster.main-per-frame": 13.99,
   "scrub.poster.main-per-frame@gpu": 6.524,
   "select.m.all-views": 57.6,
