@@ -75,3 +75,16 @@ test('when the thumbnail encoder cannot load, the cards say "No preview" instead
   const dialog = page.getByRole('dialog', { name: 'Add layer' });
   await expect(dialog.getByText('No preview').first()).toBeVisible({ timeout: 15_000 });
 });
+
+// Found at the Phase 2 gate: with a layer selected, Esc cleared the selection and the picker stayed open
+// (the shortcut's overlay check missed native <dialog> elements).
+test('Escape closes the picker while a layer is selected, and the selection stays', async ({ page }) => {
+  await openStarter(page);
+  const selected = () => page.evaluate(() => window.__gac.store.getState().selectedId);
+  const before = await selected();
+  expect(before).not.toBeNull();
+  await openPicker(page);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Add layer' })).toBeHidden();
+  expect(await selected()).toBe(before);
+});

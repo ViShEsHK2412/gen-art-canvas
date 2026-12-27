@@ -6,7 +6,7 @@ import { TOOLS, type ToolId } from './registry';
 import { selectTool } from './select/machine';
 
 /** Focus in a dialog, menu or list: Esc is theirs. */
-const inOverlay = () => !!document.activeElement?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
+const inOverlay = () => !!document.activeElement?.closest('dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
 
 /** Each tool as a command (2.7): its key, and its name in command search. Z is held as well as tapped, so the canvas keys own it. */
 export function useToolCommands(state: ToolState = appTools): void {

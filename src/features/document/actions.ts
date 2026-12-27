@@ -571,8 +571,14 @@ export function recipeFor(before: StoreState, action: DocAction): Recipe | null 
           if (typeof first === 'number' && q.value !== first) q.value = first;
           return;
         }
-        // An undeclared param, or a generator's graph, has only its keys: it goes with them.
-        if (!specs.some(sp => sp.key === action.key) || (d.kind === 'generator' && action.key === 'graph')) return void delete d.params[action.key];
+        // A generator's graph goes back to its first key, as v1 wrote it into values.graph.
+        if (d.kind === 'generator' && action.key === 'graph') {
+          delete d.params.graph;
+          d.graph = (parseGraph(first) ?? EMPTY_GRAPH) as Draft<GraphDef>;
+          return;
+        }
+        // An undeclared param has only its keys: it goes with them.
+        if (!specs.some(sp => sp.key === action.key)) return void delete d.params[action.key];
         const q = d.params[action.key]!;
         writeKeys(q, []);
         setValue(q, first as ParamValue);
