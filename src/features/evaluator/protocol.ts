@@ -84,7 +84,13 @@ export interface EvalResult {
   order: Id[];
   /** Drawn objects left out of this frame because they are off-screen (2.5): computed at most to their geometry. */
   culled: number;
-  timings: Record<Id, { geometry: number; style: number; raster: number }>;
+  /** The objects evaluated for this frame, each with its times in `timings`. */
+  timed: Id[];
+  /**
+   * Milliseconds per object, packed: `timed[i]` took geometry `timings[3i]`, style `[3i + 1]`, raster
+   * `[3i + 2]`. One typed array posts in 0.05 ms; 2,000 small objects took 1.5 ms on every answer.
+   */
+  timings: Float32Array;
   errors: Record<Id, string>;
 }
 

@@ -46,8 +46,8 @@ export function createAppStore(initial: StoreState, clock?: { now(): number }): 
   const getState = () => {
     const s = store.getState();
     if (s !== seen) {
+      view = docView(s.doc, s.session, seen ? { view, doc: seen.doc, session: seen.session } : undefined);
       seen = s;
-      view = docView(s.doc, s.session);
     }
     return view;
   };

@@ -33,5 +33,5 @@ test('scrubbing the animated poster', async ({ page }) => {
   const work = ((await taskMs(s)) - t0) / frames.length;
   const sorted = [...frames].sort((a, b) => a - b);
   console.log(`[perf] scrub poster: ${work.toFixed(2)} ms main-thread work a frame, frame p50 ${sorted[sorted.length >> 1]!.toFixed(1)} p95 ${sorted[Math.floor(sorted.length * 0.95)]!.toFixed(1)} ms`);
-  record('scrub.poster.main-per-frame', work, 'ms', 16.7, 'the Phase 2 gate');
+  record('scrub.poster.main-per-frame', work, 'ms', 16.7);
 });

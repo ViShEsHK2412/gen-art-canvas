@@ -195,11 +195,16 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
   const snapOn = (k: ModifierKeys) => api.snapping() !== k.ctrl;
   const snapFrame = (to: GesturePoint, k: ModifierKeys, axes?: { x: boolean; y: boolean }) => ({ zoom: camera.get().k, enabled: snapOn(k), pointer: to, now: performance.now(), axes });
   let snapShown = false;
+  /** What the guides on screen were drawn from: the same lines and distances under the same camera need no redraw. */
+  let snapDrawn: { lines: SnapResult['lines']; distances: SnapResult['distances']; cam: ReturnType<typeof camera.get> } | null = null;
   const showSnap = (r: SnapResult | null) => {
     const has = !!r && (r.lines.length > 0 || r.distances.length > 0);
     if (!has && !snapShown) return;
+    const cam = camera.get();
+    if (has && snapShown && snapDrawn && snapDrawn.lines === r!.lines && snapDrawn.distances === r!.distances && snapDrawn.cam === cam) return;
     snapShown = has;
-    api.showSnap(has ? toSnapDraw(r!.lines, r!.distances, camera.get()) : null);
+    snapDrawn = has ? { lines: r!.lines, distances: r!.distances, cam } : null;
+    api.showSnap(has ? toSnapDraw(r!.lines, r!.distances, cam) : null);
   };
   /** The selection as one snapping box: a lone object keeps its own (turned) points. */
   const selectionSnapBox = (ids: readonly Id[]): SnapBox | null => {

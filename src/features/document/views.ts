@@ -104,22 +104,40 @@ function toGroup(g: GroupObject): GroupView {
   return out;
 }
 
+/** The groups and code objects a view was built from: the only objects it shows. */
+const visitedOf = new WeakMap<DocView, DocObject[]>();
+
 /**
  * The panels' view of a document: layers in groups one level deep. A shape has no row yet (Phase 2
  * gives it one), and a group inside a group shows its layers in the outer group.
+ *
+ * `prev`, the last view and what it was made from: when only shapes changed (a drag), its rows are
+ * kept and only the document behind it is new. Walking 2,000 shapes on every drag frame cost 0.5 ms.
  */
-export function docView(doc: DocumentV2, session: Session): DocView {
+export function docView(doc: DocumentV2, session: Session, prev?: { view: DocView; doc: DocumentV2; session: Session }): DocView {
+  if (prev && prev.session === session && prev.doc.root === doc.root && prev.doc.artboard === doc.artboard && prev.doc.duration === doc.duration && prev.doc.loop === doc.loop) {
+    const seen = visitedOf.get(prev.view);
+    if (seen?.every(o => doc.objects[o.id] === o)) {
+      const view: DocView = { ...prev.view };
+      documentOf.set(view, doc);
+      visitedOf.set(view, seen);
+      return view;
+    }
+  }
   const layers: LayerView[] = [];
   const groups: GroupView[] = [];
   const tracks: Track[] = [];
+  const seen: DocObject[] = [];
   const visit = (ids: Id[], group: Id | null) => {
     for (const id of ids) {
       const o = doc.objects[id];
       if (!o) continue;
       if (o.kind === 'group') {
+        seen.push(o);
         if (group === null) groups.push(toGroup(o));
         visit(o.children, group ?? o.id);
       } else if (o.kind === 'sketch' || o.kind === 'generator') {
+        seen.push(o);
         layers.push(toLayer(o, session.objects[id] ?? EMPTY_SESSION, group));
         tracks.push(...tracksOf(o));
       }
@@ -128,6 +146,7 @@ export function docView(doc: DocumentV2, session: Session): DocView {
   visit(doc.root, null);
   const view: DocView = { layers, groups, selectedId: primaryOf(session), selection: session.selection, artboard: doc.artboard, tracks, duration: doc.duration, loop: doc.loop };
   documentOf.set(view, doc);
+  visitedOf.set(view, seen);
   return view;
 }
 

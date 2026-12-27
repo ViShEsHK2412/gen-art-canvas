@@ -51,7 +51,7 @@ export class EvaluatorService implements EvaluatorApi {
   }
 
   async evaluate(r: EvalRequest): Promise<EvalResult> {
-    const empty: EvalResult = { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs: [], live: [], bounds: new Float32Array(0), order: [], culled: 0, timings: {}, errors: {} };
+    const empty: EvalResult = { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs: [], live: [], bounds: new Float32Array(0), order: [], culled: 0, timed: [], timings: new Float32Array(0), errors: {} };
     const ev = this.evaluator;
     if (!ev) return empty;
     const { rect } = r.view;
@@ -64,11 +64,15 @@ export class EvaluatorService implements EvaluatorApi {
       throw err;
     }
     const doc = ev.doc;
-    const timings: EvalResult['timings'] = {};
-    for (const id of e.results.keys()) {
+    const timed = [...e.results.keys()];
+    const timings = new Float32Array(timed.length * 3);
+    const slot = new Map<Id, number>();
+    timed.forEach((id, i) => {
       const t = e.timings.get(id) ?? {};
-      timings[id] = { geometry: t.geometry ?? 0, style: (t.styled ?? 0) + (t.placed ?? 0), raster: 0 };
-    }
+      timings[i * 3] = t.geometry ?? 0;
+      timings[i * 3 + 1] = (t.styled ?? 0) + (t.placed ?? 0);
+      slot.set(id, i);
+    });
     const errors: Record<Id, string> = {};
     const order = drawnObjects(doc, r.frame);
     const culled = order.reduce((n, id) => (e.results.get(id)?.need === 'full' ? n : n + 1), 0);
@@ -114,7 +118,10 @@ export class EvaluatorService implements EvaluatorApi {
         continue;
       }
       const ms = (performance.now() - t0) / plan.ids.length;
-      for (const id of plan.ids) if (timings[id]) timings[id].raster = ms;
+      for (const id of plan.ids) {
+        const i = slot.get(id);
+        if (i !== undefined) timings[i * 3 + 2] = ms;
+      }
       runs.push({ key, below, above, rect, scale, bitmap });
     }
 
@@ -126,7 +133,7 @@ export class EvaluatorService implements EvaluatorApi {
       if (!res || !placement || doc.objects[id]?.kind !== 'shape') continue;
       liveOut.push({ id, geometry: pack([res.geometry.value as PathData[]]), style: res.styled!.value as CompiledItem[], placement, matrix: placementMatrix(placement), blend: doc.objects[id]!.blend });
     }
-    return { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs, live: liveOut, bounds: bounds.slice(0, n * 5), order, culled, timings, errors };
+    return { gen: r.gen, docVersion: this.docVersion, frame: r.frame, runs, live: liveOut, bounds: bounds.slice(0, n * 5), order, culled, timed, timings, errors };
   }
 }
 

@@ -5,9 +5,9 @@ import { frameDrag, idleFrameMs, onPage, openPoster, posterCell } from './poster
 // S2 on the Phase 2 poster (2,000 shapes): dragging one shape with the Select tool, the real mouse
 // path (pointer events, the select machine, snapping against 2,000 boxes, the live layer). Budget:
 // ≤ 8 ms of main-thread work per frame, and the shape on screen at most 1 frame behind the pointer.
-// The work is measured again at 4× CPU slow-down (the gate's row for interface work). Over budget
-// today (2.20 measured ~50 ms a frame, and the live layer never catching up on SwiftShader): recorded
-// as breaches for the Phase 2 gate, not failed.
+// The work is measured again at 4× CPU slow-down (the gate's row for interface work). The shape now
+// follows within the frame; the work is still over budget (9–10 ms a frame on the GPU, 27 on
+// SwiftShader): recorded as a breach for the Phase 2 gate, not failed.
 
 test('S2: dragging a shape among 2,000 on the poster', async ({ page }) => {
   await page.goto('/');

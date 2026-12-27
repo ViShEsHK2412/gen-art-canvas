@@ -40,5 +40,5 @@ test('undo and redo on the poster reach the settled picture in 100 ms', async ({
     return t;
   });
   console.log(`[perf] undo/redo on the poster: ${times.map(t => t.toFixed(0)).join(', ')} ms`);
-  record('undo.poster.settled', value, 'ms', 100, 'the Phase 2 gate');
+  record('undo.poster.settled', value, 'ms', 100);
 });

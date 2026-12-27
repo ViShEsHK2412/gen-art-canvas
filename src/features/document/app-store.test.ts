@@ -4,6 +4,8 @@ import { PRESETS } from '@/lib/presets';
 import { TEMPLATES } from '@/test/v1-arbitrary';
 import { createAppStore } from './app-store';
 import { fromLegacy } from './migrate';
+import type { DocumentV2, ShapeObject } from './types';
+import { sourceDocument } from './views';
 
 // The store's behaviour is the actions' own (actions.test.ts checks them against v1); these tests
 // cover what the store adds: loading, the identity of unchanged layers, and gestures.
@@ -34,6 +36,30 @@ describe('the app store', () => {
     expect(after.layers[0]!.name).toBe('Changed');
     for (let i = 1; i < after.layers.length; i++) expect(after.layers[i]).toBe(before.layers[i]);
     expect(patches).toEqual([{ op: 'replace', path: ['objects', target.id, 'name'], value: 'Changed' }]);
+  });
+
+  it('a change to shapes alone keeps the rows and points the view at the new document', () => {
+    const bridge = createLegacyStore(v1StateSample());
+    // The view lists code objects only, so a stand-in shape is enough here.
+    bridge.doc.apply(st => {
+      const d = st.doc as DocumentV2;
+      d.objects.r1 = { id: 'r1', kind: 'shape', name: 'Rect' } as unknown as ShapeObject;
+      d.root.push('r1');
+    });
+    const before = bridge.getState();
+    bridge.doc.apply(st => {
+      ((st.doc as DocumentV2).objects.r1 as unknown as { name: string }).name = 'Moved';
+    });
+    const after = bridge.getState();
+    expect(after).not.toBe(before);
+    expect(after.layers).toBe(before.layers);
+    expect(after.tracks).toBe(before.tracks);
+    expect(sourceDocument(after)).toBe(bridge.doc.getState().doc);
+    expect((sourceDocument(after)!.objects.r1 as unknown as { name: string }).name).toBe('Moved');
+    // A code object changing builds the rows again.
+    bridge.dispatch({ type: 'rename', id: after.layers[0]!.id, name: 'Changed' });
+    expect(bridge.getState().layers).not.toBe(after.layers);
+    expect(bridge.getState().layers[0]!.name).toBe('Changed');
   });
 });
 

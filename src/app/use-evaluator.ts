@@ -132,18 +132,17 @@ function take(result: EvalResult, doc: DocumentV2): boolean {
     return { cacheKey: runs[i]!.cacheKey, after, rect: run.rect };
   });
   // The slowest object by id first, its name once: 2,000 entries per answer arrive during a drag.
-  let slowId: string | null = null, slowMs = -1, objects = 0;
-  for (const id in result.timings) {
-    const t = result.timings[id]!;
-    const ms = t.geometry + t.style + t.raster;
-    objects++;
+  let slowId: string | null = null, slowMs = -1;
+  const t = result.timings;
+  for (let i = 0; i < result.timed.length; i++) {
+    const ms = t[i * 3]! + t[i * 3 + 1]! + t[i * 3 + 2]!;
     if (ms > slowMs) {
-      slowId = id;
+      slowId = result.timed[i]!;
       slowMs = ms;
     }
   }
   evaluated.slowest = slowId === null ? null : { name: doc.objects[slowId]?.name ?? slowId, ms: slowMs };
-  evaluated.objects = objects;
+  evaluated.objects = result.timed.length;
   evaluated.culled = result.culled;
   evaluated.drawn = result.order.length - result.culled;
   indexBounds(result, doc);

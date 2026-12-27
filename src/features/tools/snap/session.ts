@@ -87,6 +87,8 @@ export function createSnapSession(selection: SnapBox, reference: readonly SnapBo
   const measure = (at: { x: number; y: number }) => (o.distances ?? true ? distancesAt(selection.bounds, at, reference) : []);
   const cache: SnapCache = createSnapCache([...reference, ...(o.pointsOnly ?? [])], reference);
   const held: { x: Held; y: Held } = { x: null, y: null };
+  /** The last snapped place and what it gave: the lines and distances depend on nothing else. */
+  let memo: { x: number; y: number; snapped: boolean; lines: SnapResult['lines']; distances: SnapResult['distances'] } | null = null;
   let speed = 0;
   let last: { x: number; y: number; t: number } | null = null;
 
@@ -138,8 +140,13 @@ export function createSnapSession(selection: SnapBox, reference: readonly SnapBo
         y: axes.y ? axis('y', drag.y, pick(near.y[0]?.offset, gy), f.zoom, fast) : 0,
       };
       const at = { x: round(drag.x + offset.x), y: round(drag.y + offset.y) };
-      const lines = offset.x || offset.y || held.x || held.y ? snapLinesAt(selection, at, cache, gaps) : [];
-      return { offset, lines, distances: measure(at) };
+      const snapped = !!(offset.x || offset.y || held.x || held.y);
+      // Held on a snap, the place stays put frame after frame: the same lines, as the same arrays, so
+      // the canvas need not draw them again.
+      if (!memo || memo.x !== at.x || memo.y !== at.y || memo.snapped !== snapped) {
+        memo = { x: at.x, y: at.y, snapped, lines: snapped ? snapLinesAt(selection, at, cache, gaps) : [], distances: measure(at) };
+      }
+      return { offset, lines: memo.lines, distances: memo.distances };
     },
     get speed() {
       return speed;

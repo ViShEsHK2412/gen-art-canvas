@@ -307,6 +307,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
   const target = useRef<HandleTarget | null>(null);
   const placed = useRef<{ layout: HandleLayout; anchorArt: [number, number] } | null>(null);
   const ink = useRef<OverlayColors | null>(null);
+  /** Whether snap guides or distance pills are on the canvas (showSnap skips clearing what is not there). */
+  const snapShown = useRef(false);
   // The 2.12 overlays: the rulers, what the guides controller last sent, the pointer and the selection's extent for the rulers.
   const rulers = useRef<Rulers | null>(null);
   const rulerDown = useRef<((which: 'top' | 'left', e: PointerEvent) => void) | null>(null);
@@ -573,6 +575,9 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
         const frame = hostRef.current?.closest('.canvas-frame') ?? undefined;
         ink.current ??= { ink: cssColor('--_ink', frame), fill: cssColor('--_ink-fill', frame) };
         const shown = presentingRef.current ? null : d;
+        // Hover asks for no guides on every move: with none shown, there is nothing to clear or redraw.
+        if (!shown && !snapShown.current) return;
+        snapShown.current = !!shown;
         sc.overlay.showSnap(shown, sc.app.renderer.resolution, ink.current);
         pills.show(shown?.distances ?? []);
         sc.requestRender();
@@ -608,6 +613,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       off?.();
       handleClick.current = null;
       pills.destroy();
+      snapShown.current = false;
       scene.current?.overlay.showSnap(null, 1, ink.current ?? { ink: '', fill: '' });
       scene.current?.overlay.showSelection(null, 1, ink.current ?? { ink: '', fill: '' });
     };
@@ -619,7 +625,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
     const r = createRulers(el);
     rulers.current = r;
     r.onDown((which, e) => rulerDown.current?.(which, e));
-    const draw = () => {
+    /** `rulersOnly`: the pointer moved, so only the rulers' cursor mark changed; the canvas stays as drawn. */
+    const draw = (rulersOnly = false) => {
       const sc = scene.current;
       if (!sc) return;
       const v = viewRef.current;
@@ -634,28 +641,35 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
       const guides = on('guides') ? d.guides : [];
       r.setShown(on('rulers'));
       if (on('rulers')) r.draw({ cam, viewport: vp, dpr, cursor: rulerCursor.current, extent: selExtent.current, guides });
+      if (rulersOnly) return;
       const grid = on('layoutGrid') ? d.layoutGrid : null;
       const any = on('pixelGrid') || on('safeAreas') || !!grid || guides.length > 0;
       sc.overlay.showGrids(any ? { cam, viewport: vp, artboard: art.current, pixelGrid: on('pixelGrid'), layoutGrid: grid, safeAreas: on('safeAreas'), guides, hot: d.hot } : null, dpr, ink.current);
       sc.requestRender();
     };
     let raf = 0;
-    const soon = () => {
+    /** Whether the frame's draw covers the canvas overlays too, not only the rulers. */
+    let full = false;
+    const schedule = (all: boolean) => {
+      full ||= all;
       if (!raf) raf = requestAnimationFrame(() => {
         raf = 0;
-        draw();
+        const rulersOnly = !full;
+        full = false;
+        draw(rulersOnly);
       });
     };
+    const soon = () => schedule(true);
     drawOverlays.current = soon;
     const offCam = camera.subscribe(soon);
     const onMove = (e: PointerEvent) => {
       const b = el.getBoundingClientRect();
       rulerCursor.current = { x: e.clientX - b.left, y: e.clientY - b.top };
-      if (r.shown) soon();
+      if (r.shown) schedule(false);
     };
     const onLeave = () => {
       rulerCursor.current = null;
-      if (r.shown) soon();
+      if (r.shown) schedule(false);
     };
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerleave', onLeave);
@@ -1029,6 +1043,10 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           antialias: false,
           useBackBuffer: true, // the advanced blend modes (overlay, difference, lighten, darken) read the back buffer
           preference: 'webgl',
+          // Input is ours (features/input): Pixi's own pointer events hit-tested the whole scene on every
+          // move, most of a hover's cost on the 2,000-shape poster.
+          eventMode: 'none',
+          eventFeatures: { move: false, globalMove: false, click: false, wheel: false },
         });
         // Loaded with Pixi, not with the page: both only matter once the scene exists.
         const [{ createSettledLayer }, { createLiveLayer }, { createOverlay }, handles, { crispPass, slotPictures }] = await Promise.all([import('./settled-layer'), import('./live-layer'), import('./overlay'), import('./handles'), import('./crisp-run')]);

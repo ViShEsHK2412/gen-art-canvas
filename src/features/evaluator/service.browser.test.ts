@@ -54,8 +54,9 @@ describe('the evaluator worker', () => {
 
   it('reports timings for every demanded object, and bounds for each drawn one', async () => {
     const r = await inPage();
-    expect(Object.keys(r.timings).sort()).toEqual(['a', 'b', 'c']);
-    for (const t of Object.values(r.timings)) expect(t.geometry + t.style + t.raster).toBeGreaterThan(0);
+    expect([...r.timed].sort()).toEqual(['a', 'b', 'c']);
+    expect(r.timings).toHaveLength(9);
+    for (let i = 0; i < r.timed.length; i++) expect(r.timings[i * 3]! + r.timings[i * 3 + 1]! + r.timings[i * 3 + 2]!).toBeGreaterThan(0);
     expect(r.bounds.length).toBe(15);
     expect(r.order).toEqual(['a', 'b', 'c']);
   });

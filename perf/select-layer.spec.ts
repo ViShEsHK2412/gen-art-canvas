@@ -47,5 +47,5 @@ test('selecting a shape on the poster updates every view in 100 ms', async ({ pa
   await throttle(s, 1);
   console.log(`[perf] select a shape on the poster: ${fast.toFixed(0)} ms (4×: ${slow.toFixed(0)} ms)`);
   record('select.poster', fast, 'ms', 100);
-  record('select.poster.4x', slow, 'ms', 100, 'the Phase 2 gate');
+  record('select.poster.4x', slow, 'ms', 100);
 });

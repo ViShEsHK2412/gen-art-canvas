@@ -15,7 +15,7 @@ test('undo and redo reach the settled picture in 100 ms on doc M', async ({ page
   const doc = JSON.parse(readFileSync('tests/fixtures/reference-docs/m.json', 'utf8')) as { objects: Record<string, { kind: string }> };
   const shapes = Object.values(doc.objects).filter(o => o.kind === 'shape').length;
   await page.evaluate(d => window.__gac.openProject(d), doc);
-  await page.waitForFunction(n => Object.keys(((window.__gac as unknown as { evaluator?: Ev }).evaluator?.settled().result as { timings?: object } | null)?.timings ?? {}).length >= n, shapes, { timeout: 180_000 });
+  await page.waitForFunction(n => (((window.__gac as unknown as { evaluator?: Ev }).evaluator?.settled().result as { timed?: string[] } | null)?.timed ?? []).length >= n, shapes, { timeout: 180_000 });
   // Every sketch layer has its picture: timing while they still boot measures the boot.
   await waitForPictures(page, 180_000);
   await page.evaluate(() => window.__gac.transport.pause());

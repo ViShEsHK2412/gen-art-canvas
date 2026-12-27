@@ -31,6 +31,20 @@ describe('snap session feel (Graphite tunables)', () => {
     expect(s.update({ x: 77, y: 0 }, f()).offset.x).toBe(0); // 13: let go
   });
 
+  it('held on a snap, the next frame gives the same lines (the canvas keeps them); a new place, new ones', () => {
+    const f = slow();
+    const s = createSnapSession(moving, [target]);
+    const a = s.update({ x: 82, y: 0 }, f());
+    const b = s.update({ x: 81, y: 0 }, f());
+    expect(a.lines.length).toBeGreaterThan(0);
+    expect(b.offset.x).toBe(9);
+    expect(b.lines).toBe(a.lines);
+    expect(b.distances).toBe(a.distances);
+    const c = s.update({ x: 77, y: 0 }, f());
+    expect(c.lines).toEqual([]);
+    expect(c.distances).not.toBe(a.distances);
+  });
+
   it('scales with zoom: 8 screen px is 4 art px at 200%', () => {
     const f = slow();
     const s = createSnapSession(moving, [target]);
