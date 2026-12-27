@@ -83,6 +83,23 @@ describe('the latest-wins mailbox', () => {
     vi.useRealTimers();
   });
 
+  it('a drag (same frame and view, new document) lets the answer in flight land, then asks again', async () => {
+    vi.useFakeTimers();
+    const w = fakeApi(80);
+    const applied: EvalResult[] = [];
+    const box = new Mailbox(w.api, r => applied.push(r), timers);
+    for (let i = 0; i < 20; i++) {
+      box.request(ask(3));
+      await vi.advanceTimersByTimeAsync(16);
+    }
+    await vi.advanceTimersByTimeAsync(500);
+    expect(w.superseded).toHaveLength(0);
+    // Answers land during the drag (every 80 ms), and the last one is for the newest request.
+    expect(applied.length).toBeGreaterThanOrEqual(4);
+    expect(applied.at(-1)!.gen).toBe(box.latest);
+    vi.useRealTimers();
+  });
+
   it('a superseded answer is dropped', async () => {
     const r = ask();
     const close = vi.fn();

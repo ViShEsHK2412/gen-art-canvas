@@ -64,9 +64,27 @@ export const settledRuns = {
  * that changed move. Sketch layers are the viewport's to index, so they are left alone here.
  */
 let indexed = new Set<string>();
+let lastBounds: { bounds: Float32Array; order: readonly string[] } | null = null;
+const sameOrder = (a: readonly string[], b: readonly string[]) => a === b || (a.length === b.length && a.every((id, i) => id === b[i]));
 function indexBounds(result: EvalResult, doc: DocumentV2): void {
-  const seen = new Set<string>();
   const b = result.bounds;
+  const was = lastBounds;
+  lastBounds = { bounds: b, order: result.order };
+  // The same objects in the same order (a drag's answers): only the boxes that changed move, the
+  // moving one at most. Otherwise every Shape is placed again and the gone ones leave.
+  const sameEntries = (w: Float32Array) => {
+    for (let i = 0; i < b.length; i += 5) if (b[i] !== w[i]) return false;
+    return true;
+  };
+  if (was && was.bounds.length === b.length && sameOrder(was.order, result.order) && sameEntries(was.bounds)) {
+    for (let i = 0; i < b.length; i += 5) {
+      if (b[i + 1] === was.bounds[i + 1] && b[i + 2] === was.bounds[i + 2] && b[i + 3] === was.bounds[i + 3] && b[i + 4] === was.bounds[i + 4]) continue;
+      const id = result.order[b[i]!]!;
+      if (indexed.has(id)) sceneIndex.update(id, { x: b[i + 1]!, y: b[i + 2]!, w: b[i + 3]! - b[i + 1]!, h: b[i + 4]! - b[i + 2]! });
+    }
+    return;
+  }
+  const seen = new Set<string>();
   for (let i = 0; i < b.length; i += 5) {
     const id = result.order[b[i]!]!;
     if (doc.objects[id]?.kind !== 'shape') continue;
@@ -76,6 +94,11 @@ function indexBounds(result: EvalResult, doc: DocumentV2): void {
   for (const id of indexed) if (!seen.has(id)) sceneIndex.remove(id);
   indexed = seen;
 }
+
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+const sameViews = (a: readonly RunView[], b: readonly RunView[]) => a.length === b.length && a.every((v, i) => v.cacheKey === b[i]!.cacheKey && v.after === b[i]!.after && sameRect(v.rect, b[i]!.rect));
+const sameRuns = (a: readonly SettledRun[], b: readonly SettledRun[]) =>
+  a.length === b.length && a.every((r, i) => r.id === b[i]!.id && r.cacheKey === b[i]!.cacheKey && r.below === b[i]!.below && r.above === b[i]!.above && r.scale === b[i]!.scale && sameRect(r.rect, b[i]!.rect));
 
 /** Returns false when a picture the worker skipped is no longer cached (the next ask must send `have` again). */
 function take(result: EvalResult, doc: DocumentV2): boolean {
@@ -108,18 +131,27 @@ function take(result: EvalResult, doc: DocumentV2): boolean {
     }
     return { cacheKey: runs[i]!.cacheKey, after, rect: run.rect };
   });
-  let slowest: { name: string; ms: number } | null = null;
-  for (const [id, t] of Object.entries(result.timings)) {
+  // The slowest object by id first, its name once: 2,000 entries per answer arrive during a drag.
+  let slowId: string | null = null, slowMs = -1, objects = 0;
+  for (const id in result.timings) {
+    const t = result.timings[id]!;
     const ms = t.geometry + t.style + t.raster;
-    if (!slowest || ms > slowest.ms) slowest = { name: doc.objects[id]?.name ?? id, ms };
+    objects++;
+    if (ms > slowMs) {
+      slowId = id;
+      slowMs = ms;
+    }
   }
-  evaluated.slowest = slowest;
-  evaluated.objects = Object.keys(result.timings).length;
+  evaluated.slowest = slowId === null ? null : { name: doc.objects[slowId]?.name ?? slowId, ms: slowMs };
+  evaluated.objects = objects;
   evaluated.culled = result.culled;
   evaluated.drawn = result.order.length - result.culled;
   indexBounds(result, doc);
   const live: LiveDraw[] = result.live.map(l => ({ id: l.id, items: l.style, matrix: l.matrix, opacity: l.placement.opacity, blend: l.blend }));
-  settled = { frame: result.frame, runs, views, live, result };
+  // The same runs as shown keep their arrays: the viewport re-renders and re-orders its sprites only
+  // when they change, not on every answer of a drag (whose settled art stays put).
+  const keepViews = sameViews(settled.views, views);
+  settled = { frame: result.frame, runs: keepViews && sameRuns(settled.runs, runs) ? settled.runs : runs, views: keepViews ? settled.views : views, live, result };
   // The answer is for the document as it was asked about; a drag has moved on since. Its live objects
   // are placed where the document has them now, never a frame back.
   moveLive(doc);
@@ -232,6 +264,7 @@ export function useEvaluator(store: Pick<DocumentStore, 'getState' | 'subscribe'
       evaluated.slowest = null;
       evaluated.objects = 0;
       settled = { frame: 0, runs: [], views: [], live: [], result: null };
+      lastBounds = null;
       for (const fn of listeners) fn();
     };
   }, [active, store, clock, camera]);

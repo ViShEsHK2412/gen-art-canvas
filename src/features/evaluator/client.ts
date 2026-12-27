@@ -1,6 +1,9 @@
 // The main thread's side of the evaluator (1.14): a latest-wins mailbox. One request is in flight; one
-// pending slot is overwritten by newer requests; an answer older than the latest is dropped and its
-// bitmaps closed. During a gesture or scrub requests are drafts (half density); one final request
+// pending slot is overwritten by newer requests. A request for another frame or view supersedes the one
+// in flight, and an answer for a frame or view no longer asked for is dropped, its bitmaps closed. A
+// request that differs only by the document (a drag) lets the one in flight finish, and its answer is
+// shown: superseding on every drag frame meant no answer ever landed while the worker took longer than
+// a frame (2.20: a 2,000-shape poster on SwiftShader showed nothing new until release). During a gesture or scrub requests are drafts (half density); one final request
 // follows 150 ms after the last change, the same idle wait the crisp replay uses (1.16).
 import type { DocumentStore, PatchEvent } from '@/features/document/store';
 import type { EvalRequest, EvalResult, EvaluatorApi } from './protocol';
@@ -22,8 +25,14 @@ export function closeResult(r: EvalResult): void {
   for (const run of r.runs) run.bitmap?.close();
 }
 
+/** What an answer is for, apart from the document: the frame and the view. */
+const sightOf = (r: Pick<EvalRequest, 'frame' | 'view'>) => `${r.frame}|${r.view.rect.x},${r.view.rect.y},${r.view.rect.w},${r.view.rect.h}|${r.view.zoom}|${r.view.dpr}`;
+
 export class Mailbox {
   private gen = 0;
+  /** The newest request's sight: an older answer with the same one is still worth showing. */
+  private sight = '';
+  private flying = '';
   private inFlight: Promise<void> | null = null;
   private pending: EvalRequest | null = null;
   private finalTimer = 0;
@@ -56,9 +65,10 @@ export class Mailbox {
   }
 
   private post(r: EvalRequest): void {
+    this.sight = sightOf(r);
     if (this.inFlight) {
       this.pending = r; // overwrites an older pending request: only the newest matters
-      this.api.supersede(r.gen);
+      if (this.flying !== this.sight) this.api.supersede(r.gen);
       return;
     }
     this.run(r);
@@ -66,11 +76,13 @@ export class Mailbox {
 
   private run(r: EvalRequest): void {
     this.sent++;
+    const sight = sightOf(r);
+    this.flying = sight;
     this.inFlight = this.api
       .evaluate(r)
       .then(
         res => {
-          if (res.superseded || res.gen < this.gen) closeResult(res);
+          if (res.superseded || (res.gen < this.gen && sight !== this.sight)) closeResult(res);
           else this.apply(res);
         },
         err => this.onError(err),

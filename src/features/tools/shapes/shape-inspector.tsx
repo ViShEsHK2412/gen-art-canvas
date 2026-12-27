@@ -40,9 +40,16 @@ function specFor(meta: ParamMeta): ParamSpec {
   return spec.kind === 'number' && meta.unit === 'length' ? { ...spec, max: undefined } : spec;
 }
 
+/**
+ * The same shape for this panel: it shows the source, the style and the lock, never the transform, so a
+ * drag (a new object every frame, its transform changed) does not re-render the Style section's menus.
+ */
+const samePanel = (a: ShapeObject | null, b: ShapeObject | null) =>
+  a === b || (!!a && !!b && a.id === b.id && a.source === b.source && a.style === b.style && a.locked === b.locked && a.seed === b.seed);
+
 /** A selected shape's panel: its Shape rows (a live shape) and its Style section. */
 export function ShapeInspector({ store, frame }: { store: DocumentStore; frame: number }) {
-  const shape = useDoc(store, shapeIn);
+  const shape = useDoc(store, shapeIn, samePanel);
   if (!shape) return null;
   const apply = (recipe: Recipe, merge?: string) => store.apply(recipe, { label: 'Edit style', ...(merge ? { mergeKey: merge } : {}) });
   return (
@@ -70,8 +77,12 @@ function LiveRows({ store, shape, frame }: { store: DocumentStore; shape: Live; 
   const values = resolveObjectParams(params, metas, contextAt(frame, shape.id, shape.seed));
   const valueOf = (key: string): ParamValue | undefined => values[key];
   const shown = (m: ParamMeta) => !m.visibleWhen || m.visibleWhen.equals.includes(valueOf(m.visibleWhen.key) as ParamValue);
-  const set = (key: string, value: ParamValue) =>
-    store.apply(setLiveValues(shape, { [key]: value }, frame), { mergeKey: `shape:${shape.id}:${key}`, label: 'Edit shape' });
+  const set = (key: string, value: ParamValue) => {
+    // The shape as it is now: the panel's copy can hold an older transform (samePanel ignores it).
+    const now = store.getState().doc.objects[shape.id];
+    if (now?.kind !== 'shape') return;
+    store.apply(setLiveValues(now, { [key]: value }, frame), { mergeKey: `shape:${shape.id}:${key}`, label: 'Edit shape' });
+  };
   const row = (m: ParamMeta) => {
     const p = params[m.key];
     if (!p) return null;

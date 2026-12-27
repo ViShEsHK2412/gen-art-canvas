@@ -28,7 +28,7 @@ test('“Add test shape” runs the evaluator worker; the HUD shows its time and
   const line = page.locator('.hud dt', { hasText: 'Evaluator' }).locator('xpath=following-sibling::dd[1]');
   await expect(line).toHaveText(/ms · Test shape/);
   // Undo removes the second Shape: the evaluator answers again, with one Shape (the sketch layer is timed too).
-  await page.getByRole('button', { name: /^Undo/ }).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.waitForFunction(() => Object.keys((window.__gac as unknown as Gac).evaluator?.settled().result?.timings ?? {}).filter(k => k.startsWith('o-')).length === 1);
 });
 
