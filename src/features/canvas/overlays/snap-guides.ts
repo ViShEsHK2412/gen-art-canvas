@@ -24,10 +24,10 @@ const TICK = 4;
 const snap = (v: number, dpr: number) => (Math.round(v * dpr - 0.5) + 0.5) / dpr;
 const sp = (p: Pt, dpr: number): [number, number] => [snap(p[0], dpr), snap(p[1], dpr)];
 
-function cross(g: PixiGraphics, p: Pt, dpr: number, color: string): void {
+/** Traces a × at `p`; the caller strokes every × at once. */
+function cross(g: PixiGraphics, p: Pt, dpr: number): void {
   const [x, y] = sp(p, dpr);
   g.moveTo(x - CROSS, y - CROSS).lineTo(x + CROSS, y + CROSS).moveTo(x + CROSS, y - CROSS).lineTo(x - CROSS, y + CROSS);
-  g.stroke({ color, alpha: GUIDE_ALPHA, width: 1, pixelLine: true });
 }
 
 /** A line with a short tick across each end. */
@@ -47,8 +47,16 @@ export function drawSnapGuides(g: PixiGraphics, d: SnapDraw, dpr: number, c: Ove
   for (const pts of d.points) {
     if (pts.length < 2) continue;
     line(g, sp(pts[0]!, dpr), sp(pts[pts.length - 1]!, dpr), dpr, c.ink, GUIDE_ALPHA);
-    for (const p of pts) cross(g, p, dpr, c.ink);
   }
+  // One stroke for every ×, in one colour: a line through 40 shapes of the poster made 120 strokes a
+  // frame, and Pixi built each as its own batch. The pixels are the same (one ink, one alpha).
+  let crosses = 0;
+  for (const pts of d.points) {
+    if (pts.length < 2) continue;
+    for (const p of pts) cross(g, p, dpr);
+    crosses += pts.length;
+  }
+  if (crosses) g.stroke({ color: c.ink, alpha: GUIDE_ALPHA, width: 1, pixelLine: true });
   for (const l of d.gaps) ticked(g, l.from, l.to, dpr, c.ink);
   for (const m of d.distances) ticked(g, m.from, m.to, dpr, c.ink);
 }
