@@ -1,5 +1,6 @@
 import { lazy, useState, type ComponentType } from 'react';
 import type { ExportDialogProps } from '@/features/export/export-dialog';
+import type { RenderSvg } from '@/lib/render-types';
 import { whenIdle } from '@/lib/idle';
 
 // The heavy panels (CodeMirror, xyflow, the timeline, the export pipeline with mediabunny, command search) load on
@@ -31,9 +32,10 @@ const timeline = lazyPanel(() => import('@/components/timeline').then(m => m.Tim
 const search = lazyPanel(() => import('@/features/input/command-search').then(m => m.default));
 /** The export dialog with the offline renderers it is given, all loaded together. */
 const exporter = lazyPanel(() =>
-  Promise.all([import('@/features/export/export-dialog'), import('@/features/sketch-host/render-frames'), import('@/features/sketch-host/render-svg')]).then(([d, f, s]) => {
+  Promise.all([import('@/features/export/export-dialog'), import('@/features/sketch-host/render-frames'), import('@/features/sketch-host/render-svg'), import('@/features/svg/svg-client')]).then(([d, f, s, w]) => {
+    const renderSvg: RenderSvg = o => s.renderSvg({ ...o, write: w.writeDocumentSvg });
     function ExportDialogWithRenderers(props: Omit<ExportDialogProps, 'render' | 'renderSvg'>) {
-      return <d.ExportDialog {...props} render={f.renderFrames} renderSvg={s.renderSvg} />;
+      return <d.ExportDialog {...props} render={f.renderFrames} renderSvg={renderSvg} />;
     }
     return ExportDialogWithRenderers;
   }),

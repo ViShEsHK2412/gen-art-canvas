@@ -1,0 +1,49 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`SVG writer: one golden per shape kind (2.18) > ellipse 1`] = `
+"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1000" height="1000" viewBox="0 0 1000 1000" style="isolation:isolate">
+<g data-gac-run="" style="isolation:isolate"><g id="e" inkscape:label="e" data-gac-object="e" data-gac-kind="ellipse" data-gac-params="{&#34;w&#34;:100,&#34;h&#34;:60,&#34;start&#34;:0,&#34;end&#34;:360,&#34;inner&#34;:0}" transform="matrix(1 0 0 1 200 150)"><path d="M100,30C100,46.56854 77.61423,60 50,60C22.38576,60 0,46.56854 0,30C0,13.43146 22.38576,0 50,0C77.61423,0 100,13.43146 100,30Z" data-gac-shape="e" data-gac-item="f-1" fill="#d62828"/></g></g>
+</svg>
+"
+`;
+
+exports[`SVG writer: one golden per shape kind (2.18) > path 1`] = `
+"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1000" height="1000" viewBox="0 0 1000 1000" style="isolation:isolate">
+<g data-gac-run="" style="isolation:isolate"><g id="a" inkscape:label="a" data-gac-object="a" data-gac-kind="path" data-gac-points="s43=0:corner,1:corner,2:corner,3:corner" transform="matrix(1 0 0 1 0 0)"><path d="M0,0C0,0 50,0 50,0C50,0 50,40 50,40C50,40 0,40 0,40C0,40 0,0 0,0Z" data-gac-shape="a" data-gac-item="f-1" fill="#003049"/><path d="M0,0C0,0 50,0 50,0C50,0 50,40 50,40C50,40 0,40 0,40C0,40 0,0 0,0Z" data-gac-shape="a" data-gac-item="s-1" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="bevel"/></g></g>
+</svg>
+"
+`;
+
+exports[`SVG writer: one golden per shape kind (2.18) > polygon 1`] = `
+"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1000" height="1000" viewBox="0 0 1000 1000" style="isolation:isolate">
+<g data-gac-run="" style="isolation:isolate"><g id="p" inkscape:label="p" data-gac-object="p" data-gac-kind="polygon" data-gac-params="{&#34;w&#34;:100,&#34;h&#34;:100,&#34;sides&#34;:6,&#34;radius&#34;:0,&#34;cornerKind&#34;:&#34;round&#34;}" transform="matrix(1 0 0 1 200 150)"><path d="M50,0C50,0 100,25 100,25C100,25 100,75 100,75C100,75 50,100 50,100C50,100 0,75 0,75C0,75 0,25 0,25C0,25 50,0 50,0Z" data-gac-shape="p" data-gac-item="f-1" fill="#d62828"/></g></g>
+</svg>
+"
+`;
+
+exports[`SVG writer: one golden per shape kind (2.18) > rect with a radius too big for <rect> 1`] = `
+"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1000" height="1000" viewBox="0 0 1000 1000" style="isolation:isolate">
+<g data-gac-run="" style="isolation:isolate"><g id="r" inkscape:label="r" data-gac-object="r" data-gac-kind="rect" data-gac-params="{&#34;w&#34;:120,&#34;h&#34;:80,&#34;radius&#34;:50,&#34;cornerKind&#34;:&#34;round&#34;,&#34;radiusLinked&#34;:true,&#34;radius_tl&#34;:0,&#34;kind_tl&#34;:&#34;round&#34;,&#34;radius_tr&#34;:0,&#34;kind_tr&#34;:&#34;round&#34;,&#34;radius_br&#34;:0,&#34;kind_br&#34;:&#34;round&#34;,&#34;radius_bl&#34;:0,&#34;kind_bl&#34;:&#34;round&#34;}" transform="matrix(1 0 0 1 200 150)"><path d="M0,40C0,17.90861 17.90861,0 40,0C40,0 80,0 80,0C102.09139,0 120,17.90861 120,40C120,40 120,40 120,40C120,62.09139 102.09139,80 80,80C80,80 40,80 40,80C17.90861,80 0,62.09139 0,40C0,40 0,40 0,40Z" data-gac-shape="r" data-gac-item="f-1" fill="#d62828"/></g></g>
+</svg>
+"
+`;
+
+exports[`SVG writer: one golden per shape kind (2.18) > rect with four equal round corners 1`] = `
+"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1000" height="1000" viewBox="0 0 1000 1000" style="isolation:isolate">
+<g data-gac-run="" style="isolation:isolate"><g id="r" inkscape:label="r" data-gac-object="r" data-gac-kind="rect" data-gac-params="{&#34;w&#34;:120,&#34;h&#34;:80,&#34;radius&#34;:12,&#34;cornerKind&#34;:&#34;round&#34;,&#34;radiusLinked&#34;:true,&#34;radius_tl&#34;:0,&#34;kind_tl&#34;:&#34;round&#34;,&#34;radius_tr&#34;:0,&#34;kind_tr&#34;:&#34;round&#34;,&#34;radius_br&#34;:0,&#34;kind_br&#34;:&#34;round&#34;,&#34;radius_bl&#34;:0,&#34;kind_bl&#34;:&#34;round&#34;}" transform="matrix(1 0 0 1 200 150)"><rect width="120" height="80" rx="12" data-gac-shape="r" data-gac-item="f-1" fill="#d62828"/></g></g>
+</svg>
+"
+`;
+
+exports[`SVG writer: one golden per shape kind (2.18) > star 1`] = `
+"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="1000" height="1000" viewBox="0 0 1000 1000" style="isolation:isolate">
+<g data-gac-run="" style="isolation:isolate"><g id="s" inkscape:label="s" data-gac-object="s" data-gac-kind="star" data-gac-params="{&#34;w&#34;:100,&#34;h&#34;:100,&#34;sides&#34;:5,&#34;inner&#34;:0.5,&#34;radius&#34;:0,&#34;cornerKind&#34;:&#34;round&#34;}" transform="matrix(1 0 0 1 200 150)"><path d="M50,0C50,0 65.45085,32.91796 65.45085,32.91796C65.45085,32.91796 100,38.1966 100,38.1966C100,38.1966 75,63.81966 75,63.81966C75,63.81966 80.9017,100 80.9017,100C80.9017,100 50,82.91796 50,82.91796C50,82.91796 19.0983,100 19.0983,100C19.0983,100 25,63.81966 25,63.81966C25,63.81966 0,38.1966 0,38.1966C0,38.1966 34.54915,32.91796 34.54915,32.91796C34.54915,32.91796 50,0 50,0Z" data-gac-shape="s" data-gac-item="f-1" fill="#d62828"/></g></g>
+</svg>
+"
+`;

@@ -222,7 +222,10 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
       c.getContext('2d')!.drawImage(frame.canvas, 0, 0);
       return c.toDataURL('image/png');
     });
-    exposeForTests('exportSvg', async (width: number, height: number) => (await (await import('@/features/sketch-host/render-svg')).renderSvg({ doc: current(), width, height, background: 'black', frame: 0, signal: new AbortController().signal })).svg);
+    exposeForTests('exportSvg', async (width: number, height: number, background: 'black' | 'transparent' = 'black') => {
+      const [s, w] = await Promise.all([import('@/features/sketch-host/render-svg'), import('@/features/svg/svg-client')]);
+      return (await s.renderSvg({ doc: current(), write: w.writeDocumentSvg, width, height, background, frame: 0, signal: new AbortController().signal })).svg;
+    });
     exposeForTests('exportHtml', async (width: number, height: number) => (await import('@/features/export/html-page')).buildHtmlPage(current(), { width, height }, 'Test'));
   }, [store, pool, current, dispatch, undo, redo]);
   const layout = useLayout();

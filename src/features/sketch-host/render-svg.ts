@@ -1,13 +1,16 @@
-import { layerParamsAt, layerTransformAt, paramsAnimated } from '@/features/document/views';
+import { fromLegacy } from '@/features/document/migrate';
+import { emptyDocument } from '@/lib/document';
+import { layerParamsAt, layerTransformAt, paramsAnimated, sourceDocument } from '@/features/document/views';
 import { isTransformKey } from '@/lib/transform';
 import { libraryUrls } from '@/lib/libraries';
-import { RenderCancelled, RenderError, renderLayers, renderStack, type RenderSvg } from '@/lib/render-types';
+import { CSS_BLEND } from '@/lib/compose';
+import { RenderCancelled, RenderError, renderLayers, renderStack, type RenderDocument, type SvgRender, type SvgRenderOptions, type WriteSvgDocument } from '@/lib/render-types';
 import { placement } from '@/lib/transform';
 import { FPS, type HostStatus } from '@/lib/sketch-types';
 import { SketchHost } from './host';
+import { renderFrames } from './render-frames';
 import { guestUrl } from './host-pool';
 
-const CSS_BLEND = { normal: '', add: 'plus-lighter', screen: 'screen', multiply: 'multiply', overlay: 'overlay', difference: 'difference', lighten: 'lighten', darken: 'darken', 'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light', 'soft-light': 'soft-light', exclusion: 'exclusion' } as const;
 /** Shapes in recorded SVG: each subpath (an M in path data) and each text run. */
 const countShapes = (svg: string) => {
   let n = (svg.match(/<text /g) ?? []).length;
@@ -47,23 +50,64 @@ function recordLayer(host: SketchHost, name: string, frame: number, signal: Abor
   });
 }
 
+/** A layer picture as a PNG data URL. */
+async function pngUrl(bitmap: ImageBitmap): Promise<string> {
+  const c = new OffscreenCanvas(bitmap.width, bitmap.height);
+  c.getContext('2d')!.drawImage(bitmap, 0, 0);
+  const bytes = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:image/png;base64,${btoa(bin)}`;
+}
+
+/** The pictures of `ids` at `frame`, one artboard pixel per unit (D-2h: sketches with no vectors). */
+async function rasterize(doc: RenderDocument, ids: readonly string[], width: number, height: number, frame: number, signal: AbortSignal): Promise<Map<string, { body: string; w: number; h: number }>> {
+  const out = new Map<string, { body: string; w: number; h: number }>();
+  const only = new Set(ids);
+  await renderFrames({
+    doc: { ...doc, layers: doc.layers.filter(l => only.has(l.id)) },
+    width,
+    height,
+    artboard: { width, height },
+    density: 1,
+    background: 'transparent',
+    frames: [frame],
+    signal,
+    onLayers: async (items, _i, layerIds) => {
+      for (let k = 0; k < items.length; k++) {
+        const { bitmap, mask } = items[k]!;
+        mask?.bitmap.close();
+        const id = layerIds[k]!;
+        if (only.has(id) && !out.has(id)) out.set(id, { body: `<image width="${bitmap.width}" height="${bitmap.height}" href="${await pngUrl(bitmap)}"/>`, w: bitmap.width, h: bitmap.height });
+        bitmap.close();
+      }
+    },
+  });
+  return out;
+}
+
 /**
- * Records the artboard at one frame as an SVG. Each visible layer runs again from frame 0 with its
- * drawing recorded, then is placed the way the viewport places it (fitted and centred), with its
- * opacity and blend mode. PixiJS layers draw with WebGL and have no vector form.
+ * Writes the artboard at one frame as an SVG (2.18). Each visible sketch layer runs again from frame 0
+ * with its drawing recorded and is placed the way the viewport places it, with its opacity, blend and
+ * mask; one with nothing to record (a PixiJS layer, or drawing the recorder cannot follow) is written
+ * as a picture instead (D-2h). Shapes, and the order of everything, come from the document writer.
  */
-export const renderSvg: RenderSvg = async ({ doc, width, height, background, frame, signal }) => {
+export const renderSvg = async ({ doc, write, width, height, background, frame, signal }: SvgRenderOptions & { write: WriteSvgDocument }): Promise<SvgRender> => {
+  // A view from the store carries its v2 document; a bare v1 document (old tests, golden fixtures) is migrated.
+  const v2 = sourceDocument(doc) ?? fromLegacy({ ...emptyDocument(), ...doc }, 'Untitled').doc;
   const layers = renderLayers(doc);
-  if (!layers.length) throw new RenderError('Nothing to export: every layer is hidden or has no code that runs.');
-  const pixi = layers.filter(l => l.runtime === 'pixi');
-  if (pixi.length) throw new RenderError(`${pixi.map(l => l.name).join(', ')} ${pixi.length === 1 ? 'is a PixiJS layer' : 'are PixiJS layers'}, drawn with WebGL, so there are no shapes to save. Hide ${pixi.length === 1 ? 'it' : 'them'} to export the rest.`);
-  const groups: string[] = [];
+  if (!layers.length && !Object.values(v2.objects).some(o => o.kind === 'shape' && o.visible)) throw new RenderError('Nothing to export: every layer is hidden or has no code that runs.');
   const notes: string[] = [];
   let shapes = 0;
-  /** Each recorded layer: its drawing (inner SVG markup) and its own size. */
+  /** Each layer's drawing (inner SVG markup) and its own size. */
   const recorded = new Map<string, { body: string; w: number; h: number }>();
+  const pictures: string[] = [];
   for (const layer of layers) {
     if (signal.aborted) throw new RenderCancelled();
+    if (layer.runtime === 'pixi') {
+      pictures.push(layer.id);
+      continue;
+    }
     const tracks = doc.tracks.filter(t => t.layerId === layer.id && t.keys.length > 0 && !isTransformKey(t.param));
     const host = new SketchHost({
       runtime: layer.runtime,
@@ -81,7 +125,7 @@ export const renderSvg: RenderSvg = async ({ doc, width, height, background, fra
     try {
       const r = await recordLayer(host, layer.name, frame, signal);
       if (!r.svg) {
-        notes.push(`${layer.name}: left out, ${r.notes.join(', ')}`);
+        pictures.push(layer.id);
         continue;
       }
       if (r.truncated) notes.push(`${layer.name}: stopped at 400,000 shapes, so later shapes are missing`);
@@ -96,13 +140,17 @@ export const renderSvg: RenderSvg = async ({ doc, width, height, background, fra
       host.dispose();
     }
   }
-  const esc = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+  if (pictures.length) {
+    for (const [id, p] of await rasterize(doc, pictures, width, height, frame, signal)) recorded.set(id, p);
+    notes.push(`${pictures.length} sketch ${pictures.length === 1 ? 'layer' : 'layers'} exported as ${pictures.length === 1 ? 'an image' : 'images'}`);
+  }
   const place = (l: (typeof layers)[number]) => {
     const r = recorded.get(l.id)!;
     const m = placement(r.w, r.h, width, height, layerTransformAt(l, frame, doc.tracks));
     return `<g transform="matrix(${m.map(v => +v.toFixed(6)).join(' ')})">${r.body}</g>`;
   };
   const defs: string[] = [];
+  const sketches: Record<string, string> = {};
   for (const item of renderStack(doc)) {
     const layer = item.layer;
     if (!recorded.has(layer.id)) continue;
@@ -119,10 +167,13 @@ export const renderSvg: RenderSvg = async ({ doc, width, height, background, fra
       maskAttr = ` mask="url(#${id})"`;
     } else if (item.mask) notes.push(`${layer.name}: its mask could not be saved as shapes, so it is unmasked`);
     const attrs = `${item.opacity < 1 ? ` opacity="${+item.opacity.toFixed(4)}"` : ''}${blend ? ` style="mix-blend-mode:${blend}"` : ''}${maskAttr}`;
-    groups.push(`<g id="${layer.id}" data-name="${esc(layer.name)}"${attrs}>${place(layer)}</g>`);
+    sketches[layer.id] = `<g${attrs}>${place(layer)}</g>`;
   }
-  if (!groups.length) throw new RenderError(`Nothing could be saved as shapes. ${notes.join('. ')}.`);
-  const bg = background === 'black' ? `<rect width="${width}" height="${height}" fill="#000"/>` : '';
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"${groups.length > 1 || bg ? ' style="isolation:isolate"' : ''}>\n<!-- Frame ${frame}, recorded by gen-art-canvas. -->\n${defs.length ? `<defs>${defs.join('')}</defs>\n` : ''}${bg}${groups.join('\n')}\n</svg>\n`;
-  return { svg, shapes, notes };
+  try {
+    const r = await write({ doc: v2, frame, width, height, background, sketches, defs }, signal);
+    return { svg: r.svg, shapes: shapes + r.elements, notes: [...notes, ...r.notes] };
+  } catch (err) {
+    if (signal.aborted) throw new RenderCancelled();
+    throw new RenderError(`The SVG could not be written: ${err instanceof Error ? err.message : String(err)}`);
+  }
 };

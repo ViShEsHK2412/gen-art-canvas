@@ -102,9 +102,9 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
 
   const seconds = doc.duration / FPS;
   const layers = renderLayers(doc);
-  // Shapes are drawn by the export worker (PNG, video, GIF); the SVG and the web page record sketches only.
+  // Shapes are drawn by the export worker (PNG, video, GIF) and written by the SVG writer; the web page records sketches only.
   const v2 = sourceDocument(doc);
-  const shapesDrawn = format !== 'svg' && format !== 'html' && !!v2 && Object.values(v2.objects).some(o => o.kind === 'shape' && o.visible);
+  const shapesDrawn = format !== 'html' && !!v2 && Object.values(v2.objects).some(o => o.kind === 'shape' && o.visible);
   const empty = !layers.length && !shapesDrawn;
   const animated = isAnimated(format);
   const rates = RATES[format === 'gif' ? 'gif' : 'video'];
@@ -121,7 +121,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
   const to = Math.min(doc.duration - 1, Math.max(from, Math.round(endS * FPS) - 1));
   const frameCount = animated ? Math.floor((to - from) / Math.round(FPS / rate)) + 1 : 1;
   const transparent = background === 'transparent' && (format === 'png' || format === 'png-sequence' || format === 'svg');
-  // PixiJS draws with WebGL: nothing to record as shapes.
+  // PixiJS draws with WebGL: nothing to record as shapes, so the SVG embeds its picture (D-2h).
   const webgl = format === 'svg' ? layers.filter(l => l.runtime === 'pixi') : [];
   const folders = typeof (window as unknown as PickerWindow).showDirectoryPicker === 'function';
 
@@ -249,7 +249,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
     ) : (
       <>
         <Button onClick={close}>Cancel</Button>
-        <Button variant="primary" icon="export" disabled={empty || !!support || webgl.length > 0} onClick={() => void start_()}>
+        <Button variant="primary" icon="export" disabled={empty || !!support} onClick={() => void start_()}>
           Export {format === 'html' ? 'page' : format === 'png' ? 'PNG' : format === 'png-sequence' ? `${count(frameCount)} PNGs` : formatInfo(format).ext.toUpperCase()}
         </Button>
       </>
@@ -327,9 +327,9 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
             />
           )}
           {webgl.length > 0 && (
-            <Message tone="error" title="PixiJS layers cannot be saved as SVG">
+            <Message tone="info" title="PixiJS layers are saved as images">
               <span className="wrap-anywhere">
-                {webgl.length > 3 ? `${webgl.slice(0, 3).map(l => l.name).join(', ')} and ${webgl.length - 3} more` : webgl.map(l => l.name).join(', ')} {webgl.length === 1 ? 'draws' : 'draw'} with WebGL, so there are no shapes to record. Hide {webgl.length === 1 ? 'it' : 'them'} to export the other layers, or export a PNG.
+                {webgl.length > 3 ? `${webgl.slice(0, 3).map(l => l.name).join(', ')} and ${webgl.length - 3} more` : webgl.map(l => l.name).join(', ')} {webgl.length === 1 ? 'draws' : 'draw'} with WebGL, so there are no shapes to record. The SVG holds {webgl.length === 1 ? 'its picture' : 'their pictures'} instead, at the artboard's size.
               </span>
             </Message>
           )}
@@ -357,7 +357,7 @@ export function ExportDialog({ open, onClose, doc, render, renderSvg, artboard, 
           {format === 'svg' && (
             <p className="text-caption text-fg-tertiary">
               {artboard.width} × {artboard.height}
-              {layers.length ? `, ${layers.length} ${layers.length === 1 ? 'layer' : 'layers'}` : ''}. Paths and text are saved as shapes that stay sharp at any size, for print, plotters and editing in Illustrator, Figma or Inkscape. Images, pixel effects and gradients are not; the dialog lists any it meets.
+              {layers.length ? `, ${layers.length} ${layers.length === 1 ? 'layer' : 'layers'}` : ''}. Shapes, paths, gradients and text are saved as vectors that stay sharp at any size, for print, plotters and editing in Illustrator, Figma or Inkscape. A sketch whose drawing cannot be recorded is saved as an image; the dialog lists any it meets.
             </p>
           )}
           {format !== 'html' && format !== 'svg' && (

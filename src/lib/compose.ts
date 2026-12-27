@@ -18,6 +18,9 @@ export const OPERATION: Record<BlendMode, GlobalCompositeOperation> = {
   exclusion: 'exclusion',
 };
 
+/** CSS mix-blend-mode for each blend, as SVG writes it ('add' is the canvas's lighter). */
+export const CSS_BLEND: Record<BlendMode, string> = { normal: '', add: 'plus-lighter', screen: 'screen', multiply: 'multiply', overlay: 'overlay', difference: 'difference', lighten: 'lighten', darken: 'darken', 'color-dodge': 'color-dodge', 'color-burn': 'color-burn', 'hard-light': 'hard-light', 'soft-light': 'soft-light', exclusion: 'exclusion' };
+
 export interface ComposeItem {
   bitmap: ImageBitmap;
   opacity: number;

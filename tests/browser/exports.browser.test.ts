@@ -4,6 +4,7 @@ import { PRESETS } from '@/lib/presets';
 import { RenderCancelled, type RenderDocument } from '@/lib/render-types';
 import { renderFrames } from '@/features/sketch-host/render-frames';
 import { renderSvg } from '@/features/sketch-host/render-svg';
+import { writeDocumentSvg as write } from '@/features/svg/svg-client';
 import { hashPixels } from '@/test/helpers';
 import { checkSupport, type ExportFormat, type ExportSettings } from '@/features/export/encode';
 import { runExport } from '@/features/export/export-client';
@@ -223,15 +224,19 @@ describe('exports (real workers, real encoders)', { timeout: 60_000 }, () => {
   }
 
   it('SVG: parses, with the artboard as its viewBox', async () => {
-    const { svg } = await renderSvg({ doc: starter(), width: SIZE, height: SIZE, background: 'black', frame: 0, signal: new AbortController().signal });
+    const { svg } = await renderSvg({ doc: starter(), write, width: SIZE, height: SIZE, background: 'black', frame: 0, signal: new AbortController().signal });
     const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
     expect(parsed.querySelector('parsererror')).toBeNull();
     expect(parsed.documentElement.getAttribute('viewBox')).toBe(`0 0 ${SIZE} ${SIZE}`);
   });
 
-  it('SVG: refuses a PixiJS layer with the existing message', async () => {
+  it('SVG: a PixiJS layer is saved as its picture (D-2h)', async () => {
     const pixi = PRESETS.find(p => p.runtime === 'pixi')!;
     const doc: RenderDocument = { layers: [layerFromPreset(pixi, [], 1)], tracks: [] };
-    await expect(renderSvg({ doc, width: SIZE, height: SIZE, background: 'black', frame: 0, signal: new AbortController().signal })).rejects.toThrow('drawn with WebGL');
+    const r = await renderSvg({ doc, write, width: SIZE, height: SIZE, background: 'black', frame: 0, signal: new AbortController().signal });
+    const parsed = new DOMParser().parseFromString(r.svg, 'image/svg+xml');
+    expect(parsed.querySelector('parsererror')).toBeNull();
+    expect(parsed.querySelector('image')?.getAttribute('href')).toMatch(/^data:image\/png;base64,/);
+    expect(r.notes).toContain('1 sketch layer exported as an image');
   });
 });

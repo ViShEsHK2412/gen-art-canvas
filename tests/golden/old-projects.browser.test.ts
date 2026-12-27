@@ -7,6 +7,7 @@ import { fromProjectFile, type ProjectFile } from '@/features/project-io/project
 import { toProjectFile } from '@/test/v1-writer';
 import { renderFrames } from '@/features/sketch-host/render-frames';
 import { renderSvg } from '@/features/sketch-host/render-svg';
+import { writeDocumentSvg as write } from '@/features/svg/svg-client';
 import { emptyDocument, layerFromPreset, type DocumentState } from '@/lib/document';
 import { reduce } from '@/test/v1-reduce';
 import { loadLibrary } from '@/lib/palettes';
@@ -90,7 +91,7 @@ async function exportHash(doc: DocumentState, format: (typeof FORMATS)[number]):
   const artboard = artboardOf(doc);
   if (format === 'svg') {
     try {
-      const { svg } = await renderSvg({ doc, width: artboard.width, height: artboard.height, background: 'black', frame: 0, signal: signal() });
+      const { svg } = await renderSvg({ doc, write, width: artboard.width, height: artboard.height, background: 'black', frame: 0, signal: signal() });
       return sha(new TextEncoder().encode(svg));
     } catch (e) {
       return `refused: ${(e as Error).message}`; // a PixiJS layer has no shapes to save

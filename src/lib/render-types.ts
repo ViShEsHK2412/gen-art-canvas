@@ -51,6 +51,23 @@ export interface RenderOptions {
 /** Renders document frames offline, separate from the preview (provided by the sketch host). */
 export type RenderFrames = (opts: RenderOptions) => Promise<void>;
 
+/** What the SVG document writer (2.18) needs: the v2 document and each sketch layer's placed markup. */
+export interface SvgDocumentRequest {
+  /** The v2 document behind the view (`sourceDocument`). */
+  doc: object;
+  frame: number;
+  width: number;
+  height: number;
+  background: Background;
+  /** Each sketch layer's placed markup, by object id. */
+  sketches: Record<string, string>;
+  /** <defs> content that markup refers to (masks, filters). */
+  defs: string[];
+}
+
+/** Writes the whole document SVG (the svg feature's worker; the app passes it in). */
+export type WriteSvgDocument = (request: SvgDocumentRequest, signal?: AbortSignal) => Promise<{ svg: string; elements: number; notes: string[] }>;
+
 export interface SvgRenderOptions {
   doc: RenderDocument;
   /** Artboard size, in sketch units. */
