@@ -47,7 +47,7 @@ import { ArtboardSettings } from '@/components/artboard-settings';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, pickFolder, pickProjectFile, saveSingleFile, saveToFolder, type Opened } from '@/features/project-io/storage';
 import { fromLegacy } from '@/features/document/migrate';
-import type { StoreState } from '@/features/document/store';
+import type { HistoryView, StoreState } from '@/features/document/store';
 import { settledRuns, useEvaluator } from './use-evaluator';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
 import { createCamera } from '@/features/canvas/camera';
@@ -113,6 +113,9 @@ interface Confirm {
   run: () => void;
 }
 
+/** Undo History rows are the same when the position and every label are. */
+const sameRows = (a: HistoryView, b: HistoryView) => a.index === b.index && a.entries.length === b.entries.length && a.entries.every((e, i) => e.label === b.entries[i]!.label);
+
 /** Dev builds count React commits per panel (window.__gac.perf.commits), for "no commit during a gesture" checks. */
 const onCommit: ProfilerOnRenderCallback = id => {
   commits[id] = (commits[id] ?? 0) + 1;
@@ -139,7 +142,9 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const adjustOpen = useRef<(() => boolean) | null>(null);
   const adjustCorner = useMemo(() => <AdjustLastHost adjuster={adjuster} openRef={adjustOpen} />, [adjuster]);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const historyRows = useSyncExternalStore(store.doc.subscribe, store.doc.getHistory);
+  // Only what the list shows: a scrub merges into the top step every frame (a new snapshot, same rows),
+  // and re-rendering the editor for it was found at the Phase 2 gate (e2e slices).
+  const historyRows = useSlice(store.doc.subscribe, store.doc.getHistory, h => h, sameRows);
   // Scrubs apply once a frame, the latest value per field; any other change applies what waits first.
   const [frames] = useState(() => createFrameDispatch());
   // The canvas camera: outside the document (never in undo) and outside React state.
