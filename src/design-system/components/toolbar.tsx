@@ -3,6 +3,7 @@ import { cn } from '../cn';
 import type { IconName } from '../icon-names';
 import { keyshortcuts } from './button';
 import { Icon } from './icon';
+import { Menu } from './menu';
 import { Tooltip } from './tooltip';
 
 export interface ToolbarProps {
@@ -94,5 +95,50 @@ export function ToolButton({ icon, label, shortcut, pressed, disabled, onClick }
     <Tooltip label={label} shortcut={shortcut} side="right">
       {button}
     </Tooltip>
+  );
+}
+
+export interface ToolMenuItem {
+  id: string;
+  icon: IconName;
+  label: string;
+  shortcut?: readonly string[];
+}
+
+export interface ToolMenuButtonProps {
+  /** The choices, one of which the button shows. */
+  items: readonly ToolMenuItem[];
+  /** The id the button shows and picks on a click: the last one chosen. */
+  current: string;
+  /** The family's name ("Shapes"): the menu trigger is "More shapes" from it. */
+  label: string;
+  pressed: boolean;
+  onPick: (id: string) => void;
+}
+
+/**
+ * A family of tools as one block (Figma's shape tools): the button picks the last one chosen; the strip
+ * under it opens a menu of the rest, to the right of a vertical tool strip.
+ */
+export function ToolMenuButton({ items, current, label, pressed, onPick }: ToolMenuButtonProps) {
+  const shown = items.find(i => i.id === current) ?? items[0]!;
+  return (
+    <div className="tool-split">
+      <ToolButton icon={shown.icon} label={shown.label} shortcut={shown.shortcut} pressed={pressed} onClick={() => onPick(shown.id)} />
+      <Menu>
+        <Menu.Trigger
+          render={
+            <button type="button" className="tool-split__more" aria-label={`More ${label.toLowerCase()}`}>
+              <Icon name="chevron-down" size="sm" />
+            </button>
+          }
+        />
+        <Menu.Content side="right" align="start">
+          {items.map(i => (
+            <Menu.Item key={i.id} icon={i.icon} label={i.label} shortcut={i.shortcut} onSelect={() => onPick(i.id)} />
+          ))}
+        </Menu.Content>
+      </Menu>
+    </div>
   );
 }

@@ -16,7 +16,7 @@ import type { Rect } from '@/features/geometry/scene-index';
 import { GestureMachine, type GesturePoint } from '@/features/input/gesture';
 import { modifierKeys, type ModifierKeys } from '@/features/input/modifiers-keys';
 import { followPointer } from '@/features/input/pointer';
-import { tools } from '@/features/input/tool-state';
+import { isShapeTool, tools } from '@/features/input/tool-state';
 import type { ApplyOptions, Recipe } from '@/features/document/store';
 import { moveObjects } from '@/features/document/ops';
 import { hitTest, outlineOf, type Outline } from '../hit-test';
@@ -27,7 +27,7 @@ import { lockAxis, startTranslate, type GestureStore, type Translate } from './t
 import { movedBy } from '@/features/document/ops';
 import { angleAbout, frameToWorld, multiply, resize, snapAngle, translation, type Affine, type Frame, type Handle } from '@/features/geometry/resize';
 import { resizeCursor, rotateCursor } from '@/features/canvas/cursors';
-import { grabAt, handleAngle, layoutHandles, type Grab, type HandleLayout } from './handles';
+import { grabAt, HANDLE_PX, handleAngle, HIT_PX, layoutHandles, type Grab, type HandleLayout } from './handles';
 import { ownCentre, resizeObjects, rotateObjects, type TransformContext } from './transform-ops';
 import { shapePlacement } from '../hit-test';
 import { createSnapSession, measureBetween, snapBox, type SnapResult, type SnapSession } from '../snap/session';
@@ -75,6 +75,8 @@ export interface SelectTool {
   readonly entered: Id | null;
   /** The object the hover outline is on, or null. */
   readonly hover: Id | null;
+  /** Whether a press here takes a handle or a live dot of the selection: a shape tool then leaves it to Select. */
+  grabs(e: PointerEvent): boolean;
   dispose(): void;
 }
 
@@ -230,6 +232,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     return o?.kind === 'shape' && !transforming ? liveHandles(o, deps.frame(), camera.get().k) : [];
   };
   /** The dot under a screen point, within 6 px. Dots are checked before the resize squares (S7). */
+  /** With a shape tool in hand the selection keeps its handles and dots, as in Inkscape: the shape just drawn can be sized and set without going back to Select. */
+  const handlesShown = () => tools.get() === 'select' || isShapeTool(tools.get());
   const dotAt = (at: GesturePoint): LiveHandle | null => {
     const t = camera.get();
     let best: LiveHandle | null = null, bestD = 6;
@@ -335,7 +339,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     return { cx: f.cx * t.k + t.x, cy: f.cy * t.k + t.y, w: f.w * t.k, h: f.h * t.k, rotation: f.rotation };
   };
   const handleLayout = (): HandleLayout | null => {
-    if (tools.get() !== 'select' || translate) return null;
+    if (!handlesShown() || translate) return null;
     const s = selectionFrame();
     if (!s) return null;
     const t = camera.get();
@@ -521,16 +525,29 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     machine.cancel();
     end();
   };
+  /** The live dot or handle a press at `at` takes, if any. */
+  const grabbed = (at: GesturePoint, k: { ctrl: boolean; alt: boolean }) => {
+    const lay = handleLayout();
+    const dot = lay && !k.ctrl ? dotAt(at) : null;
+    let grab = !dot && lay ? grabAt(lay, at.x, at.y, k.alt) : null;
+    // With a shape tool only the squares drawn take a press: an edge or a rotate zone is where the next
+    // shape starts, so drawing beside the last one never resizes it.
+    if (grab && tools.get() !== 'select') {
+      const onSquare = grab.kind === 'resize' && lay!.squares.some(q => Math.max(Math.abs(at.x - q.x), Math.abs(at.y - q.y)) <= HANDLE_PX / 2 + HIT_PX);
+      if (!onSquare) grab = null;
+    }
+    return { dot, grab };
+  };
   const down = (e: PointerEvent) => {
-    if (tools.get() !== 'select' || e.button !== 0 || api.gesture.current.space || machine?.active || !api.onArt(e)) return;
+    if (!handlesShown() || e.button !== 0 || api.gesture.current.space || machine?.active || !api.onArt(e)) return;
     keys.sync(e);
     const k = keys.get();
     const at = local(e);
-    const lay = handleLayout();
-    const dot = lay && !k.ctrl ? dotAt(at) : null;
+    const { dot, grab } = grabbed(at, k);
     if (dot) return startLive(e, dot, at);
-    const grab = lay && grabAt(lay, at.x, at.y, k.alt);
     if (grab) return startTransform(e, grab, at);
+    // A shape tool draws everywhere else.
+    if (tools.get() !== 'select') return;
     const doc = deps.doc();
     const before = [...deps.selection()];
     const leaf = leafAt(at, e.pointerType === 'touch');
@@ -668,7 +685,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
   };
   const move = (e: PointerEvent) => {
     if (machine?.active || e.buttons || transforming) return;
-    if (tools.get() !== 'select' || api.gesture.current.space || api.gesture.current.busy || !api.onArt(e)) {
+    if (!handlesShown() || api.gesture.current.space || api.gesture.current.busy || !api.onArt(e)) {
       setCursor('');
       return setHover(null);
     }
@@ -676,7 +693,7 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
     const lay = handleLayout();
     const grab = lay && grabAt(lay, at.x, at.y, e.altKey);
     setCursor(grab && lay ? cursorFor(grab, lay.frame, at) : '');
-    if (grab) return setHover(null);
+    if (grab || tools.get() !== 'select') return setHover(null);
     const leaf = leafAt(local(e), e.pointerType === 'touch');
     const p = leaf ? pick(deps.doc(), leaf, level()) : null;
     setHover(p && !selected(p.id) ? p.id : null);
@@ -772,6 +789,13 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       return false;
     },
     canEscape: () => !!machine?.active || level() !== null || deps.selection().length > 0,
+    grabs(e) {
+      // Select's own listener may have taken this press already (listeners run in the order attached).
+      if (transforming) return true;
+      if (e.button !== 0 || api.gesture.current.space || !api.onArt(e)) return false;
+      const { dot, grab } = grabbed(local(e), { ctrl: e.ctrlKey || e.metaKey, alt: e.altKey });
+      return !!dot || !!grab;
+    },
     get entered() {
       return level();
     },

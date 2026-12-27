@@ -7,6 +7,7 @@ import type { DocumentV2, ShapeObject } from '@/features/document/types';
 import { fixed, shapeDoc, shapeObject } from '@/test/shape-docs';
 import { rect } from '../../../../tests/fixtures/shapes/awkward';
 import { distribute, evenGap, type Boxed } from '../arrange/align';
+import { shapeFrame } from '../select/snap-targets';
 import { startTranslate } from '../select/translate';
 import { adjustShape } from './draw-shape';
 import { newShape } from './new-shape';
@@ -44,7 +45,7 @@ describe('Adjust last action (2.17)', () => {
     expect(param(store.getState().doc, 'r', 'h')).toBe(80);
     expect(param(store.getState().doc, 'r', 'radius')).toBe(12);
     // The centre stays where the shape was drawn.
-    expect((store.getState().doc.objects.r as ShapeObject).transform.x.value).toBe(200);
+    expect(shapeFrame(store.getState().doc.objects.r as ShapeObject, 0).cx).toBeCloseTo(200, 9);
     store.undo();
     expect(store.getState().doc.objects.r).toBeUndefined();
   });

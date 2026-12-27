@@ -15,13 +15,14 @@ async function at(page: Page, wx: number, wy: number): Promise<[number, number]>
 const tool = (page: Page, id: GacTool) => page.evaluate(i => window.__gac.tools.set(i), id);
 const currentTool = (page: Page) => page.evaluate(() => window.__gac.tools.get());
 const doc = (page: Page) => page.evaluate(() => window.__gac.store.doc.getState().doc);
-/** The newest object's id, centre, size and source. */
+/** The newest object's id, centre as drawn, size and source. */
 async function newest(page: Page) {
   const d = await doc(page);
-  const o = d.objects[d.root[d.root.length - 1]!] as GacObject;
-  const n = (k: string) => (o.transform[k] as { value: number }).value;
+  const id = d.root[d.root.length - 1]!;
+  const o = d.objects[id] as GacObject;
+  const f = await page.evaluate(i => (window.__gac as unknown as { shapeFrame(id: string): { cx: number; cy: number } | null }).shapeFrame(i), id);
   const p = (k: string) => o.source?.params?.[k]?.value as number;
-  return { o, x: n('x'), y: n('y'), w: p('w'), h: p('h'), p };
+  return { o, x: f?.cx ?? NaN, y: f?.cy ?? NaN, w: p('w'), h: p('h'), p };
 }
 async function drag(page: Page, from: [number, number], to: [number, number], o: { hold?: string[]; release?: string[] } = {}) {
   const [x0, y0] = await at(page, ...from), [x1, y1] = await at(page, ...to);
@@ -56,6 +57,8 @@ test('S1: the box a drag draws is the box saved, over many drags', async ({ page
   // Some drags run up or left: the box is the same either way.
   for (const [a, b] of drags) {
     await tool(page, 'rect');
+    // Nothing selected: the last rectangle's handles stay usable with the tool, and some drags start on one.
+    await page.evaluate(() => window.__gac.store.dispatch({ type: 'selectMany', ids: [] }));
     await drag(page, a, b);
     const s = await newest(page);
     expect(s.o.source?.kind).toBe('rect');
@@ -64,8 +67,27 @@ test('S1: the box a drag draws is the box saved, over many drags', async ({ page
     expect(s.w).toBeCloseTo(Math.abs(b[0] - a[0]), 0);
     expect(s.h).toBeCloseTo(Math.abs(b[1] - a[1]), 0);
   }
-  // Each drag was one undo step, and the tool went back to Select each time.
+  // Each drag was one undo step, and the tool stayed in hand.
   expect((await doc(page)).root.length).toBe(13);
+  expect(await currentTool(page)).toBe('rect');
+});
+
+test('the tool stays in hand: a second drag over the first shape draws, and the first never moves', async ({ page }) => {
+  await snappingOff(page);
+  await tool(page, 'rect');
+  await drag(page, [200, 150], [320, 250]);
+  const first = await newest(page);
+  // Starts inside the first rectangle: with Select this would have moved it.
+  await drag(page, [260, 200], [380, 300]);
+  const second = await newest(page);
+  expect(second.o.id).not.toBe(first.o.id);
+  const d = await doc(page);
+  expect(d.root.length).toBe(3);
+  const f = await page.evaluate(i => (window.__gac as unknown as { shapeFrame(id: string): { cx: number; cy: number } }).shapeFrame(i), first.o.id);
+  expect(f.cx).toBeCloseTo(first.x, 6);
+  expect(f.cy).toBeCloseTo(first.y, 6);
+  expect(await currentTool(page)).toBe('rect');
+  await page.keyboard.press('Escape');
   expect(await currentTool(page)).toBe('select');
 });
 
@@ -77,7 +99,7 @@ test('Shift mid-drag keeps a square; Alt draws out from the centre', async ({ pa
   expect(s.o.source?.kind).toBe('ellipse');
   expect(s.w).toBeCloseTo(120, 0);
   expect(s.h).toBeCloseTo(120, 0);
-  // Shift held on release keeps the tool (Figma).
+  // The tool stays in hand after a shape.
   expect(await currentTool(page)).toBe('ellipse');
   await tool(page, 'rect');
   await drag(page, [413, 217], [463, 247], { hold: ['Alt'] });

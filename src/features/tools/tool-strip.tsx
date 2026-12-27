@@ -1,7 +1,7 @@
-import { useSyncExternalStore } from 'react';
-import { Toolbar, ToolButton } from '@/design-system/components/toolbar';
+import { useState, useSyncExternalStore } from 'react';
+import { Toolbar, ToolButton, ToolMenuButton } from '@/design-system/components/toolbar';
 import { useCommands } from '@/features/input/commands';
-import { tools as appTools, type ToolState } from '@/features/input/tool-state';
+import { isShapeTool, tools as appTools, type ShapeToolId, type ToolState } from '@/features/input/tool-state';
 import { TOOLS, type ToolId } from './registry';
 import { selectTool } from './select/machine';
 
@@ -29,14 +29,25 @@ export function useToolCommands(state: ToolState = appTools): void {
   ]);
 }
 
-/** The vertical tool strip over the canvas's left edge (2.7). */
+/** The shape tools as the strip's one Shapes block. */
+const SHAPES = TOOLS.filter(t => isShapeTool(t.id)).map(t => ({ id: t.id, icon: t.icon, label: t.label, shortcut: t.shown ?? [t.key] }));
+
+/**
+ * The vertical tool strip over the canvas's left edge (2.7): Select, Hand, and the shape tools as one
+ * block showing the last shape used. Zoom is a view action, not a tool to keep in hand: it lives in the
+ * zoom menu at the canvas's corner, and Z still works.
+ */
 export function ToolStrip({ state = appTools, className }: { state?: ToolState; className?: string }) {
   const active = useSyncExternalStore(state.subscribe, state.get);
+  const [lastShape, setLastShape] = useState<ShapeToolId>('rect');
+  // A shape picked by its key shows on the block too.
+  if (isShapeTool(active) && active !== lastShape) setLastShape(active);
   return (
     <Toolbar label="Tools" orientation="vertical" className={className}>
-      {TOOLS.map(t => (
+      {TOOLS.filter(t => t.id === 'select' || t.id === 'hand').map(t => (
         <ToolButton key={t.id} icon={t.icon} label={t.label} shortcut={t.shown ?? [t.key]} pressed={active === t.id} onClick={() => state.set(t.id as ToolId)} />
       ))}
+      <ToolMenuButton items={SHAPES} current={lastShape} label="Shapes" pressed={isShapeTool(active)} onPick={id => state.set(id as ToolId)} />
     </Toolbar>
   );
 }

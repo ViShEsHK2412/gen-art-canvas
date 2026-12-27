@@ -2,7 +2,8 @@
 // fill (the first accent no shape uses yet) and a 2 px stroke in the palette's ink, radius 0, 5 sides.
 // The document has no palette of its own until Phase 5, so the defaults come from one bundled palette.
 import type { DocumentV2, FillItem, Id, Param, ParamValue, PrimitiveKind, ShapeObject, StrokeItem } from '@/features/document/types';
-import { primitiveSource } from '@/features/geometry/primitives';
+import { primitiveSource, shapePaths } from '@/features/geometry/primitives';
+import { pathsBox } from '../hit-test';
 import { DEFAULT_PALETTES } from '@/lib/palettes';
 
 // Not migrate's `fixed`: that module brings the whole v1 importer with it.
@@ -56,7 +57,7 @@ export function newShape(doc: DocumentV2, id: Id, kind: PrimitiveKind, box: { x:
     align: 'center',
     paintAlong: false,
   };
-  return {
+  const shape: ShapeObject = {
     id,
     name: freshName(doc, kind),
     kind: 'shape',
@@ -72,6 +73,12 @@ export function newShape(doc: DocumentV2, id: Id, kind: PrimitiveKind, box: { x:
     source: primitiveSource(kind, { ...values, w: box.w, h: box.h }),
     style: { items: [fill, stroke], fillRule: 'nonzero', opacity: fixed(1), blend: 'normal', effects: [] },
   };
+  // (x, y) moves the outline's own coordinates (world = A + RK(l − A) + T): set it so the outline's box
+  // is centred on the box asked for. A rectangle's outline runs 0..w, a polygon's sits off-centre.
+  const b = pathsBox(shapePaths(shape, 0));
+  shape.transform.x = fixed(box.x - (b.x + b.w / 2));
+  shape.transform.y = fixed(box.y - (b.y + b.h / 2));
+  return shape;
 }
 
 /** Height over width of a regular n-gon (or star) standing on its point, so Shift draws it unstretched. */

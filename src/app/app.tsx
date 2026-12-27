@@ -47,6 +47,7 @@ import { ArtboardSettings } from '@/components/artboard-settings';
 import { ProjectError } from '@/features/project-io/project-file';
 import { canUseFolders, pickFolder, pickProjectFile, saveSingleFile, saveToFolder, type Opened } from '@/features/project-io/storage';
 import { fromLegacy } from '@/features/document/migrate';
+import { lockedIn, removeObject } from '@/features/document/ops';
 import type { HistoryView, StoreState } from '@/features/document/store';
 import { settledRuns, useEvaluator } from './use-evaluator';
 import { SketchViewport, type ViewLayer } from '@/features/canvas/sketch-viewport';
@@ -452,6 +453,11 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   // ---- keyboard: undo/redo, save/open (the canvas owns Space and the zoom keys) -------------------
   // Shapes count as well as sketches: a document of shapes alone exports (2.18).
   const hasObjects = () => store.doc.getState().doc.root.length > 0;
+  /** The selection without anything locked, or inside a locked group. */
+  const deletable = () => {
+    const { doc: d, session } = store.doc.getState();
+    return session.selection.filter(id => Object.hasOwn(d.objects, id) && !lockedIn(d, id));
+  };
   const actions = useRef({ toggle, save, open, exportOpen: () => {}, focus: () => {} });
   useEffect(() => {
     actions.current = { toggle, save, open, exportOpen: () => hasObjects() && setExporting(true), focus: layout.toggleFocus };
@@ -471,6 +477,21 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     { id: 'file.export', label: 'Export…', group: 'File', keywords: ['png', 'gif', 'video', 'svg', 'web page'], keys: ['$mod+Shift+KeyE'], inFields: true, when: hasObjects, run: () => actions.current.exportOpen() },
     { id: 'edit.undo', label: 'Undo', group: 'Edit', keys: ['$mod+KeyZ'], repeat: true, when: () => history.canUndo, run: undo },
     { id: 'edit.redo', label: 'Redo', group: 'Edit', keys: ['$mod+Shift+KeyZ', '$mod+KeyY'], repeat: true, when: () => history.canRedo, run: redo },
+    {
+      // Delete or Backspace on the canvas removes the selection (the Layers panel handles its own rows).
+      // A sketch layer on its own asks first, as the panel and the Inspector do; shapes go at once, in one undo step.
+      id: 'edit.delete',
+      label: 'Delete',
+      group: 'Edit',
+      keywords: ['remove', 'erase'],
+      keys: ['Delete', 'Backspace'],
+      when: () => deletable().length > 0,
+      run: () => {
+        const ids = deletable();
+        if (ids.length === 1 && current().layers.some(l => l.id === ids[0])) return askDelete(ids[0]!);
+        store.doc.apply(s => ids.forEach(id => removeObject(id)(s)), { label: ids.length === 1 ? 'Delete' : `Delete ${ids.length} objects` });
+      },
+    },
     { id: 'edit.history', label: 'Show undo history', group: 'Edit', keywords: ['history', 'steps', 'revert'], when: () => store.doc.getHistory().entries.length > 0, run: () => setHistoryOpen(true) },
     { id: 'edit.adjust-last', label: 'Adjust last action', group: 'Edit', keywords: ['change', 'redo with', 'parameters'], keys: ['F9'], when: () => !!adjuster.get(), run: () => void adjustOpen.current?.() },
     { id: 'layer.add', label: 'Add from preset…', group: 'Layer', keywords: ['new', 'sketch', 'preset', 'layer'], run: () => openAdd() },

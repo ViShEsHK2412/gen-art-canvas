@@ -32,11 +32,14 @@ const rad = (d: number) => (d * Math.PI) / 180;
 const deg = (r: number) => (r * 180) / Math.PI;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Local units to world: the placement's turn and scale about its anchor. */
+/**
+ * Local units to world: the placement's turn and scale about its anchor, then moved by (x, y), as the
+ * evaluator draws it (evaluator/matrix.ts): world = A + RK(l − A) + T.
+ */
 export function localToWorld(p: ShapePlacement): Affine {
   const c = Math.cos(rad(p.rotation)), s = Math.sin(rad(p.rotation));
   const rs: Affine = [c * p.kx, s * p.kx, -s * p.ky, c * p.ky, 0, 0];
-  return multiply([1, 0, 0, 1, p.x, p.y], multiply(rs, [1, 0, 0, 1, -p.ax, -p.ay]));
+  return multiply([1, 0, 0, 1, p.x + p.ax, p.y + p.ay], multiply(rs, [1, 0, 0, 1, -p.ax, -p.ay]));
 }
 
 function invert(m: Affine): Affine {
@@ -218,7 +221,8 @@ const writeValues = (o: Draft<ShapeObject>, id: Id, values: Record<string, Param
 /**
  * Sets a live shape's values so its own frame ([0, w] × [0, h]) stays put on the canvas. The anchor
  * sits on the drawn outline's box, which an arc's ends and inner change (a quarter pie's box is a
- * quarter of the ellipse's), so the position moves by what the anchor moved: T' = T + RK(A' − A).
+ * quarter of the ellipse's), so the position makes up for the turn and scale about the moved anchor:
+ * A' + RK(l − A') + T' = A + RK(l − A) + T, so T' = T + (RK − I)(A' − A). Unturned and unscaled, nothing moves.
  */
 export function setLiveValues(o: ShapeObject, values: Record<string, ParamValue>, frame: number): Recipe {
   const before = shapePlacement(o, frame);
@@ -226,7 +230,8 @@ export function setLiveValues(o: ShapeObject, values: Record<string, ParamValue>
   const after = shapePlacement(next, frame);
   const da: [number, number] = [after.ax - before.ax, after.ay - before.ay];
   const m = localToWorld(before);
-  const shift = da[0] || da[1] ? [m[0] * da[0] + m[2] * da[1], m[1] * da[0] + m[3] * da[1]] : null;
+  const sx = m[0] * da[0] + m[2] * da[1] - da[0], sy = m[1] * da[0] + m[3] * da[1] - da[1];
+  const shift = Math.abs(sx) > 1e-12 || Math.abs(sy) > 1e-12 ? [sx, sy] : null;
   return s => {
     const d = (s.doc as Draft<DocumentV2>).objects[o.id];
     if (d?.kind !== 'shape') return;

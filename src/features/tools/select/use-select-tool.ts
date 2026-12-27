@@ -10,6 +10,7 @@ import { attachSelectTool, selectTool } from './machine';
 import { attachGuides } from '../guides/controller';
 import { attachShapeTool } from '../shapes/draw-shape';
 import { liveHandles } from '../shapes/live-handles';
+import { shapeFrame } from './snap-targets';
 
 /**
  * The viewport's `onCanvas` for the Select tool (2.8) and the shape tools (2.14): attaches them to the canvas with the document
@@ -49,6 +50,11 @@ export function useSelectTool(store: DocumentStore, setSelection: (ids: readonly
         const st = store.getState();
         const o = st.session.selection.length === 1 ? st.doc.objects[st.session.selection[0]!] : undefined;
         return o?.kind === 'shape' ? liveHandles(o, frame(), api.camera.get().k) : [];
+      });
+      // A shape's frame as drawn (centre, size, turn), world units: where it is, whatever its anchor.
+      exposeForTests('shapeFrame', (id: Id) => {
+        const o = store.getState().doc.objects[id];
+        return o?.kind === 'shape' ? shapeFrame(o, frame()) : null;
       });
       return () => {
         tool.dispose();

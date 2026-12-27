@@ -112,3 +112,62 @@ test('a tool switch mid-drag puts the layer back and leaves no undo step', async
   expect(await layerAt(page)).toEqual({ x: 0, y: 0 });
   expect(await page.evaluate(() => window.__gac.store.getHistory())).toEqual(history);
 });
+
+test('the shape tools are one block; Zoom is in the zoom menu, not the strip', async ({ page }) => {
+  const strip = page.getByRole('toolbar', { name: 'Tools' });
+  await expect(strip.getByRole('button', { name: 'Zoom' })).toHaveCount(0);
+  await expect(strip.getByRole('button', { name: 'Rectangle' })).toBeVisible();
+  for (const name of ['Ellipse', 'Polygon', 'Star']) await expect(strip.getByRole('button', { name })).toHaveCount(0);
+  // The block's menu picks Star; the block then shows it.
+  await strip.getByRole('button', { name: 'More shapes' }).click();
+  await page.getByRole('menuitem', { name: /Star/ }).click();
+  expect(await tool(page)).toBe('star');
+  await expect(strip.getByRole('button', { name: 'Star' })).toHaveAttribute('aria-pressed', 'true');
+  // A shape key shows on the block too.
+  await page.keyboard.press('KeyO');
+  await expect(strip.getByRole('button', { name: 'Ellipse' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /View options/ }).click();
+  await page.getByRole('menuitem', { name: /Zoom to area/ }).click();
+  expect(await tool(page)).toBe('zoom');
+});
+
+test('Delete removes the selected shapes in one undo step; a locked one stays', async ({ page }) => {
+  const ids = await page.evaluate(() => {
+    const d = window.__gac.store.doc;
+    const before = new Set(Object.keys(d.getState().doc.objects));
+    window.__gac.tools.set('rect');
+    return before.size;
+  });
+  const box = await canvasBox(page);
+  // Two rectangles, drawn with the real mouse.
+  for (const [x, y] of [[0.3, 0.3], [0.6, 0.6]] as const) {
+    await page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * x + 60, box.y + box.height * y + 40, { steps: 5 });
+    await page.mouse.up();
+  }
+  await page.keyboard.press('KeyV');
+  const count = () => page.evaluate(() => Object.keys(window.__gac.store.doc.getState().doc.objects).length);
+  expect(await count()).toBe(ids + 2);
+  // Select both new shapes, then Delete.
+  await page.evaluate(() => {
+    const s = window.__gac.store.doc.getState();
+    const fresh = s.doc.root.slice(-2);
+    window.__gac.store.dispatch({ type: 'selectMany', ids: fresh });
+  });
+  await page.keyboard.press('Delete');
+  expect(await count()).toBe(ids);
+  await page.keyboard.press('Control+KeyZ');
+  expect(await count()).toBe(ids + 2);
+  // A locked shape is not deleted.
+  await page.evaluate(() => {
+    const s = window.__gac.store.doc.getState();
+    const last = s.doc.root[s.doc.root.length - 1]!;
+    type Lockable = { apply(r: (st: { doc: { objects: Record<string, { locked: boolean }> } }) => void, o: { label: string }): void };
+    (window.__gac.store.doc as unknown as Lockable).apply(st => void (st.doc.objects[last]!.locked = true), { label: 'Lock' });
+    window.__gac.store.dispatch({ type: 'selectMany', ids: [last] });
+  });
+  await page.keyboard.press('Backspace');
+  expect(await count()).toBe(ids + 2);
+});

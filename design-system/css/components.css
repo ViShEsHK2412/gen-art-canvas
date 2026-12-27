@@ -195,6 +195,22 @@
 .tool:active { background: var(--color-control-pressed); }
 .tool[aria-pressed="true"] { background: var(--color-solid-rest); color: var(--color-fg-inverse); }
 .tool:disabled { color: var(--color-icon-disabled); background: transparent; }
+/* A family of tools as one block: the tool, and under it a short strip that opens the rest. */
+.tool-split { display: flex; flex-direction: column; }
+.tool-split__more {
+  display: grid;
+  place-items: center;
+  width: var(--size-control-lg);
+  height: var(--space-5);
+  border: 0;
+  background: transparent;
+  color: var(--color-icon-default);
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .tool-split__more:hover { background: var(--color-control-hover); color: var(--color-icon-active); }
+}
+.tool-split__more:active, .tool-split__more[data-popup-open] { background: var(--color-control-pressed); }
 
 /* =========================================================================
    Segmented control (radiogroup)

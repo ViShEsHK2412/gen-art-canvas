@@ -1,8 +1,9 @@
 // The shape tools on the canvas (2.14, 16 §3.5): Rectangle (R), Ellipse (O), Polygon (Y), Star
 // (Shift+Y), one machine for all four. Drag corner to corner; Shift keeps the shape's natural
 // proportions; Alt draws out from the centre; Space mid-drag moves the shape being drawn. A click
-// places a default 100 × 100 shape. The tool goes back to Select after one shape, unless Shift is held
-// on release (Figma). Both ends snap like a resize handle (2.11).
+// places a default 100 × 100 shape. The tool stays in hand after a shape, so the next drag draws another
+// one instead of moving the last (user feedback at the Phase 2 gate); V or Esc goes back to Select. Both
+// ends snap like a resize handle (2.11).
 //
 // S1: the box drawn on each frame is the box saved: the drag is one store gesture re-applied from the
 // press (D8), so commit keeps exactly what the last frame showed.
@@ -24,6 +25,7 @@ import { snapBox, createSnapSession, type SnapResult, type SnapSession } from '.
 import { outlineOf } from '../hit-test';
 import { snapTargets, toSnapDraw } from '../select/snap-targets';
 import type { GestureStore } from '../select/translate';
+import { selectTool } from '../select/machine';
 import { dragBox, newShape, regularAspect } from './new-shape';
 
 export interface ShapeToolDeps {
@@ -138,14 +140,12 @@ export function attachShapeTool(api: CanvasApi, deps: ShapeToolDeps): ShapeTool 
     spaceHeld = e.type === 'keydown';
     if (pointer) machine.move(pointer, keys.get());
   };
-  /** After a shape: back to Select, unless Shift is held (Figma). */
-  const done = (k: ModifierKeys) => {
-    if (!k.shift) tools.set('select');
-  };
 
   const down = (e: PointerEvent) => {
     const toolId = tools.get();
     if (!isShapeTool(toolId) || e.button !== 0 || api.gesture.current.space || machine?.active || !api.onArt(e)) return;
+    // A press on the selection's handles or live dots sizes or sets that shape (select/machine.ts).
+    if (selectTool.current?.grabs(e)) return;
     e.preventDefault();
     keys.sync(e);
     const kind = KIND[toolId];
@@ -191,20 +191,17 @@ export function attachShapeTool(api: CanvasApi, deps: ShapeToolDeps): ShapeTool 
       commit() {
         gesture?.commit();
         finish();
-        done(keys.get());
-        // After the switch back to Select, which would end the offer.
         if (last) deps.adjust?.(adjustShape(base, id, kind, last));
       },
       cancel() {
         gesture?.cancel();
         finish();
       },
-      click(_to, k) {
+      click() {
         finish();
         const box = { x: a[0] + DEFAULT_SIZE / 2, y: a[1] + DEFAULT_SIZE / 2, w: DEFAULT_SIZE, h: DEFAULT_SIZE };
         const before = deps.doc();
         deps.store.apply(addObject(newShape(before, id, kind, box)), { label: LABEL[kind] });
-        done(k);
         deps.adjust?.(adjustShape(before, id, kind, box));
       },
     });

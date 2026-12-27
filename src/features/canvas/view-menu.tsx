@@ -4,6 +4,7 @@ import { snapshotLabel, type Snapshot } from './snapshots';
 import { CACHE_SIZES, MB, pictureCache, setCacheCap } from './picture-cache';
 import { quality, type Quality } from './crisp';
 import type { LayoutGrid } from '@/features/document/types';
+import { tools } from '@/features/input/tool-state';
 
 export type Ground = 'dark' | 'grey' | 'light';
 export type Outside = 'clip' | 'dim';
@@ -117,6 +118,8 @@ export function ViewMenu({ options, onChange, commands, compare, trigger, layout
           <Menu.Item label="100%" shortcut={['Shift', '0']} onSelect={() => commands.current.actual()} />
           <Menu.Item icon="maximize" label="Fit artboard" shortcut={['Shift', '1']} onSelect={() => commands.current.fitArtboard()} />
           <Menu.Item icon="scan" label="Fit selection" shortcut={['Shift', '2']} onSelect={() => commands.current.fitSelection()} />
+          {/* The Zoom tool lives here, not in the tool strip: drag a box to zoom into it, Alt to zoom out. */}
+          <Menu.Item label="Zoom to area" shortcut={['Z']} onSelect={() => tools.set('zoom')} />
         </Menu.Group>
         <Menu.Separator />
         <Menu.CheckboxItem label="Checkerboard" checked={options.checkerboard} onCheckedChange={checkerboard => onChange({ checkerboard })} />

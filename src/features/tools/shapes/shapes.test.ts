@@ -60,9 +60,10 @@ describe('live dots', () => {
     // A quarter pie: the shape's own frame stays where it was, so the dots keep their places.
     const state = { doc: { objects: { s: o }, root: ['s'] } } as unknown as StoreState;
     const pie = produce(state, setLiveValues(o, { end: 90 }, 0)).doc.objects.s as ShapeObject;
+    // Unturned, the outline's own coordinates do not move: (x, y) is still the full ellipse's corner.
     const p = shapePlacement(pie, 0);
-    expect(p.x - p.ax).toBeCloseTo(200);
-    expect(p.y - p.ay).toBeCloseTo(100);
+    expect(p.x).toBeCloseTo(200);
+    expect(p.y).toBeCloseTo(100);
     expect(dragValues(pie, 'start', 300, 110, 0, { alt: false, shift: false })).toEqual({ start: -90 });
   });
   it('the sides dot sets the count by its angle from the top', () => {
