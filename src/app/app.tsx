@@ -14,6 +14,9 @@ import { AddLayerDialog, DeleteLayerDialog } from '@/features/presets/layer-dial
 import { COST_BADGE_MS, LayerList } from '@/components/layer-list';
 import { ProjectBar, type ProjectNote } from '@/components/project-bar';
 import { Timecode } from '@/components/timecode';
+import { UndoHistory } from '@/components/undo-history';
+import { AdjustLastHost } from '@/features/canvas/adjust-last';
+import { createAdjuster } from '@/features/document/adjust';
 import { createAppStore, type AppStore } from '@/features/document/app-store';
 import type { DocAction, GroupFields } from '@/features/document/actions';
 import { layerParamsAt, layerTransformAt, VIEW_RESOLVE, type DocView, type LayerView } from '@/features/document/views';
@@ -127,6 +130,13 @@ const SLOW_FPS = 55;
 function Editor({ initial, initialName }: { initial: StoreState; initialName: string }) {
   // The v2 store: panels read its view and change it through the actions.
   const [store] = useState<AppStore>(() => createAppStore(initial));
+  // Adjust last action (2.17): the op just done offers its inputs; a tool change ends the offer.
+  const [adjuster] = useState(() => createAdjuster(store.doc));
+  useEffect(() => tools.subscribe(() => adjuster.dismiss()), [adjuster]);
+  const adjustOpen = useRef<(() => boolean) | null>(null);
+  const adjustCorner = useMemo(() => <AdjustLastHost adjuster={adjuster} openRef={adjustOpen} />, [adjuster]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyRows = useSyncExternalStore(store.doc.subscribe, store.doc.getHistory);
   // Scrubs apply once a frame, the latest value per field; any other change applies what waits first.
   const [frames] = useState(() => createFrameDispatch());
   // The canvas camera: outside the document (never in undo) and outside React state.
@@ -146,6 +156,10 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const redo = useStableCallback(() => {
     frames.flush();
     store.redo();
+  });
+  const jumpTo = useStableCallback((index: number) => {
+    frames.flush();
+    store.doc.jumpTo(index);
   });
   /** The v2 document now, with any waiting scrub applied: what is saved. */
   const currentDoc = useStableCallback(() => {
@@ -432,6 +446,8 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     { id: 'file.export', label: 'Export…', group: 'File', keywords: ['png', 'gif', 'video', 'svg', 'web page'], keys: ['$mod+Shift+KeyE'], inFields: true, when: () => doc.layers.length > 0, run: () => actions.current.exportOpen() },
     { id: 'edit.undo', label: 'Undo', group: 'Edit', keys: ['$mod+KeyZ'], repeat: true, when: () => history.canUndo, run: undo },
     { id: 'edit.redo', label: 'Redo', group: 'Edit', keys: ['$mod+Shift+KeyZ', '$mod+KeyY'], repeat: true, when: () => history.canRedo, run: redo },
+    { id: 'edit.history', label: 'Show undo history', group: 'Edit', keywords: ['history', 'steps', 'revert'], when: () => store.doc.getHistory().entries.length > 0, run: () => setHistoryOpen(true) },
+    { id: 'edit.adjust-last', label: 'Adjust last action', group: 'Edit', keywords: ['change', 'redo with', 'parameters'], keys: ['F9'], when: () => !!adjuster.get(), run: () => void adjustOpen.current?.() },
     { id: 'layer.add', label: 'Add from preset…', group: 'Layer', keywords: ['new', 'sketch', 'preset', 'layer'], run: () => openAdd() },
     { id: 'layer.restart', label: 'Restart layer', group: 'Layer', keywords: ['reset', 'run again', 'frame 0'], when: () => !!selected, run: () => selected && onRestartLayer(selected.id) },
     {
@@ -476,10 +492,10 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   const onSetSelection = useStableCallback((ids: readonly string[]) => dispatch({ type: 'selectMany', ids: [...ids] }));
   const currentFrame = useStableCallback(() => pool.transport.getState().frame);
   const flushFrames = useStableCallback(() => frames.flush());
-  const onCanvas = useSelectTool(store.doc, onSetSelection, currentFrame, flushFrames);
+  const onCanvas = useSelectTool(store.doc, onSetSelection, currentFrame, flushFrames, adjuster.offer);
   // Align, distribute and tidy (2.16): commands and the Inspector's row.
   const artboardNow = useStableCallback(() => artboard);
-  const arrange = useArrange({ store: store.doc, frame: currentFrame, artboard: artboardNow });
+  const arrange = useArrange({ store: store.doc, frame: currentFrame, artboard: artboardNow, adjust: adjuster.offer });
   // Shapes and groups count: a document of shapes alone is not empty (the viewport's layers are sketches only).
   const docEmpty = useSyncExternalStore(store.doc.subscribe, () => store.doc.getState().doc.root.length === 0);
   const onRenameLayer = useStableCallback((id: string, nm: string) => dispatch({ type: 'rename', id, name: nm }));
@@ -602,6 +618,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         </Button>
         <ToolbarSeparator />
         <IconButton variant="ghost" icon="undo" label="Undo" shortcut={['Ctrl', 'Z']} disabled={!history.canUndo} onClick={undo} />
+        <UndoHistory history={historyRows} onJump={jumpTo} open={historyOpen} onOpenChange={setHistoryOpen} />
         <IconButton variant="ghost" icon="redo" label="Redo" shortcut={['Ctrl', 'Shift', 'Z']} disabled={!history.canRedo} onClick={redo} />
         <ToolbarSeparator />
         <Button variant="ghost" size="sm" icon="plus" onClick={() => openAdd()}>
@@ -651,7 +668,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
         )}
         <Splitter label="Resize layers panel" orientation="vertical" value={sizes.left} min={LIMITS.left.min} max={layout.max.left} onChange={v => layout.set('left', v)} onReset={() => layout.reset('left')} />
         <Counted id="viewport">
-          <ViewportHost tools={<ToolStrip />} pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} selectionCount={doc.selection.length} onCanvas={onCanvas} empty={docEmpty} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} onTransformGesture={onTransformGesture} selectedLocked={!!selected && !editable(doc, selected)} />
+          <ViewportHost tools={<ToolStrip />} corner={adjustCorner} pool={pool} camera={camera} viewKey={name} onTogglePlay={togglePlay} hudStats={hudStats} playing={transport.playing} onReseed={onReseedAll} presentRef={presentRef} snapshotLayers={snapshotLayers} onRestoreSettings={onRestoreSettings} artboardName={name} onSelectArtboard={onSelectArtboard} layers={viewLayers} artboard={artboard} selectedId={doc.selectedId} selectionCount={doc.selection.length} onCanvas={onCanvas} empty={docEmpty} onRestart={onRestartLayer} onNewLayer={onAddLayer} onTransform={onDragTransform} onTransformGesture={onTransformGesture} selectedLocked={!!selected && !editable(doc, selected)} />
         </Counted>
         <Splitter label="Resize inspector" orientation="vertical" grows="backward" value={sizes.right} min={LIMITS.right.min} max={layout.max.right} onChange={v => layout.set('right', v)} onReset={() => layout.reset('right')} />
         {sizes.right > 0 ? (

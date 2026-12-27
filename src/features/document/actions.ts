@@ -91,6 +91,46 @@ export type DocAction =
    */
   | { type: 'graph'; id: string; graph: GraphDef; merge?: string };
 
+const LABELS: Record<DocAction['type'], string> = {
+  add: 'Add layer',
+  remove: 'Delete layer',
+  select: 'Select',
+  selectMany: 'Select',
+  rename: 'Rename',
+  move: 'Reorder',
+  set: 'Change layer',
+  transform: 'Transform',
+  resetTransform: 'Reset transform',
+  group: 'Group',
+  ungroup: 'Ungroup',
+  setGroup: 'Change group',
+  moveToGroup: 'Move to group',
+  artboard: 'Resize artboard',
+  param: 'Change setting',
+  toggleKey: 'Toggle keyframe',
+  moveKey: 'Move keyframe',
+  removeKey: 'Delete keyframe',
+  keyEase: 'Change easing',
+  clearTrack: 'Clear animation',
+  duration: 'Change duration',
+  loop: 'Change looping',
+  resetParams: 'Reset settings',
+  draft: 'Edit code',
+  run: 'Run code',
+  restart: 'Restart layer',
+  seeds: 'New seed',
+  restoreSettings: 'Restore snapshot',
+  graph: 'Edit nodes',
+};
+
+/** The Undo History's name for an action (2.17): verb first. */
+export function labelOf(a: DocAction): string {
+  if (a.type === 'param') return `Change ${a.key}`;
+  if (a.type === 'set' && 'visible' in a.patch) return a.patch.visible ? 'Show layer' : 'Hide layer';
+  if (a.type === 'set' && 'locked' in a.patch) return a.patch.locked ? 'Lock layer' : 'Unlock layer';
+  return LABELS[a.type];
+}
+
 /** v1's merge keys: a slider drag, a key drag or typing a name makes one undo step. */
 export function mergeKeyOf(a: DocAction): string | undefined {
   switch (a.type) {

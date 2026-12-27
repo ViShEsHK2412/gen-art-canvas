@@ -8,6 +8,8 @@
 // press (D8), so commit keeps exactly what the last frame showed.
 import { toWorld } from '@/features/canvas/camera';
 import type { CanvasApi } from '@/features/canvas/canvas-api';
+import type { Adjustable } from '@/features/document/adjust';
+import { PRIMITIVE_META } from '@/features/document/meta-registry';
 import { addObject } from '@/features/document/ops';
 import { freshId } from '@/features/document/ids';
 import type { ApplyOptions, Recipe } from '@/features/document/store';
@@ -33,6 +35,8 @@ export interface ShapeToolDeps {
   store: GestureStore & { apply(recipe: Recipe, options?: ApplyOptions): void };
   setLive(ids: readonly Id[]): void;
   flush?(): void;
+  /** Offers the new shape to Adjust last action (2.17). */
+  adjust?(a: Adjustable): void;
 }
 
 /** A click places a shape this big (16 §3.5). */
@@ -42,6 +46,23 @@ const KIND: Record<ShapeToolId, PrimitiveKind> = { rect: 'rect', ellipse: 'ellip
 const LABEL: Record<PrimitiveKind, string> = { rect: 'Draw rectangle', ellipse: 'Draw ellipse', polygon: 'Draw polygon', star: 'Draw star' };
 /** h / w that Shift keeps: a square, a circle, or a regular polygon or star standing on its point. */
 const aspectOf = (kind: PrimitiveKind) => (kind === 'polygon' || kind === 'star' ? regularAspect(5) : 1);
+
+/** The Params besides W and H that Adjust last action shows for each kind (2.17). */
+const EXTRA: Record<PrimitiveKind, readonly string[]> = { rect: ['radius'], ellipse: [], polygon: ['sides', 'radius'], star: ['sides', 'radius'] };
+
+/** A new shape as Adjust last action offers it: W, H and a few Params, re-made about the same centre. */
+export function adjustShape(base: DocumentV2, id: Id, kind: PrimitiveKind, box: { x: number; y: number; w: number; h: number }): Adjustable {
+  const meta = PRIMITIVE_META[kind];
+  const row = (key: string, value: number) => {
+    const m = meta[key]!;
+    return { key, label: m.label, value, step: m.step ?? 1, min: m.range?.[0], max: m.range?.[1] };
+  };
+  return {
+    label: LABEL[kind],
+    params: [row('w', box.w), row('h', box.h), ...EXTRA[kind].map(k => row(k, meta[k]!.default as number))],
+    rerun: ({ w = box.w, h = box.h, ...rest }) => addObject(newShape(base, id, kind, { x: box.x, y: box.y, w, h }, rest)),
+  };
+}
 
 export interface ShapeTool {
   dispose(): void;
@@ -138,6 +159,7 @@ export function attachShapeTool(api: CanvasApi, deps: ShapeToolDeps): ShapeTool 
     const aspect = aspectOf(kind);
     let gesture: ReturnType<GestureStore['gesture']> | null = null;
     let space: { from: [number, number]; a: [number, number] } | null = null;
+    let last: { x: number; y: number; w: number; h: number } | null = null;
     const finish = () => {
       showSnap(null);
       deps.setLive([]);
@@ -162,6 +184,7 @@ export function attachShapeTool(api: CanvasApi, deps: ShapeToolDeps): ShapeTool 
           b = snapped(snap, p0, to, k);
         }
         const box = dragBox(a, b, { shift: k.shift, alt: k.alt, aspect });
+        last = box;
         gesture.update(addObject(newShape(base, id, kind, box)));
         deps.setLive([id]);
       },
@@ -169,6 +192,8 @@ export function attachShapeTool(api: CanvasApi, deps: ShapeToolDeps): ShapeTool 
         gesture?.commit();
         finish();
         done(keys.get());
+        // After the switch back to Select, which would end the offer.
+        if (last) deps.adjust?.(adjustShape(base, id, kind, last));
       },
       cancel() {
         gesture?.cancel();
@@ -177,8 +202,10 @@ export function attachShapeTool(api: CanvasApi, deps: ShapeToolDeps): ShapeTool 
       click(_to, k) {
         finish();
         const box = { x: a[0] + DEFAULT_SIZE / 2, y: a[1] + DEFAULT_SIZE / 2, w: DEFAULT_SIZE, h: DEFAULT_SIZE };
-        deps.store.apply(addObject(newShape(deps.doc(), id, kind, box)), { label: LABEL[kind] });
+        const before = deps.doc();
+        deps.store.apply(addObject(newShape(before, id, kind, box)), { label: LABEL[kind] });
         done(k);
+        deps.adjust?.(adjustShape(before, id, kind, box));
       },
     });
     machine.down(at, keys.get(), e.pointerType);

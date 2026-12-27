@@ -3,11 +3,12 @@
 import type { IconName } from '@/design-system/icon-names';
 import { display } from '@/features/canvas/display';
 import { sceneIndex } from '@/features/canvas/scene';
+import type { Adjustable } from '@/features/document/adjust';
 import { moveEach, movedBy } from '@/features/document/ops';
 import type { DocumentStore } from '@/features/document/store';
 import { useCommands, type Command } from '@/features/input/commands';
 import { outlineOf } from '../hit-test';
-import { align, distribute, tidy, unionOf, type AlignOp, type Axis, type Boxed, type Move } from './align';
+import { align, distribute, evenGap, tidy, unionOf, type AlignOp, type Axis, type Boxed, type Move } from './align';
 
 export type ArrangeOp = AlignOp | 'distribute-x' | 'distribute-y' | 'tidy';
 
@@ -16,6 +17,8 @@ export interface ArrangeDeps {
   frame: () => number;
   /** The artboard's size: one object aligns to it. */
   artboard: () => { width: number; height: number };
+  /** Offers a distribute's spacing to Adjust last action (2.17). */
+  adjust?: (a: Adjustable) => void;
 }
 
 export const ARRANGE: readonly { op: ArrangeOp; label: string; icon: IconName; keys?: string[]; keywords: string[]; min: number }[] = [
@@ -68,7 +71,18 @@ export function useArrange(deps: ArrangeDeps): { run: (op: ArrangeOp) => void; e
     const items = arrangeItems(deps);
     if (items.length < min(op)) return;
     const moves = arrangeMoves(op, items, deps.artboard());
-    if (moves.length) deps.store.apply(moveEach(moves, deps.frame()), { label: ARRANGE.find(a => a.op === op)!.label });
+    if (!moves.length) return;
+    const label = ARRANGE.find(a => a.op === op)!.label;
+    const frame = deps.frame();
+    deps.store.apply(moveEach(moves, frame), { label });
+    if (op === 'distribute-x' || op === 'distribute-y') {
+      const axis = op.slice(-1) as Axis;
+      deps.adjust?.({
+        label,
+        params: [{ key: 'spacing', label: 'Spacing', value: evenGap(items, axis), step: 1 }],
+        rerun: v => moveEach(distribute(items, axis, v.spacing), frame),
+      });
+    }
   };
   useCommands(ARRANGE.map((a): Command => ({ id: `arrange.${a.op}`, label: a.label, group: 'Arrange', keywords: a.keywords, keys: a.keys, when: () => enabled(a.op), run: () => run(a.op) })));
   return { run, enabled };

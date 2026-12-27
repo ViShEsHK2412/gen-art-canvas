@@ -105,6 +105,8 @@ export interface SketchViewportProps {
   presentRef?: { current: (() => void) | null };
   /** Laid over the canvas's left edge, hidden while presenting: the tool strip (2.7). */
   tools?: React.ReactNode;
+  /** Bottom-left over the canvas: Adjust last action (2.17). */
+  corner?: React.ReactNode;
   /** State pages: show Present inside the page, pinned idle or with the pointer just moved. */
   presentDemo?: 'idle' | 'moved';
   /** Each layer's seed and values now, for a snapshot to remember. */
@@ -294,7 +296,7 @@ function closeSprite(slot: Slot) {
 /** Memoized: it re-renders when its layers, size or problems change, not on every editor render. */
 export const SketchViewport = memo(SketchViewportView);
 
-function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, tools: toolStrip, selectionCount = selectedId ? 1 : 0, onCanvas, layoutGrid, onLayoutGrid, empty = layers.length === 0, className }: SketchViewportProps) {
+function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, selectedId, onRestart, onNewLayer, onCrisp, refining = false, onTransform, onTransformGesture, selectedLocked = false, camera: given, viewKey, onTogglePlay, hudStats, playing = false, onReseed, presentRef, presentDemo, snapshotLayers, onRestoreSettings, compareDemo, artboardName = 'Artboard', onSelectArtboard, tools: toolStrip, corner, selectionCount = selectedId ? 1 : 0, onCanvas, layoutGrid, onLayoutGrid, empty = layers.length === 0, className }: SketchViewportProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<HTMLSpanElement>(null);
@@ -1699,6 +1701,8 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
             <SketchProblemMessage layerName={problemLayer.name} status={problem} others={failing - 1} onRestart={onRestart && (() => onRestart(problemLayer.id))} />
           </div>
         )}
+
+        {corner && !presenting && <div className="absolute start-4 bottom-4 flex max-w-[calc(100%-2rem)]">{corner}</div>}
 
         <div hidden={!!presenting} className="absolute end-4 bottom-4 flex gap-2">
           {compareMode !== 'off' && active && (

@@ -36,6 +36,8 @@ export interface Gesture {
   commit(): void;
   /** Back to the start, with no undo step (Esc). */
   cancel(): void;
+  /** Renames the step it will make (an Alt-drag that ends as a duplicate). */
+  setLabel(label: string): void;
 }
 
 /** What listeners get: the document patches of each change (paths inside the document), or the whole document after a load. */
@@ -210,6 +212,9 @@ export function createDocumentStore(initial: StoreState, clock: { now(): number 
         },
         commit: () => finish(true),
         cancel: () => finish(false),
+        setLabel(label) {
+          g.label = label;
+        },
       };
     },
 

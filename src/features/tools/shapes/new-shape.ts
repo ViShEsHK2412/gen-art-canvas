@@ -39,8 +39,8 @@ function freshName(doc: DocumentV2, kind: PrimitiveKind): string {
 
 const itemBase = { on: true, opacity: fixed(1), blend: 'normal' as const, clip: 'none' as const, feather: fixed(0), offset: { x: fixed(0), y: fixed(0) } };
 
-/** A live shape of `kind`, `w` × `h`, its centre at (x, y), in the default look. */
-export function newShape(doc: DocumentV2, id: Id, kind: PrimitiveKind, box: { x: number; y: number; w: number; h: number }): ShapeObject {
+/** A live shape of `kind`, `w` × `h`, its centre at (x, y), in the default look; `values` sets other Params. */
+export function newShape(doc: DocumentV2, id: Id, kind: PrimitiveKind, box: { x: number; y: number; w: number; h: number }, values: Readonly<Record<string, number>> = {}): ShapeObject {
   const fill: FillItem = { ...itemBase, id: 'fill', type: 'fill', paint: { kind: 'solid', color: fixed(nextFill(doc)) } };
   const stroke: StrokeItem = {
     ...itemBase,
@@ -69,7 +69,7 @@ export function newShape(doc: DocumentV2, id: Id, kind: PrimitiveKind, box: { x:
     mask: 'off',
     seed: 0,
     modifiers: [],
-    source: primitiveSource(kind, { w: box.w, h: box.h }),
+    source: primitiveSource(kind, { ...values, w: box.w, h: box.h }),
     style: { items: [fill, stroke], fillRule: 'nonzero', opacity: fixed(1), blend: 'normal', effects: [] },
   };
 }

@@ -29,7 +29,7 @@ export interface Gac {
     getHistory(): { canUndo: boolean; canRedo: boolean; revision: number };
     undo(): void;
     /** The v2 store underneath (Phase 1): its patch events, one per applied change. */
-    doc: { onPatches(fn: (e: unknown) => void): () => void; getHistory(): { entries: unknown[] }; getState(): { doc: { guides: { id: string; axis: 'x' | 'y'; at: number }[]; root: string[]; objects: Record<string, GacObject> }; session: { selection: string[] } } };
+    doc: { onPatches(fn: (e: unknown) => void): () => void; getHistory(): { entries: { label: string }[]; index: number }; jumpTo(index: number): void; getState(): { doc: { guides: { id: string; axis: 'x' | 'y'; at: number }[]; root: string[]; objects: Record<string, GacObject> }; session: { selection: string[] } } };
   };
   transport: { play(): void; pause(): void; seek(frame: number): void; getState(): { playing: boolean; frame: number; fps: number } };
   snapshot(): { statuses: Record<string, { kind: string }>; hosts: Map<string, unknown>; refining: Set<string> };

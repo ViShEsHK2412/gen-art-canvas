@@ -1,12 +1,13 @@
 // Moving the selection by dragging (2.9): one store gesture, re-applied from its start every frame
 // (D8), so Esc and a drag back to the start leave no undo step. Alt holds copies: pressing or releasing
 // it mid-drag puts the copies in or takes them out on that frame (S9), the originals staying put.
+import type { Adjustable } from '@/features/document/adjust';
 import type { DocumentV2, Id } from '@/features/document/types';
 import type { Recipe } from '@/features/document/store';
 import { copyIds, duplicateObjects, moveObjects, movedBy } from '@/features/document/ops';
 
 export interface GestureStore {
-  gesture(id: string, options?: { label?: string }): { update(recipe: Recipe): void; commit(): void; cancel(): void };
+  gesture(id: string, options?: { label?: string }): { update(recipe: Recipe): void; commit(): void; cancel(): void; setLabel?(label: string): void };
 }
 
 /** Shift: the drag keeps to horizontal, vertical or 45°, whichever is nearest. */
@@ -25,6 +26,8 @@ export interface Translate {
   readonly moving: readonly Id[];
   commit(): void;
   cancel(): void;
+  /** After a commit that left copies: the copies' offset, for Adjust last action (2.17). */
+  adjustable(): Adjustable | null;
 }
 
 export function startTranslate(store: GestureStore, doc: DocumentV2, ids: readonly Id[], frame: number): Translate {
@@ -32,8 +35,15 @@ export function startTranslate(store: GestureStore, doc: DocumentV2, ids: readon
   const g = store.gesture('select.translate', { label: n === 1 ? 'Move' : `Move ${n} objects` });
   let copies: Map<Id, Id> | null = null;
   let moving: readonly Id[] = movedBy(doc, ids);
+  let last = { dx: 0, dy: 0, copy: false };
+  const duplicate = (map: ReadonlyMap<Id, Id>, dx: number, dy: number): Recipe => s => {
+    duplicateObjects(ids.filter(id => map.has(id) && doc.objects[id]), map)(s);
+    moveObjects(s.session.selection, dx, dy, frame)(s);
+  };
+  const label = n === 1 ? 'Duplicate' : `Duplicate ${n} objects`;
   return {
     update(dx, dy, copy) {
+      last = { dx, dy, copy };
       if (!copy) {
         moving = movedBy(doc, ids);
         g.update(moveObjects(ids, dx, dy, frame));
@@ -41,17 +51,28 @@ export function startTranslate(store: GestureStore, doc: DocumentV2, ids: readon
       }
       copies ??= copyIds(doc, ids);
       const map = copies;
-      const tops = ids.filter(id => map.has(id) && doc.objects[id]);
-      g.update(s => {
-        duplicateObjects(tops, map)(s);
-        moveObjects(s.session.selection, dx, dy, frame)(s);
-      });
+      g.update(duplicate(map, dx, dy));
       moving = movedBy(doc, ids).map(id => map.get(id)!).filter(Boolean);
     },
     get moving() {
       return moving;
     },
-    commit: () => g.commit(),
+    commit() {
+      if (copies && last.copy) g.setLabel?.(label);
+      g.commit();
+    },
     cancel: () => g.cancel(),
+    adjustable() {
+      const map = copies;
+      if (!map || !last.copy) return null;
+      return {
+        label,
+        params: [
+          { key: 'x', label: 'Offset X', value: last.dx, step: 1 },
+          { key: 'y', label: 'Offset Y', value: last.dy, step: 1 },
+        ],
+        rerun: v => duplicate(map, v.x ?? last.dx, v.y ?? last.dy),
+      };
+    },
   };
 }

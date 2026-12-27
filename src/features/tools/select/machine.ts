@@ -9,6 +9,7 @@
 import { toWorld, type CameraState } from '@/features/canvas/camera';
 import type { CanvasApi } from '@/features/canvas/canvas-api';
 import type { ScreenLine, SelectionDraw } from '@/features/canvas/overlays/selection';
+import type { Adjustable } from '@/features/document/adjust';
 import type { DocumentV2, Id } from '@/features/document/types';
 import type { HitMask } from '@/features/geometry/hit';
 import type { Rect } from '@/features/geometry/scene-index';
@@ -57,6 +58,8 @@ export interface SelectDeps {
   setLive(ids: readonly Id[]): void;
   /** Applies changes still waiting for the next frame, before a drag or nudge writes its own. */
   flush?(): void;
+  /** Offers an Alt-drag duplicate's offset to Adjust last action (2.17). */
+  adjust?(a: Adjustable): void;
 }
 
 /** Within this many px of the canvas edge a drag pans the camera (2.9). */
@@ -594,6 +597,8 @@ export function attachSelectTool(api: CanvasApi, deps: SelectDeps): SelectTool {
       commit() {
         if (translate) {
           translate.commit();
+          const adjustable = translate.adjustable();
+          if (adjustable) deps.adjust?.(adjustable);
           translate = null;
           snap = null;
           showSnap(null);

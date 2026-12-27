@@ -1,7 +1,7 @@
 // The app's document store (1.21): the v2 store, the actions on it (actions.ts) and the panels' view
 // of it (views.ts). Panels read the view through `useDoc` selectors and change the document only
 // through `dispatch` and `gesture`.
-import { recipeFor, isFoldOnly, mergeKeyOf, type DocAction } from './actions';
+import { recipeFor, isFoldOnly, labelOf, mergeKeyOf, type DocAction } from './actions';
 import { createDocumentStore, type DocumentStore, type StoreState } from './store';
 import { docView, type DocView } from './views';
 
@@ -72,7 +72,7 @@ export function createAppStore(initial: StoreState, clock?: { now(): number }): 
     load: state => store.load(state),
     dispatch(action) {
       const recipe = recipeFor(store.getState(), action);
-      if (recipe) store.apply(recipe, { mergeKey: mergeKeyOf(action), history: !isFoldOnly(action), label: action.type });
+      if (recipe) store.apply(recipe, { mergeKey: mergeKeyOf(action), history: !isFoldOnly(action), label: labelOf(action) });
     },
     gesture(label) {
       const g = store.gesture(label, { label });

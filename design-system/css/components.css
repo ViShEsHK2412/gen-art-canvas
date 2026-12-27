@@ -1367,6 +1367,10 @@ html[data-resizing] * { user-select: none; }
 /* Monochrome: a value over its limit is shown inverted. */
 .hud__list dd[data-warn] { justify-self: start; padding: 0 var(--space-2); color: var(--color-fg-inverse); background: var(--color-surface-inverse); font-weight: var(--font-weight-semibold); }
 
+/* Adjust last action (2.17): bottom-left on the canvas, folded to its title until opened. */
+.adjust-last { width: min(240px, calc(100% - 2 * var(--space-4))); background: var(--color-surface-raised); box-shadow: var(--shadow-floating); }
+.adjust-last__rows { padding: var(--space-1) var(--space-3) var(--space-3); }
+
 /* The transform handles' keyboard focus, laid over the selected box (the Pixi overlay draws the handles). */
 .transform-focus { position: absolute; top: 0; left: 0; pointer-events: none; outline: none; }
 .transform-focus:focus-visible { outline: var(--border-width-thick) solid var(--color-focus-ring); outline-offset: 2px; }
