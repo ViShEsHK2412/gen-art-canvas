@@ -1,4 +1,4 @@
-import { clampChroma, formatHex, wcagContrast, type Oklch } from 'culori';
+import { clampChroma, formatHex, wcagContrast, type Oklch } from '@/design-system/culori';
 import type { Palette } from './types';
 
 export type Scheme = 'analogous' | 'complementary' | 'triad' | 'accent';

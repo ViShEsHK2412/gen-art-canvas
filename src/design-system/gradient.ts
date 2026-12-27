@@ -1,4 +1,4 @@
-import { formatHex, formatHex8, interpolate, parse } from 'culori';
+import { formatHex, formatHex8, interpolate, parse } from './culori';
 
 /** One stop of a gradient: where it sits (0 to 1) and its colour as hex. */
 export interface Stop {
