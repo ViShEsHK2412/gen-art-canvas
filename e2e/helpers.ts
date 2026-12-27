@@ -10,17 +10,18 @@ export interface Composite {
   whole: boolean;
 }
 
-/** Opens the app on the starter project (a fresh browser context has no autosave), paused at frame 0. */
+/** Opens the app on the starter project (the Flow lines example; a first open is empty since 2.19), paused at frame 0. */
 export async function openStarter(page: Page): Promise<void> {
   await page.goto('/');
   await page.waitForFunction(() => {
     const g = (window as unknown as { __gac?: Record<string, unknown> }).__gac;
-    return !!g?.readComposite && !!g.store && !!g.transport;
+    return !!g?.readComposite && !!g.store && !!g.transport && !!g.loadStarter;
   });
   await page.evaluate(() => {
-    const t = (window as unknown as { __gac: { transport: { pause(): void; seek(f: number): void } } }).__gac.transport;
-    t.pause();
-    t.seek(0);
+    const g = (window as unknown as { __gac: { loadStarter(): void; transport: { pause(): void; seek(f: number): void } } }).__gac;
+    g.loadStarter();
+    g.transport.pause();
+    g.transport.seek(0);
   });
   await settle(page);
 }

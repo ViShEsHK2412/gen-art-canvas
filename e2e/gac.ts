@@ -52,6 +52,9 @@ export interface Gac {
   tools: { get(): GacTool; set(id: GacTool): void };
   camera: { get(): { x: number; y: number; k: number }; set(t: { x: number; y: number; k: number }): void; subscribe(fn: (t: { x: number; y: number; k: number }) => void): () => void };
   openProject(raw: unknown): Promise<void>;
+  /** Loads the Flow lines example as a new project (a first open is empty since 2.19). */
+  loadStarter(): void;
+  commands: { registry: { list(): { id: string; label: string; group: string }[] } };
   exportFile(format: string, settings: Record<string, unknown>): Promise<string>;
   exportWorkers(): Promise<number>;
   exportSvg(width: number, height: number): Promise<string>;

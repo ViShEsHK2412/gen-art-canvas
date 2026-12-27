@@ -5,6 +5,12 @@ import './gac';
 /** The heavy libraries, as they appear in request URLs (dev: /node_modules/.vite/deps/…; build: named chunks). */
 const HEAVY = { codemirror: /codemirror/i, xyflow: /xyflow|node-editor/i, mediabunny: /mediabunny/i };
 
+// The browser keeps 250 resource entries by default; the dev server serves more modules than that at
+// startup, so later ones (the prefetch) would be dropped. Room for all of them, before the page loads.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(5000));
+});
+
 const resources = (page: import('@playwright/test').Page) => page.evaluate(() => performance.getEntriesByType('resource').map(r => ({ name: r.name, start: r.startTime })));
 
 test('startup loads no CodeMirror, xyflow or mediabunny; the idle prefetch loads them after the first pictures', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { commands, useCommands } from '@/features/input/commands';
 import { bindKeys } from '@/features/input/keymap';
+import { ShortcutSheet } from '@/features/input/shortcut-sheet';
 import { Profiler, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ProfilerOnRenderCallback, type ReactNode } from 'react';
 import { Button, IconButton } from '@/design-system/components/button';
 import { Dialog } from '@/design-system/components/dialog';
@@ -71,6 +72,7 @@ const renderThumbnail: RenderThumbnail = async (preset, signal) => encodeThumbna
 /** One cache for the session: thumbnails also persist in IndexedDB across visits. */
 const thumbnails = createThumbnailCache(renderThumbnail);
 
+/** The Flow lines example the app used to open on: tests load it (`loadStarter`) for a known picture. */
 function starterDocument(): DocumentState {
   const first = layerFromPreset(PRESETS[0]!, [], PRESET_SEED);
   return { ...emptyDocument(), layers: [first], selectedId: first.id };
@@ -79,17 +81,17 @@ function starterDocument(): DocumentState {
 /** The project worker's client (opening and the autosave, 1.20): fetched at boot, beside the app's own code. */
 const projectIo = () => import('@/features/project-io/autosave-worker');
 
-/** Loads the last autosave (or the starter project) before the editor mounts, so nothing flashes. */
+/** Loads the last autosave (or an empty artboard, 2.19) before the editor mounts, so nothing flashes. */
 export function App() {
   const [boot, setBoot] = useState<{ state: StoreState; name: string } | null>(null);
   useEffect(() => {
     let live = true;
-    const starter = { state: fromLegacy(starterDocument(), UNTITLED), name: UNTITLED };
+    const blank = { state: fromLegacy(emptyDocument(), UNTITLED), name: UNTITLED };
     // The autosave is read, migrated and checked in the project worker; an unreadable one starts fresh.
     void projectIo()
       .then(m => m.bootProject())
       .catch(() => null)
-      .then(saved => live && setBoot(saved ? { state: { doc: saved.doc, session: saved.session }, name: saved.name } : starter));
+      .then(saved => live && setBoot(saved ? { state: { doc: saved.doc, session: saved.session }, name: saved.name } : blank));
     return () => {
       live = false;
     };
@@ -336,17 +338,20 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     if (!dirty) return openNow();
     setConfirm({ title: `Open another project?`, body: `"${name}" has changes that are not saved to a folder. Opening replaces it here, and its autosave.`, action: 'Open project', run: () => void openNow() });
   };
-  const newProjectNow = () => {
+  /** A fresh, unsaved project holding `state`. */
+  const startProject = useStableCallback((state: DocumentState) => {
     pool.transport.seek(0);
     folder.current = null;
     setFolderName(null);
     frames.cancel();
     frames.flush();
-    store.load(fromLegacy(starterDocument(), UNTITLED));
+    store.load(fromLegacy(state, UNTITLED));
     setName(UNTITLED);
     setSavedRevision(store.getHistory().revision);
     setNote(null);
-  };
+  });
+  const newProjectNow = () => startProject(emptyDocument());
+  useEffect(() => exposeForTests('loadStarter', () => startProject(starterDocument())), [startProject]);
   const newProject = () => {
     if (!dirty) return newProjectNow();
     setConfirm({ title: 'Start a new project?', body: `"${name}" has changes that are not saved to a folder. A new project replaces it here, and its autosave.`, action: 'New project', run: newProjectNow });
@@ -390,7 +395,14 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   useEffect(() => {
     if (pictured && !prefetching.current) prefetching.current = prefetchAllWhenIdle();
   }, [pictured]);
-  useEffect(() => () => prefetching.current?.(), []);
+  // Forget it once cancelled: StrictMode's second mount starts it again (an empty start is pictured at once).
+  useEffect(
+    () => () => {
+      prefetching.current?.();
+      prefetching.current = null;
+    },
+    [],
+  );
   const overall: SketchStatus = transport.playing ? { kind: 'running', fps: transport.fps } : anyReady ? { kind: 'paused' } : selected ? (statuses[selected.id] ?? { kind: 'empty' }) : { kind: 'empty' };
 
   // The bottom layer's size, for an automatic artboard: known once it has drawn (its status says so).
@@ -431,13 +443,16 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
   };
 
   // ---- keyboard: undo/redo, save/open (the canvas owns Space and the zoom keys) -------------------
+  // Shapes count as well as sketches: a document of shapes alone exports (2.18).
+  const hasObjects = () => store.doc.getState().doc.root.length > 0;
   const actions = useRef({ toggle, save, open, exportOpen: () => {}, focus: () => {} });
   useEffect(() => {
-    actions.current = { toggle, save, open, exportOpen: () => doc.layers.length > 0 && setExporting(true), focus: layout.toggleFocus };
+    actions.current = { toggle, save, open, exportOpen: () => hasObjects() && setExporting(true), focus: layout.toggleFocus };
   });
   // Stable, so the memoized canvas does not re-render when play state changes.
   const togglePlay = useCallback(() => actions.current.toggle(), []);
   const [searching, setSearching] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Shortcuts and command search (1.18): every command here, the canvas's in the canvas. Save, Open,
   // Export and focus mode work while typing in a field, as they always did; Undo and Redo leave a
   // field its own.
@@ -446,7 +461,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     { id: 'file.save', label: 'Save', group: 'File', keys: ['$mod+KeyS'], inFields: true, run: () => void actions.current.save(false) },
     { id: 'file.save-as', label: 'Save as…', group: 'File', keywords: ['copy', 'folder'], keys: ['$mod+Shift+KeyS'], inFields: true, run: () => void actions.current.save(true) },
     { id: 'file.open', label: 'Open…', group: 'File', keywords: ['project', 'file'], keys: ['$mod+KeyO'], inFields: true, run: () => void actions.current.open() },
-    { id: 'file.export', label: 'Export…', group: 'File', keywords: ['png', 'gif', 'video', 'svg', 'web page'], keys: ['$mod+Shift+KeyE'], inFields: true, when: () => doc.layers.length > 0, run: () => actions.current.exportOpen() },
+    { id: 'file.export', label: 'Export…', group: 'File', keywords: ['png', 'gif', 'video', 'svg', 'web page'], keys: ['$mod+Shift+KeyE'], inFields: true, when: hasObjects, run: () => actions.current.exportOpen() },
     { id: 'edit.undo', label: 'Undo', group: 'Edit', keys: ['$mod+KeyZ'], repeat: true, when: () => history.canUndo, run: undo },
     { id: 'edit.redo', label: 'Redo', group: 'Edit', keys: ['$mod+Shift+KeyZ', '$mod+KeyY'], repeat: true, when: () => history.canRedo, run: redo },
     { id: 'edit.history', label: 'Show undo history', group: 'Edit', keywords: ['history', 'steps', 'revert'], when: () => store.doc.getHistory().entries.length > 0, run: () => setHistoryOpen(true) },
@@ -462,6 +477,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
       run: () => selected && dispatch({ type: 'seeds', seeds: { [selected.id]: randomSeed() } }),
     },
     { id: 'playback.toggle', label: 'Play / pause', group: 'Playback', shownKeys: ['Space'], run: togglePlay },
+    { id: 'help.shortcuts', label: 'Keyboard shortcuts', group: 'Help', keywords: ['keys', 'hotkeys', 'cheat sheet'], keys: ['Shift+Slash'], run: () => setShortcutsOpen(true) },
     { id: 'search.open', label: 'Search commands', group: 'Help', keywords: ['command palette', 'find', 'shortcuts'], keys: ['$mod+KeyK', 'F3'], inFields: true, run: () => void loadCommandSearch().then(() => setSearching(true)) },
     { id: 'view.focus', label: 'Focus mode', group: 'View', keywords: ['hide panels', 'fullscreen'], keys: ['$mod+Backslash'], inFields: true, run: () => actions.current.focus() },
   ]);
@@ -616,7 +632,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     <div className="grid h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto_var(--bottom)_auto] overflow-hidden bg-surface-base text-fg-primary" style={vars}>
       <Toolbar label="Project">
         <ProjectBar name={name} folder={folderName} dirty={dirty} canUseFolders={canUseFolders()} onRename={setName} onNew={newProject} onOpen={() => void open()} onSave={() => void save(false)} onSaveAs={() => void save(true)} />
-        <Button variant="primary" size="sm" icon="export" onClick={() => setExporting(true)} onPointerEnter={() => prefetch('export')} onFocus={() => prefetch('export')} disabled={doc.layers.length === 0} tooltip="Export a video, GIF or image" shortcut={['Ctrl', 'Shift', 'E']}>
+        <Button variant="primary" size="sm" icon="export" onClick={() => setExporting(true)} onPointerEnter={() => prefetch('export')} onFocus={() => prefetch('export')} disabled={docEmpty} tooltip="Export a video, GIF or image" shortcut={['Ctrl', 'Shift', 'E']}>
           Export
         </Button>
         <ToolbarSeparator />
@@ -759,6 +775,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
           <CommandSearch open onClose={() => setSearching(false)} />
         </Suspense>
       )}
+      {shortcutsOpen && <ShortcutSheet open onClose={() => setShortcutsOpen(false)} />}
       {/* Mounted from its first open on, so closing keeps its settings. */}
       {exportMounted && (
         <Suspense fallback={null}>

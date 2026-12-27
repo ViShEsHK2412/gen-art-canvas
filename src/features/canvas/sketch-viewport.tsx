@@ -8,7 +8,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { cn } from '@/design-system/cn';
 import { Button } from '@/design-system/components/button';
 import { PortalContainerContext } from '@/design-system/components/portal-container';
-import { Badge, EmptyState, Message, Spinner } from '@/design-system/components/feedback';
+import { Badge, Message, Spinner } from '@/design-system/components/feedback';
+import { EmptyHint } from './empty-hint';
 import type { BlendMode } from '@/lib/document';
 import type { FrameSource, SketchProblem, SketchStatus } from '@/lib/sketch-types';
 import { exposeForTests } from '@/lib/dev-hook';
@@ -61,7 +62,7 @@ export interface SketchViewportProps {
   artboard: { width: number; height: number };
   /** The primary selected object: its handles, and its problem shown when several layers have one. */
   selectedId: string | null;
-  /** The document holds nothing at all (no layers, shapes or groups): the empty state shows. Default: no layers. */
+  /** The document holds nothing at all (no layers, shapes or groups): the empty hint shows (2.19). Default: no layers. */
   empty?: boolean;
   /** How many objects are selected: with two or more, no single layer's handles show (2.8). */
   selectionCount?: number;
@@ -1747,22 +1748,7 @@ function SketchViewportView({ layers, runs = NO_RUNS, live = NO_LIVE, artboard, 
           />
         </div>
 
-        {empty && (
-          <div className="absolute inset-0 grid place-items-center">
-            <EmptyState
-              title="The artboard is empty"
-              action={
-                onNewLayer && (
-                  <Button variant="primary" icon="plus" onClick={onNewLayer}>
-                    Add layer
-                  </Button>
-                )
-              }
-            >
-              Add a layer from a preset and shape it with sliders, or start from a blank p5 or canvas sketch.
-            </EmptyState>
-          </div>
-        )}
+        {empty && !presenting && <EmptyHint onExample={onNewLayer} />}
 
         {layers.length > 0 && layers.every(l => !l.visible) && !presenting && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">

@@ -22,6 +22,7 @@ import { LiveShapesPage } from './live-shapes/page';
 import { ShapeHandlesPage } from './shape-handles/page';
 import { StyleSectionPage } from './style-section/page';
 import { AlignRowPage } from './align-row/page';
+import { EmptyCanvasPage } from './empty-canvas/page';
 import { HistoryPage } from './history/page';
 import { CommandSearchPage } from './command-search/page';
 import { DsFloatingPage } from './ds-floating-page';
@@ -71,6 +72,7 @@ const PAGES: Record<string, () => React.ReactNode> = {
   'states/style-section': () => <StyleSectionPage />,
   'states/align-row': () => <AlignRowPage />,
   'states/history': () => <HistoryPage />,
+  'states/empty-canvas': () => <EmptyCanvasPage />,
 };
 
 export default function StatesPage({ page }: { page: string }) {

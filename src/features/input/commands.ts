@@ -129,6 +129,8 @@ const NAMES: Record<string, string> = {
   Space: 'Space',
   Escape: 'Esc',
   Slash: '/',
+  Semicolon: ';',
+  Quote: "'",
 };
 
 /** A shortcut as the keys to show: `$mod+Shift+KeyS` → ['Ctrl', 'Shift', 'S'] (['⌘', '⇧', 'S'] on a Mac). */
