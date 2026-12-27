@@ -12,6 +12,9 @@ export interface PointerSink {
   lost(): void;
 }
 
+/** S10: pointermove events followed, and the positions they handed over (more when the browser merged moves). */
+export const pointerStats = { moves: 0, positions: 0 };
+
 /** Starts following the press `e` on `el`; returns a function that stops (called by itself on release). */
 export function followPointer(el: Element, e: PointerEvent, sink: PointerSink): () => void {
   const id = e.pointerId;
@@ -25,6 +28,8 @@ export function followPointer(el: Element, e: PointerEvent, sink: PointerSink): 
   const move = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return;
     const all = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [];
+    pointerStats.moves++;
+    pointerStats.positions += all.length || 1;
     sink.move(all.length ? all : [ev], ev);
   };
   const up = (ev: PointerEvent) => {

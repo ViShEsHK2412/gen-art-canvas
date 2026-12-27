@@ -1,6 +1,6 @@
 // Recipes for the store: each one change, written as an Immer recipe on a draft of the store's state.
 // 1.4's bridge builds v1's actions from these; later phases add their own.
-import type { Draft } from 'immer';
+import { current, isDraft, type Draft } from 'immer';
 import { setKey as setTrackKey, valueAt } from '@/lib/animation';
 import { transformSpec } from '@/lib/transform';
 import { freshId } from './ids';
@@ -156,14 +156,44 @@ export const select = (ids: readonly Id[]): Recipe => (s: Draft<StoreState>) => 
 
 // ---- moving and duplicating (2.9) -----------------------------------------------------------------
 
-/** Whether `id` or a group holding it is locked. */
-export function lockedIn(doc: DocumentV2, id: Id): boolean {
-  for (let at: Id | null = id; at !== null; ) {
-    if (doc.objects[at]?.locked) return true;
-    let up: Id | null = null;
-    for (const o of Object.values(doc.objects)) if (o.kind === 'group' && o.children.includes(at)) up = o.id;
-    at = up;
+/** Each object's group, per document version: the objects table is replaced on every change. */
+const parents = new WeakMap<object, Map<Id, Id>>();
+/** The top level as a set, per root array: a drag changes the objects table every frame, not the root. */
+const roots = new WeakMap<object, Set<Id>>();
+
+function parentMap(objects: DocumentV2['objects']): Map<Id, Id> {
+  const map = new Map<Id, Id>();
+  for (const o of Object.values(objects)) if (o.kind === 'group') for (const c of o.children) map.set(c, o.id);
+  return map;
+}
+
+/**
+ * Finds each object's group. Top-level objects answer from the root alone. Otherwise a finished
+ * document's map is cached; inside a recipe the draft can still change, so the map is read from a
+ * plain snapshot (`current`): reading every object through the draft would make immer draft them all.
+ */
+export function parentsOf(doc: DocumentV2): (id: Id) => Id | undefined {
+  const draft = isDraft(doc.objects);
+  let top = draft ? undefined : roots.get(doc.root);
+  if (!top) {
+    top = new Set(doc.root);
+    if (!draft) roots.set(doc.root, top);
   }
+  const atTop = top;
+  let map: Map<Id, Id> | undefined;
+  return id => {
+    if (atTop.has(id)) return undefined;
+    if (!map) {
+      if (draft) map = parentMap(current(doc.objects) as DocumentV2['objects']);
+      else if (!(map = parents.get(doc.objects))) parents.set(doc.objects, (map = parentMap(doc.objects)));
+    }
+    return map.get(id);
+  };
+}
+
+/** Whether `id` or a group holding it is locked. */
+export function lockedIn(doc: DocumentV2, id: Id, up: (id: Id) => Id | undefined = parentsOf(doc)): boolean {
+  for (let at: Id | undefined = id; at !== undefined; at = up(at)) if (doc.objects[at]?.locked) return true;
   return false;
 }
 
@@ -173,8 +203,9 @@ export function lockedIn(doc: DocumentV2, id: Id): boolean {
  */
 export function movedBy(doc: DocumentV2, ids: readonly Id[]): Id[] {
   const out = new Set<Id>();
+  const up = parentsOf(doc);
   for (const id of ids) {
-    if (!doc.objects[id] || lockedIn(doc, id)) continue;
+    if (!doc.objects[id] || lockedIn(doc, id, up)) continue;
     for (const x of withDescendants(doc, id)) {
       const o = doc.objects[x];
       if (o && o.kind !== 'group' && !o.locked) out.add(x);
@@ -200,8 +231,13 @@ export function setNumberAt(p: Draft<Param<number>>, id: Id, key: string, frame:
 
 /** Adds (dx, dy) art px to each object's position; on an animated position, sets the key at `frame`. */
 export const moveObjects = (ids: readonly Id[], dx: number, dy: number, frame?: number): Recipe => s => {
+  if (dx || dy) moveLeaves(movedBy(s.doc as DocumentV2, ids), dx, dy, frame)(s);
+};
+
+/** The same for objects already resolved by `movedBy` (a drag resolves them once, not every frame). */
+export const moveLeaves = (leaves: readonly Id[], dx: number, dy: number, frame?: number): Recipe => s => {
   if (!dx && !dy) return;
-  for (const id of movedBy(s.doc as DocumentV2, ids)) {
+  for (const id of leaves) {
     const o = s.doc.objects[id]!;
     if (dx) setNumberAt(o.transform.x as Draft<Param<number>>, id, '@x', frame, v => v + dx);
     if (dy) setNumberAt(o.transform.y as Draft<Param<number>>, id, '@y', frame, v => v + dy);

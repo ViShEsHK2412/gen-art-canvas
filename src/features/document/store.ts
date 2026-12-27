@@ -81,11 +81,11 @@ export function createDocumentStore(initial: StoreState, clock: { now(): number 
   let lastMerge: { key: string; at: number } | null = null;
   let active: { id: string; base: StoreState; forward: Patch[]; inverse: Patch[]; label: string; done: () => void; cancel: () => void } | null = null;
   let view: HistoryView | null = null;
+  let viewOf = { history, revision };
   const listeners = new Set<() => void>();
   const patchListeners = new Set<(e: PatchEvent) => void>();
 
   const emit = (patches: Patch[]) => {
-    view = null;
     const docPatches = docRelative(patches);
     if (docPatches.length) {
       docVersion++;
@@ -254,7 +254,11 @@ export function createDocumentStore(initial: StoreState, clock: { now(): number 
     },
 
     getHistory() {
-      view ??= {
+      // Kept while the history and revision stay: a gesture's updates change the document every frame
+      // without touching either, and a new snapshot each time re-rendered everything that reads it.
+      if (view && viewOf.history === history && viewOf.revision === revision) return view;
+      viewOf = { history, revision };
+      view = {
         entries: history.entries.map(e => ({ label: e.label, at: e.at })),
         index: history.index,
         canUndo: history.index > 0,

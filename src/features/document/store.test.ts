@@ -57,6 +57,19 @@ describe('gestures', () => {
     expect(store.getState().doc.objects.b).toBe(initial.doc.objects.b); // untouched objects are not copied
   });
 
+  it('keep the same history snapshot while they update, so readers do not re-render each frame', () => {
+    const { store } = setup();
+    const before = store.getHistory();
+    const g = store.gesture('drag');
+    for (let i = 1; i <= 5; i++) {
+      g.update(setParamValue('a/transform/x', i));
+      expect(store.getHistory()).toBe(before);
+    }
+    g.commit();
+    expect(store.getHistory()).not.toBe(before);
+    expect(store.getHistory().entries).toHaveLength(1);
+  });
+
   it('leave no step when cancelled, or when nothing moved', () => {
     const { store, initial } = setup();
     const g = store.gesture('drag');

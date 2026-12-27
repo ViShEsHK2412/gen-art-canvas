@@ -34,6 +34,16 @@ describe('moving (2.9)', () => {
     expect(x(s.getState().doc, 'g')).toBe(0);
   });
 
+  it('a locked group keeps what it holds, and regrouping is seen at once', () => {
+    const d = doc();
+    expect(movedBy(d, ['b'])).toEqual(['b']);
+    const locked = { ...d, objects: { ...d.objects, g: { ...d.objects.g!, locked: true } } };
+    expect(movedBy(locked, ['b'])).toEqual([]);
+    // b out of the locked group: a new objects table, so the cached parents are not reused.
+    const out = { ...locked, root: ['a', 'b', 'g'], objects: { ...locked.objects, g: { ...(locked.objects.g as GroupObject), children: ['c'] } } };
+    expect(movedBy(out, ['b'])).toEqual(['b']);
+  });
+
   it('an animated position gets a key at the playhead', () => {
     const d = doc();
     d.objects.a!.transform.x = { value: 0, main: { kind: 'keys' }, extras: [], keys: [{ id: 'k1', frame: 0, value: 0, ease: 'linear' }, { id: 'k2', frame: 10, value: 100, ease: 'linear' }] };

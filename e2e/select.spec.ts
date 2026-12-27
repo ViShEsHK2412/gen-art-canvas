@@ -227,9 +227,9 @@ test('the corner handle resizes from the opposite corner as one undo step; the c
 test('Shift rotation lands on 15° steps, and the angle shows beside the pointer', async ({ page }) => {
   await click(page, 200, 200);
   const k = await page.evaluate(() => window.__gac.camera.get().k);
-  // Just outside the north-east corner: the rotate zone.
+  // Just outside the north-east corner, past the handle's 8.5 px reach (S7): the rotate zone.
   const [cx, cy] = await at(page, 300, 100);
-  await page.mouse.move(cx + 8, cy - 8);
+  await page.mouse.move(cx + 13, cy - 13);
   expect(await page.locator('.canvas-host').evaluate(e => (e as HTMLElement).style.cursor)).toContain('grab');
   await page.keyboard.down('Shift');
   await page.mouse.down();
@@ -254,7 +254,7 @@ test('Individual origins turns each selected shape in place', async ({ page }) =
   const before = [await boxOf(page, 'a'), await boxOf(page, 'b')];
   // Rotate from outside the selection's north-east corner (600, 100).
   const [cx, cy] = await at(page, 600, 100);
-  await page.mouse.move(cx + 8, cy - 8);
+  await page.mouse.move(cx + 13, cy - 13);
   await page.mouse.down();
   const [ex, ey] = await at(page, 650, 260);
   await page.mouse.move(ex, ey, { steps: 10 });

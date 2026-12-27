@@ -4,7 +4,7 @@
 import type { Adjustable } from '@/features/document/adjust';
 import type { DocumentV2, Id } from '@/features/document/types';
 import type { Recipe } from '@/features/document/store';
-import { copyIds, duplicateObjects, moveObjects, movedBy } from '@/features/document/ops';
+import { copyIds, duplicateObjects, moveLeaves, moveObjects, movedBy } from '@/features/document/ops';
 
 export interface GestureStore {
   gesture(id: string, options?: { label?: string }): { update(recipe: Recipe): void; commit(): void; cancel(): void; setLabel?(label: string): void };
@@ -34,7 +34,8 @@ export function startTranslate(store: GestureStore, doc: DocumentV2, ids: readon
   const n = ids.length;
   const g = store.gesture('select.translate', { label: n === 1 ? 'Move' : `Move ${n} objects` });
   let copies: Map<Id, Id> | null = null;
-  let moving: readonly Id[] = movedBy(doc, ids);
+  const leaves = movedBy(doc, ids);
+  let moving: readonly Id[] = leaves;
   let last = { dx: 0, dy: 0, copy: false };
   const duplicate = (map: ReadonlyMap<Id, Id>, dx: number, dy: number): Recipe => s => {
     duplicateObjects(ids.filter(id => map.has(id) && doc.objects[id]), map)(s);
@@ -45,14 +46,15 @@ export function startTranslate(store: GestureStore, doc: DocumentV2, ids: readon
     update(dx, dy, copy) {
       last = { dx, dy, copy };
       if (!copy) {
-        moving = movedBy(doc, ids);
-        g.update(moveObjects(ids, dx, dy, frame));
+        // The start document's structure holds for the whole drag: what moves is resolved once.
+        moving = leaves;
+        g.update(moveLeaves(leaves, dx, dy, frame));
         return;
       }
       copies ??= copyIds(doc, ids);
       const map = copies;
       g.update(duplicate(map, dx, dy));
-      moving = movedBy(doc, ids).map(id => map.get(id)!).filter(Boolean);
+      moving = leaves.map(id => map.get(id)!).filter(Boolean);
     },
     get moving() {
       return moving;

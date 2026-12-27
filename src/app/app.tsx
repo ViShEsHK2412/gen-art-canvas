@@ -60,6 +60,7 @@ import { AlignRow } from '@/features/tools/arrange/align-row';
 import { useArrange } from '@/features/tools/arrange/use-arrange';
 import { useSelectTool } from '@/features/tools/select/use-select-tool';
 import { selectedShape, ShapeInspector } from '@/features/tools/shapes/shape-inspector';
+import { pointerStats } from '@/features/input/pointer';
 import { tools } from '@/features/input/tool-state';
 
 const FALLBACK_ARTBOARD = { width: 1080, height: 1080 };
@@ -185,6 +186,7 @@ function Editor({ initial, initialName }: { initial: StoreState; initialName: st
     // Reads apply a waiting scrub first, as saving does.
     exposeForTests('store', { ...store, getState: current, dispatch, undo, redo });
     exposeForTests('tools', tools);
+    exposeForTests('pointerStats', pointerStats);
     exposeForTests('perf', { contexts, frameStats, frameDeltas, frameWork, owned, commits, autosaveMs, scrubWork });
     exposeForTests('transport', pool.transport);
     exposeForTests('snapshot', () => pool.getSnapshot());
